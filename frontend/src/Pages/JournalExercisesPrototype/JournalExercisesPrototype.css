@@ -1,0 +1,171 @@
+/* PROTOTYPE — throwaway */
+.exercises-proto__main {
+    padding-bottom: 120px;
+}
+
+.exercises-proto__notice {
+    font-size: 0.78rem;
+    font-style: italic;
+    color: #8a7b70;
+}
+
+.exercises-proto__groups {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+
+.exercises-proto__rows {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    list-style: none;
+}
+
+.exercises-proto__row {
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: var(--shadow);
+    color: var(--dark-brown);
+    scroll-margin-top: 80px;
+}
+
+button.exercises-proto__row-head {
+    font-family: inherit;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0;
+    background: transparent;
+    color: var(--accent);
+    text-align: left;
+    font-size: 1rem;
+}
+
+.exercises-proto__row-name {
+    min-width: 0;
+}
+
+.exercises-proto__row-meta {
+    flex-shrink: 0;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #8a7b70;
+}
+
+.exercises-proto__purpose {
+    margin-top: 4px;
+    line-height: 1.5;
+    color: var(--dark-brown);
+    font-weight: 400;
+}
+
+.exercises-proto__detail {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--platinum);
+}
+
+.exercises-proto__steps {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-left: 20px;
+    line-height: 1.5;
+}
+
+.exercises-proto__source {
+    font-size: 0.8rem;
+    color: #8a7b70;
+}
+
+/* variant B */
+.exercises-proto__chips {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+}
+
+.exercises-proto__chips button.exercises-proto__chip {
+    width: auto;
+    flex-shrink: 0;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: transparent;
+    border: 1.5px solid var(--light-brown);
+    color: var(--accent);
+    font-size: 0.9rem;
+}
+
+.exercises-proto__chips button.exercises-proto__chip--active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--background);
+}
+
+.exercises-proto__grid {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+    list-style: none;
+}
+
+button.exercises-proto__card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    height: 100%;
+    padding: 16px;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: var(--shadow);
+    text-align: left;
+    color: var(--dark-brown);
+    font-weight: 400;
+}
+
+.exercises-proto__tradition {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: #8a7b70;
+}
+
+.exercises-proto__card-name {
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: var(--accent);
+}
+
+.exercises-proto__overlay {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+}
+
+.exercises-proto__sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    max-width: 520px;
+    max-height: 85vh;
+    overflow-y: auto;
+    padding: 22px 20px 28px;
+    border-radius: 22px 22px 0 0;
+    background: var(--background);
+    color: var(--dark-brown);
+}
+
+.exercises-proto__sheet-title {
+    font-size: 1.2rem;
+    color: var(--accent);
+}

@@ -58,6 +58,23 @@ export const JOURNALING_LINKS = [
         icon: 'compass',
         isActive: (pathname) => pathname.startsWith('/journal/compass'),
     },
+    // PROTOTYPE — throwaway nav entries, dev builds only
+    ...(import.meta.env.DEV
+        ? [
+            {
+                labelKey: 'REFLEXIÓN MENSUAL',
+                path: '/journal/prototype-monthly',
+                icon: 'summary',
+                isActive: (pathname) => pathname.startsWith('/journal/prototype-monthly'),
+            },
+            {
+                labelKey: 'EJERCICIOS',
+                path: '/journal/prototype-exercises',
+                icon: 'meditations',
+                isActive: (pathname) => pathname.startsWith('/journal/prototype-exercises'),
+            },
+        ]
+        : []),
 ];
 
 export const resolveNavModule = (pathname) => {

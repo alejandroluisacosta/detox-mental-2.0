@@ -23,6 +23,9 @@ import JournalSummary from './Pages/JournalSummary/JournalSummary.jsx';
 import JournalCompass from './Pages/JournalCompass/JournalCompass.jsx';
 import JournalFirstReflection from './Pages/JournalFirstReflection/JournalFirstReflection.jsx';
 import Home from './Pages/Home/Home.jsx';
+// PROTOTYPE — throwaway (prototype/monthly-reflection branch)
+import JournalMonthlyPrototype from './Pages/JournalMonthlyPrototype/JournalMonthlyPrototype.jsx';
+import JournalExercisesPrototype from './Pages/JournalExercisesPrototype/JournalExercisesPrototype.jsx';
 import ScrollToTop from './Components/ScrollToTop/ScrollToTop.jsx';
 import { DemoModeProvider } from './Context/DemoModeContext.jsx';
 import { JournalTopicsProvider } from './Context/JournalTopicsContext.jsx';
@@ -53,6 +56,12 @@ const App = () => {
                                         <Route path='/journal/summary' element={<JournalSummary />} />
                                         <Route path='/journal/compass' element={<JournalCompass />} />
                                         <Route path='/journal/first-reflection' element={<JournalFirstReflection />} />
+                                        {import.meta.env.DEV && (
+                                            <>
+                                                <Route path='/journal/prototype-monthly' element={<JournalMonthlyPrototype />} />
+                                                <Route path='/journal/prototype-exercises' element={<JournalExercisesPrototype />} />
+                                            </>
+                                        )}
 
                                         {/* Educational module */}
                                         <Route path='/onboarding' element={<Onboarding />} />
