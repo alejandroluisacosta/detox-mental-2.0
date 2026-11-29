@@ -1,18 +1,39 @@
-// PROTOTYPE — throwaway. Three layouts of the Monthly Reflection, switchable via ?variant=A|B|C,
-// with ?state= for the generating, exercises-loading, ready, concern and first-time states.
+// PROTOTYPE — throwaway. Monthly Reflection, layout C (patterns first) chosen in round 1.
+// ?variant=L1|L2|L3 switches the generating screen; ?state= switches the page state.
 // Fake data only; no API calls. Lives on the prototype/monthly-reflection branch.
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import Navigation from '../../Components/Navigation/Navigation.jsx';
 import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
+import CompassIcon from '../../Components/CompassIcon/CompassIcon.jsx';
 import CompassSuggestions from '../../Components/CompassSuggestions/CompassSuggestions.jsx';
 import PrototypeSwitcher from '../../Components/PrototypeSwitcher/PrototypeSwitcher.jsx';
 import '../JournalSummary/JournalSummary.css';
 import './JournalMonthlyPrototype.css';
 
+// What the page already knows before the model answers (dates + topics are cheap to fetch).
+const MONTH_ENTRIES = [
+    { day: 2, topic: 'Trabajo', words: 310 },
+    { day: 4, topic: 'Trabajo', words: 220 },
+    { day: 5, topic: 'Pareja', words: 540 },
+    { day: 9, topic: 'Trabajo', words: 410 },
+    { day: 11, topic: 'Familia', words: 180 },
+    { day: 12, topic: 'Trabajo', words: 260 },
+    { day: 14, topic: 'Descanso', words: 300 },
+    { day: 16, topic: 'Descanso', words: 150 },
+    { day: 19, topic: 'Trabajo', words: 380 },
+    { day: 21, topic: 'Familia', words: 90 },
+    { day: 23, topic: 'Descanso', words: 270 },
+    { day: 25, topic: 'Pareja', words: 330 },
+    { day: 27, topic: 'Descanso', words: 240 },
+    { day: 29, topic: 'Trabajo', words: 450 },
+];
+const DAYS_IN_MONTH = 30;
+const FIRST_WEEKDAY = 6; // 1 Nov 2026 is a Sunday (Mon = 0)
+
 const REFLECTION = {
     month: 'Noviembre 2026',
-    entryCount: 14,
+    entryCount: MONTH_ENTRIES.length,
     weeksCovered: 4,
     mainTopics: ['Trabajo', 'Pareja', 'Descanso', 'Familia'],
     opening:
@@ -24,61 +45,39 @@ const REFLECTION = {
             id: 'p1',
             title: 'Anticipar el peor escenario',
             detail: 'Aparece antes de reuniones, viajes y conversaciones difíciles. Sueles describirlo como «prepararme».',
-            entries: 6,
+            entryDays: [2, 4, 9, 12, 19, 29],
         },
         {
             id: 'p2',
             title: 'El descanso como algo que hay que merecer',
             detail: 'Los fines de semana escribes sobre descansar y, en la misma entrada, sobre lo que «deberías» estar haciendo.',
-            entries: 4,
+            entryDays: [14, 16, 23, 27],
         },
         {
             id: 'p3',
             title: 'Cuidar a los demás primero',
             detail: 'Cuando alguien cercano está mal, tus propias necesidades desaparecen de la entrada.',
-            entries: 3,
+            entryDays: [5, 11, 21],
         },
     ],
     highlights: [
-        {
-            id: 'h1',
-            date: '9 nov',
-            reason: 'pattern',
-            reasonLabel: 'Patrón recurrente',
-            quote: 'Noté que me estaba adelantando a un problema que todavía no existía.',
-            note: 'La primera vez que nombras el patrón mientras ocurre.',
-        },
-        {
-            id: 'h2',
-            date: '21 nov',
-            reason: 'stood-out',
-            reasonLabel: 'Destacó',
-            quote: 'No sé cómo decirle que yo también necesito que me escuche.',
-            note: 'Escribiste poco, pero con mucha intensidad.',
-        },
-        {
-            id: 'h3',
-            date: '27 nov',
-            reason: 'pattern',
-            reasonLabel: 'Patrón recurrente',
-            quote: 'Hoy descansé y no pasó nada malo.',
-            note: 'Un contraejemplo a «el descanso hay que merecerlo».',
-        },
+        { id: 'h1', day: 9, reason: 'pattern', reasonLabel: 'Patrón recurrente', quote: 'Noté que me estaba adelantando a un problema que todavía no existía.' },
+        { id: 'h2', day: 21, reason: 'stood-out', reasonLabel: 'Destacó', quote: 'No sé cómo decirle que yo también necesito que me escuche.' },
+        { id: 'h3', day: 27, reason: 'pattern', reasonLabel: 'Patrón recurrente', quote: 'Hoy descansé y no pasó nada malo.' },
     ],
     goals: [
-        {
-            id: 'g1',
-            label: 'Poner límites en el trabajo',
-            progress: 'Dos entradas cuentan que dijiste que no a tareas extra. Es un paso concreto.',
-        },
-        {
-            id: 'g2',
-            label: 'Leer más por las noches',
-            progress: 'No apareció este mes. No pasa nada: quizá no fue prioridad.',
-        },
+        { id: 'g1', label: 'Poner límites en el trabajo', status: 'moved', statusLabel: 'Avanzó', progress: 'Dos entradas cuentan que dijiste que no a tareas extra. Es un paso concreto.' },
+        { id: 'g2', label: 'Leer más por las noches', status: 'quiet', statusLabel: 'Sin noticias', progress: 'No apareció este mes. No pasa nada: quizá no fue prioridad.' },
     ],
     socratic:
         'Cuando te preparas para lo peor, ¿qué es exactamente lo que intentas proteger, y lo protege de verdad esa preparación?',
+};
+
+const CONCERN_REFLECTION = {
+    opening:
+        'Antes que nada: algunas de tus entradas de este mes hablan de un malestar muy fuerte, y queremos reconocerlo. Escribirlo ya fue un gesto valiente.',
+    body:
+        'Este mes no vamos a buscar patrones ni a medir metas. Lo que escribiste merece la atención de una persona que pueda acompañarte de verdad, no de una app.\n\nTus entradas siguen aquí, y siguen siendo tuyas. Cuando quieras volver a escribir, este espacio te espera.',
 };
 
 const SUGGESTIONS = [
@@ -87,27 +86,9 @@ const SUGGESTIONS = [
 ];
 
 const EXERCISES = [
-    {
-        id: 'premeditatio',
-        tradition: 'Estoicismo',
-        name: 'Premeditatio malorum, al revés',
-        why: 'Ya anticipas lo peor. Este ejercicio usa esa misma costumbre, pero termina preguntando qué harías y qué seguiría estando bien.',
-        minutes: 10,
-    },
-    {
-        id: 'thought-record',
-        tradition: 'Inspirado en TCC',
-        name: 'Registro de pensamientos',
-        why: 'Para las noches antes de una reunión: separar lo que pasó de lo que imaginaste que pasaría.',
-        minutes: 15,
-    },
-    {
-        id: 'self-compassion-break',
-        tradition: 'Mindfulness',
-        name: 'Pausa de autocompasión',
-        why: 'Para los domingos en que el descanso viene con culpa.',
-        minutes: 5,
-    },
+    { id: 'premeditatio', tradition: 'Estoicismo', tone: 'stoic', name: 'Premeditatio malorum, al revés', why: 'Ya anticipas lo peor. Este ejercicio usa esa misma costumbre, pero termina preguntando qué harías y qué seguiría estando bien.', minutes: 10 },
+    { id: 'thought-record', tradition: 'Inspirado en TCC', tone: 'cbt', name: 'Registro de pensamientos', why: 'Para las noches antes de una reunión: separar lo que pasó de lo que imaginaste que pasaría.', minutes: 15 },
+    { id: 'self-compassion-break', tradition: 'Mindfulness', tone: 'mindful', name: 'Pausa de autocompasión', why: 'Para los domingos en que el descanso viene con culpa.', minutes: 5 },
 ];
 
 const STATES = [
@@ -119,335 +100,366 @@ const STATES = [
     { key: 'first-time', name: 'Primera vez' },
 ];
 
-/** Resolves ?state=flow into a timed sequence: generating → exercises loading → ready. */
-const usePhase = (state) => {
+const GENERATING_MS = 14000;
+
+/** ?state=flow plays generating → exercises loading → ready on a timer. */
+const usePhase = (state, variant) => {
     const [phase, setPhase] = useState('generating');
     useEffect(() => {
         if (state !== 'flow') return undefined;
         setPhase('generating');
-        const a = setTimeout(() => setPhase('exercises-loading'), 2000);
-        const b = setTimeout(() => setPhase('ready'), 5500);
+        const a = setTimeout(() => setPhase('exercises-loading'), GENERATING_MS);
+        const b = setTimeout(() => setPhase('ready'), GENERATING_MS + 3500);
         return () => {
             clearTimeout(a);
             clearTimeout(b);
         };
-    }, [state]);
+    }, [state, variant]);
     return state === 'flow' ? phase : state;
 };
 
-// ---------- shared pieces (content, not layout) ----------
+const useElapsed = () => {
+    const [ms, setMs] = useState(0);
+    useEffect(() => {
+        const start = Date.now();
+        const id = setInterval(() => setMs(Date.now() - start), 100);
+        return () => clearInterval(id);
+    }, []);
+    return ms;
+};
 
-const NotTherapyNote = () => (
-    <p className='monthly-proto__notice'>
-        Detox Mental es una herramienta de autorreflexión. No es terapia ni la sustituye.
-    </p>
-);
+// ================= generating screens =================
 
-const ConcernPanel = () => (
-    <section className='monthly-proto__concern' aria-labelledby='concern-title'>
-        <h2 id='concern-title' className='monthly-proto__concern-title'>Este mes no vamos a proponerte ejercicios</h2>
-        <p>
-            Algunas de tus entradas hablan de un malestar muy fuerte. Eso merece la atención de una persona, no de una
-            app. Si estás pasando por un momento difícil, puedes hablar con alguien ahora mismo:
-        </p>
-        <ul className='monthly-proto__concern-list'>
-            <li><strong>024</strong> · Línea de atención a la conducta suicida (gratuita, 24 h)</li>
-            <li><strong>112</strong> · Emergencias</li>
-        </ul>
-        <p className='monthly-proto__concern-soft'>Tu reflexión sigue aquí arriba, y tus entradas siguen siendo tuyas.</p>
-    </section>
-);
+const STAGES = [
+    { until: 5000, text: 'Leyendo tus entradas de noviembre…' },
+    { until: 8500, text: 'Buscando lo que se repite…' },
+    { until: 11500, text: 'Eligiendo las entradas que vale la pena releer…' },
+    { until: Infinity, text: 'Sócrates está pensando su pregunta…', socrates: true },
+];
+const stageAt = (ms) => STAGES.findIndex((s) => ms < s.until);
 
-const ExerciseCards = ({ phase, compact = false }) => {
-    if (phase === 'concern') return <ConcernPanel />;
-    if (phase === 'exercises-loading') {
-        return (
-            <section className='monthly-proto__exercises monthly-proto__exercises--loading'>
-                <h2 className='journal-summary__heading'>Para el mes que empieza</h2>
-                <LoadingStatus>Eligiendo ejercicios para ti…</LoadingStatus>
-                <div className='monthly-proto__skeleton' aria-hidden='true' />
-                <div className='monthly-proto__skeleton' aria-hidden='true' />
-            </section>
-        );
-    }
+const StageLine = ({ ms }) => {
+    const stage = STAGES[stageAt(ms)];
     return (
-        <section className='monthly-proto__exercises'>
-            <h2 className='journal-summary__heading'>Para el mes que empieza</h2>
-            <ul className={`monthly-proto__exercise-list${compact ? ' monthly-proto__exercise-list--compact' : ''}`}>
-                {EXERCISES.map((ex) => (
-                    <li key={ex.id} className='monthly-proto__exercise'>
-                        <span className='monthly-proto__tradition'>{ex.tradition} · {ex.minutes} min</span>
-                        <h3 className='monthly-proto__exercise-name'>{ex.name}</h3>
-                        <p className='monthly-proto__exercise-why'>{ex.why}</p>
-                        <Link to={`/journal/prototype-exercises#${ex.id}`} className='monthly-proto__exercise-link'>
-                            Ver ejercicio →
-                        </Link>
+        <p key={stage.text} className='gen__stage'>
+            {stage.socrates && <img src='/images/socrates.webp' alt='' className='gen__stage-avatar' />}
+            {stage.text}
+        </p>
+    );
+};
+
+/** L1 — the month lights up day by day as it is "read", then topics gather. */
+const LoadingCalendar = () => {
+    const ms = useElapsed();
+    const readUntil = Math.min(MONTH_ENTRIES.length, Math.floor(ms / 330));
+    const reading = MONTH_ENTRIES[Math.min(readUntil, MONTH_ENTRIES.length - 1)];
+    const readDays = new Set(MONTH_ENTRIES.slice(0, readUntil).map((e) => e.day));
+    const entryDays = new Set(MONTH_ENTRIES.map((e) => e.day));
+    const topicCounts = MONTH_ENTRIES.slice(0, readUntil).reduce((acc, e) => {
+        acc[e.topic] = (acc[e.topic] ?? 0) + 1;
+        return acc;
+    }, {});
+    const cells = [...Array(FIRST_WEEKDAY).fill(null), ...Array.from({ length: DAYS_IN_MONTH }, (_, i) => i + 1)];
+
+    return (
+        <section className='gen gen--calendar' aria-live='polite'>
+            <p className='gen__kicker'>Noviembre 2026</p>
+            <div className='gen__calendar'>
+                {['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => (
+                    <span key={d} className='gen__weekday'>{d}</span>
+                ))}
+                {cells.map((day, i) => (
+                    <span
+                        key={i}
+                        className={[
+                            'gen__day',
+                            day && entryDays.has(day) && 'gen__day--entry',
+                            day && readDays.has(day) && 'gen__day--read',
+                            day && reading?.day === day && readUntil < MONTH_ENTRIES.length && 'gen__day--reading',
+                        ].filter(Boolean).join(' ')}
+                    >
+                        {day ?? ''}
+                    </span>
+                ))}
+            </div>
+            <ul className='gen__topics'>
+                {Object.entries(topicCounts).map(([topic, count]) => (
+                    <li key={topic} className='gen__topic' style={{ fontSize: `${0.8 + count * 0.08}rem` }}>
+                        {topic} <span>{count}</span>
                     </li>
                 ))}
             </ul>
-            <NotTherapyNote />
+            <StageLine ms={ms} />
         </section>
     );
 };
 
-const Suggestions = ({ phase }) => {
-    const [items, setItems] = useState(SUGGESTIONS);
-    if (phase === 'concern') return null;
-    const resolve = (status) => (s) =>
-        setItems((prev) => prev.map((x) => (x.id === s.id ? { ...x, status } : x)));
+/** L2 — true facts about the month, computed in the browser, revealed one by one. */
+const MONTH_FACTS = (() => {
+    const words = MONTH_ENTRIES.reduce((sum, e) => sum + e.words, 0);
+    const longest = MONTH_ENTRIES.reduce((a, b) => (b.words > a.words ? b : a));
+    return [
+        { big: String(MONTH_ENTRIES.length), small: 'entradas escritas este mes' },
+        { big: words.toLocaleString('es-ES'), small: 'palabras, unas 15 páginas de un libro' },
+        { big: 'Trabajo', small: 'el tema al que más volviste' },
+        { big: `${longest.day} nov`, small: `tu entrada más larga (${longest.words} palabras)` },
+        { big: 'Domingo', small: 'el día de la semana que más escribiste' },
+    ];
+})();
+
+const LoadingFacts = () => {
+    const ms = useElapsed();
+    const shown = Math.min(MONTH_FACTS.length, 1 + Math.floor(ms / 2600));
     return (
-        <CompassSuggestions
-            suggestions={items}
-            onAccept={resolve('accepted')}
-            onEdit={() => {}}
-            onDismiss={resolve('dismissed')}
-        />
-    );
-};
-
-const Socrates = () => (
-    <section className='journal-summary__section'>
-        <h2 className='journal-summary__heading journal-summary__heading--socratic'>
-            <img src='/images/socrates.webp' alt='Sócrates' className='journal-summary__avatar' />
-            Sócrates pregunta
-        </h2>
-        <p className='journal-summary__socratic'>{REFLECTION.socratic}</p>
-    </section>
-);
-
-const Topics = () => (
-    <ul className='journal-summary__topics' aria-label='Temas del mes'>
-        {REFLECTION.mainTopics.map((topic) => (
-            <li key={topic} className='journal-summary__topic-chip'>{topic}</li>
-        ))}
-    </ul>
-);
-
-// ---------- Variant A: one long letter ----------
-
-const VariantA = ({ phase }) => (
-    <div className='journal-summary__result'>
-        <section className='journal-summary__section'>
-            <h2 className='journal-summary__heading journal-summary__heading--this-week'>Tu mes</h2>
-            <Topics />
-            <p className='journal-summary__body'>{REFLECTION.opening}</p>
-            <p className='journal-summary__body'>{REFLECTION.body}</p>
-        </section>
-
-        <section className='journal-summary__section'>
-            <h2 className='journal-summary__heading'>Lo que se repitió</h2>
-            <ol className='monthly-proto__pattern-list'>
-                {REFLECTION.patterns.map((p) => (
-                    <li key={p.id}>
-                        <strong>{p.title}.</strong> {p.detail}{' '}
-                        <span className='monthly-proto__muted'>({p.entries} entradas)</span>
+        <section className='gen gen--facts' aria-live='polite'>
+            <p className='gen__kicker'>Mientras leemos tu mes…</p>
+            <ul className='gen__facts'>
+                {MONTH_FACTS.slice(0, shown).map((fact) => (
+                    <li key={fact.small} className='gen__fact'>
+                        <span className='gen__fact-big'>{fact.big}</span>
+                        <span className='gen__fact-small'>{fact.small}</span>
                     </li>
                 ))}
-            </ol>
+            </ul>
+            <StageLine ms={ms} />
         </section>
+    );
+};
 
-        <section className='journal-summary__section'>
-            <h2 className='journal-summary__heading'>Entradas que vale la pena releer</h2>
-            {REFLECTION.highlights.map((h) => (
-                <figure key={h.id} className='monthly-proto__highlight'>
-                    <blockquote className='journal-summary__quote'>{h.quote}</blockquote>
-                    <figcaption className='monthly-proto__muted'>
-                        {h.date} · {h.reasonLabel} · {h.note}
-                    </figcaption>
-                </figure>
-            ))}
+/** L3 — a letter being written: lines draw themselves under each stage heading. */
+const LETTER_PARTS = ['Tu mes', 'Lo que se repitió', 'Tu mes, semana a semana', 'Sócrates pregunta'];
+
+const LoadingLetter = () => {
+    const ms = useElapsed();
+    const current = stageAt(ms);
+    return (
+        <section className='gen gen--letter' aria-live='polite'>
+            <div className='gen__paper'>
+                <p className='gen__salutation'>Querida tú,</p>
+                {LETTER_PARTS.map((part, i) => (
+                    <div key={part} className={`gen__part${i < current ? ' gen__part--done' : ''}${i === current ? ' gen__part--writing' : ''}`}>
+                        <p className='gen__part-title'>{part}</p>
+                        <span className='gen__line' />
+                        <span className='gen__line gen__line--short' />
+                    </div>
+                ))}
+                <span className='gen__quill' aria-hidden='true'>✒</span>
+            </div>
+            <StageLine ms={ms} />
         </section>
+    );
+};
 
-        <section className='journal-summary__section'>
-            <h2 className='journal-summary__heading'>Tus metas este mes</h2>
-            {REFLECTION.goals.map((g) => (
-                <p key={g.id} className='journal-summary__body'>
-                    <strong>{g.label}:</strong> {g.progress}
-                </p>
-            ))}
-        </section>
+// ================= sections =================
 
-        <Socrates />
-        <Suggestions phase={phase} />
-        <ExerciseCards phase={phase} />
+const Divider = () => (
+    <div className='mr__divider' aria-hidden='true'>
+        <span />
+        <svg width='14' height='14' viewBox='0 0 14 14'><path d='M7 0 9 5 14 7 9 9 7 14 5 9 0 7 5 5Z' fill='currentColor' /></svg>
+        <span />
     </div>
 );
 
-// ---------- Variant B: chapters, one at a time ----------
+const SectionTitle = ({ children, kicker }) => (
+    <header className='mr__section-head'>
+        {kicker && <p className='mr__kicker'>{kicker}</p>}
+        <h2 className='mr__section-title'>{children}</h2>
+    </header>
+);
 
-const CHAPTERS = [
-    { key: 'month', label: 'Tu mes' },
-    { key: 'patterns', label: 'Patrones' },
-    { key: 'moments', label: 'Momentos' },
-    { key: 'goals', label: 'Metas' },
-    { key: 'next', label: 'Ejercicios' },
-];
-
-const VariantB = ({ phase }) => {
-    const [chapter, setChapter] = useState('month');
-    const index = CHAPTERS.findIndex((c) => c.key === chapter);
-    const exercisesBadge =
-        phase === 'exercises-loading' ? ' …' : phase === 'concern' ? ' !' : '';
-
-    return (
-        <div className='monthly-proto__chapters'>
-            <nav className='monthly-proto__tabs' aria-label='Capítulos'>
-                {CHAPTERS.map((c) => (
-                    <button
-                        key={c.key}
-                        type='button'
-                        className={`monthly-proto__tab${c.key === chapter ? ' monthly-proto__tab--active' : ''}`}
-                        onClick={() => setChapter(c.key)}
-                    >
-                        {c.label}
-                        {c.key === 'next' && exercisesBadge}
-                    </button>
+const Hero = ({ concern }) => (
+    <section className={`mr__hero${concern ? ' mr__hero--concern' : ''}`}>
+        <p className='mr__hero-stat'>
+            <span>{REFLECTION.entryCount}</span> entradas en <span>{REFLECTION.weeksCovered}</span> semanas
+        </p>
+        <p className='mr__lede'>{concern ? CONCERN_REFLECTION.opening : REFLECTION.opening}</p>
+        {!concern && (
+            <ul className='journal-summary__topics' aria-label='Temas del mes'>
+                {REFLECTION.mainTopics.map((topic) => (
+                    <li key={topic} className='mr__hero-chip'>{topic}</li>
                 ))}
-            </nav>
+            </ul>
+        )}
+    </section>
+);
 
-            <div className='monthly-proto__chapter'>
-                {chapter === 'month' && (
-                    <>
-                        <Topics />
-                        <p className='journal-summary__body monthly-proto__lede'>{REFLECTION.opening}</p>
-                        <p className='journal-summary__body'>{REFLECTION.body}</p>
-                        <Socrates />
-                    </>
-                )}
-                {chapter === 'patterns' && (
-                    <ul className='monthly-proto__pattern-cards'>
-                        {REFLECTION.patterns.map((p) => (
-                            <li key={p.id} className='monthly-proto__pattern-card'>
-                                <h3>{p.title}</h3>
-                                <p>{p.detail}</p>
-                            </li>
-                        ))}
-                    </ul>
-                )}
-                {chapter === 'moments' &&
-                    REFLECTION.highlights.map((h) => (
-                        <figure key={h.id} className='monthly-proto__highlight'>
-                            <span className={`monthly-proto__reason monthly-proto__reason--${h.reason}`}>{h.reasonLabel}</span>
-                            <blockquote className='journal-summary__quote'>{h.quote}</blockquote>
-                            <figcaption className='monthly-proto__muted'>{h.date} · {h.note}</figcaption>
-                        </figure>
-                    ))}
-                {chapter === 'goals' && (
-                    <>
-                        {REFLECTION.goals.map((g) => (
-                            <div key={g.id} className='monthly-proto__goal'>
-                                <h3>{g.label}</h3>
-                                <p>{g.progress}</p>
+/** Patterns: numbered list on the page background; a dot per entry of the month shows where it appeared. */
+const Patterns = () => (
+    <section>
+        <SectionTitle kicker='Patrones'>Lo que se repitió</SectionTitle>
+        <ol className='mr__patterns'>
+            {REFLECTION.patterns.map((p, i) => (
+                <li key={p.id} className='mr__pattern'>
+                    <span className='mr__pattern-num'>{i + 1}</span>
+                    <div className='mr__pattern-body'>
+                        <h3>{p.title}</h3>
+                        <div className='mr__dots' aria-label={`En ${p.entryDays.length} de ${REFLECTION.entryCount} entradas`}>
+                            {MONTH_ENTRIES.map((e) => (
+                                <span key={e.day} className={p.entryDays.includes(e.day) ? 'mr__dot mr__dot--on' : 'mr__dot'} title={`${e.day} nov`} />
+                            ))}
+                            <span className='mr__dots-label'>{p.entryDays.length} de {REFLECTION.entryCount} entradas</span>
+                        </div>
+                        <p>{p.detail}</p>
+                    </div>
+                </li>
+            ))}
+        </ol>
+    </section>
+);
+
+const WEEKS = [[1, 7], [8, 14], [15, 21], [22, 30]];
+
+const Timeline = () => (
+    <section>
+        <SectionTitle kicker='Momentos'>Tu mes, semana a semana</SectionTitle>
+        <ol className='mr__timeline'>
+            {WEEKS.map(([from, to]) => (
+                <li key={from} className='mr__week'>
+                    <span className='mr__week-label'>{from}–{to} nov</span>
+                    {REFLECTION.highlights
+                        .filter((h) => h.day >= from && h.day <= to)
+                        .map((h) => (
+                            <div key={h.id} className={`mr__moment mr__moment--${h.reason}`}>
+                                <p className='mr__moment-quote'>«{h.quote}»</p>
+                                <p className='mr__muted'>{h.day} nov · {h.reasonLabel}</p>
                             </div>
                         ))}
-                        <Suggestions phase={phase} />
-                    </>
-                )}
-                {chapter === 'next' && <ExerciseCards phase={phase} />}
-            </div>
+                </li>
+            ))}
+        </ol>
+    </section>
+);
 
-            <div className='monthly-proto__pager'>
-                <button type='button' disabled={index === 0} onClick={() => setChapter(CHAPTERS[index - 1].key)}>
-                    ← Anterior
+const FullReflection = ({ concern }) => {
+    const [open, setOpen] = useState(concern);
+    return (
+        <section>
+            {!concern && (
+                <button type='button' className='mr__expand' onClick={() => setOpen((v) => !v)}>
+                    {open ? 'Ocultar la reflexión completa' : 'Leer la reflexión completa'}
                 </button>
-                <button
-                    type='button'
-                    disabled={index === CHAPTERS.length - 1}
-                    onClick={() => setChapter(CHAPTERS[index + 1].key)}
-                >
-                    Siguiente →
-                </button>
-            </div>
-        </div>
+            )}
+            {open && <p className='journal-summary__body mr__full'>{concern ? CONCERN_REFLECTION.body : REFLECTION.body}</p>}
+        </section>
     );
 };
 
-// ---------- Variant C: patterns first, timeline of the month ----------
+/** Goals: a compass-bearing notebook page; each goal gets a status mark, not a card. */
+const Goals = () => (
+    <section>
+        <SectionTitle kicker='Brújula'>Tus metas este mes</SectionTitle>
+        <ul className='mr__goals'>
+            {REFLECTION.goals.map((g) => (
+                <li key={g.id} className='mr__goal'>
+                    <CompassIcon className={`mr__goal-icon mr__goal-icon--${g.status}`} />
+                    <div>
+                        <p className='mr__goal-head'>
+                            <strong>{g.label}</strong>
+                            <span className={`mr__goal-status mr__goal-status--${g.status}`}>{g.statusLabel}</span>
+                        </p>
+                        <p className='mr__goal-progress'>{g.progress}</p>
+                    </div>
+                </li>
+            ))}
+        </ul>
+    </section>
+);
 
-const WEEKS = ['1–7', '8–14', '15–21', '22–30'];
-const highlightWeek = (date) => {
-    const day = parseInt(date, 10);
-    return day <= 7 ? 0 : day <= 14 ? 1 : day <= 21 ? 2 : 3;
-};
+/** Socrates: a centred pull-quote, distinct from every list on the page. */
+const Socrates = () => (
+    <section className='mr__socrates'>
+        <img src='/images/socrates.webp' alt='Sócrates' className='mr__socrates-avatar' />
+        <p className='mr__kicker'>Sócrates pregunta</p>
+        <p className='mr__socrates-q'>{REFLECTION.socratic}</p>
+    </section>
+);
 
-const VariantC = ({ phase }) => {
-    const [open, setOpen] = useState(false);
-    return (
-        <div className='journal-summary__result'>
-            <section className='monthly-proto__hero'>
-                <p className='monthly-proto__hero-stat'>
-                    <span>{REFLECTION.entryCount}</span> entradas en <span>{REFLECTION.weeksCovered}</span> semanas
-                </p>
-                <p className='monthly-proto__lede'>{REFLECTION.opening}</p>
-                <Topics />
-            </section>
+const NotTherapyNote = () => (
+    <p className='mr__notice'>Detox Mental es una herramienta de autorreflexión. No es terapia ni la sustituye.</p>
+);
 
-            <section className='journal-summary__section'>
-                <h2 className='journal-summary__heading'>Lo que se repitió</h2>
-                <ul className='monthly-proto__pattern-cards monthly-proto__pattern-cards--meter'>
-                    {REFLECTION.patterns.map((p) => (
-                        <li key={p.id} className='monthly-proto__pattern-card'>
-                            <h3>{p.title}</h3>
-                            <div className='monthly-proto__meter' aria-label={`${p.entries} de ${REFLECTION.entryCount} entradas`}>
-                                <span style={{ width: `${(p.entries / REFLECTION.entryCount) * 100}%` }} />
+const ConcernPanel = () => (
+    <section className='mr__concern' aria-labelledby='concern-title'>
+        <h2 id='concern-title' className='mr__concern-title'>Puedes hablar con alguien ahora mismo</h2>
+        <ul className='mr__concern-list'>
+            <li><strong>024</strong> · Línea de atención a la conducta suicida (gratuita, 24 h)</li>
+            <li><strong>112</strong> · Emergencias</li>
+        </ul>
+        <p className='mr__muted'>Este mes no te proponemos ejercicios ni cambios en tu brújula.</p>
+    </section>
+);
+
+/** Exercises: tickets with a coloured tradition stub and a minutes badge, one per row. */
+const Exercises = ({ phase }) => (
+    <section>
+        <SectionTitle kicker='Ejercicios de journaling'>Para el mes que empieza</SectionTitle>
+        {phase === 'exercises-loading' ? (
+            <div className='mr__exercises'>
+                <LoadingStatus>Eligiendo ejercicios para ti…</LoadingStatus>
+                <div className='mr__skeleton' aria-hidden='true' />
+                <div className='mr__skeleton' aria-hidden='true' />
+            </div>
+        ) : (
+            <>
+                <ul className='mr__exercises'>
+                    {EXERCISES.map((ex) => (
+                        <li key={ex.id} className={`mr__ticket mr__ticket--${ex.tone}`}>
+                            <span className='mr__ticket-stub'>{ex.tradition}</span>
+                            <div className='mr__ticket-body'>
+                                <h3>{ex.name}</h3>
+                                <p>{ex.why}</p>
+                                <Link to={`/journal/prototype-exercises#${ex.id}`}>Ver ejercicio →</Link>
                             </div>
-                            <p className='monthly-proto__muted'>{p.entries} de {REFLECTION.entryCount} entradas</p>
-                            <p>{p.detail}</p>
+                            <span className='mr__ticket-minutes'>{ex.minutes}<small>min</small></span>
                         </li>
                     ))}
                 </ul>
-            </section>
+                <NotTherapyNote />
+            </>
+        )}
+    </section>
+);
 
-            <section className='journal-summary__section'>
-                <h2 className='journal-summary__heading'>Tu mes, semana a semana</h2>
-                <ol className='monthly-proto__timeline'>
-                    {WEEKS.map((label, week) => (
-                        <li key={label} className='monthly-proto__week'>
-                            <span className='monthly-proto__week-label'>{label} nov</span>
-                            {REFLECTION.highlights
-                                .filter((h) => highlightWeek(h.date) === week)
-                                .map((h) => (
-                                    <div key={h.id} className={`monthly-proto__dot monthly-proto__dot--${h.reason}`}>
-                                        <p className='monthly-proto__dot-quote'>«{h.quote}»</p>
-                                        <p className='monthly-proto__muted'>{h.date} · {h.reasonLabel}</p>
-                                    </div>
-                                ))}
-                        </li>
-                    ))}
-                </ol>
-            </section>
+const Suggestions = () => {
+    const [items, setItems] = useState(SUGGESTIONS);
+    const resolve = (status) => (s) =>
+        setItems((prev) => prev.map((x) => (x.id === s.id ? { ...x, status } : x)));
+    return <CompassSuggestions suggestions={items} onAccept={resolve('accepted')} onEdit={() => {}} onDismiss={resolve('dismissed')} />;
+};
 
-            <section className='journal-summary__section'>
-                <button type='button' className='monthly-proto__expand' onClick={() => setOpen((v) => !v)}>
-                    {open ? 'Ocultar la reflexión completa' : 'Leer la reflexión completa'}
-                </button>
-                {open && <p className='journal-summary__body'>{REFLECTION.body}</p>}
-            </section>
-
-            <section className='journal-summary__section'>
-                <h2 className='journal-summary__heading'>Tus metas</h2>
-                <div className='monthly-proto__goal-row'>
-                    {REFLECTION.goals.map((g) => (
-                        <div key={g.id} className='monthly-proto__goal'>
-                            <h3>{g.label}</h3>
-                            <p>{g.progress}</p>
-                        </div>
-                    ))}
-                </div>
-            </section>
-
+const Reflection = ({ phase }) => {
+    if (phase === 'concern') {
+        return (
+            <div className='mr'>
+                <Hero concern />
+                <FullReflection concern />
+                <ConcernPanel />
+                <NotTherapyNote />
+            </div>
+        );
+    }
+    return (
+        <div className='mr'>
+            <Hero />
+            <Divider />
+            <Patterns />
+            <Divider />
+            <Timeline />
+            <FullReflection />
+            <Divider />
+            <Goals />
+            <Divider />
             <Socrates />
-            <ExerciseCards phase={phase} compact />
-            <Suggestions phase={phase} />
+            <Divider />
+            <Exercises phase={phase} />
+            <Suggestions />
         </div>
     );
 };
 
-// ---------- first-time acknowledgement ----------
-
 const FirstTimeModal = ({ onAccept }) => (
-    <div className='modal-overlay monthly-proto__overlay'>
-        <div className='monthly-proto__ack' role='dialog' aria-modal='true' aria-labelledby='ack-title'>
+    <div className='modal-overlay mr__overlay'>
+        <div className='mr__ack' role='dialog' aria-modal='true' aria-labelledby='ack-title'>
             <h2 id='ack-title'>Antes de tu primera reflexión mensual</h2>
             <p>
                 La reflexión mensual y los ejercicios están pensados para ayudarte a conocerte mejor. <strong>No son
@@ -460,18 +472,18 @@ const FirstTimeModal = ({ onAccept }) => (
 );
 
 const VARIANTS = [
-    { key: 'A', name: 'Carta', Component: VariantA },
-    { key: 'B', name: 'Capítulos', Component: VariantB },
-    { key: 'C', name: 'Patrones primero', Component: VariantC },
+    { key: 'L1', name: 'Carga: calendario', Loading: LoadingCalendar },
+    { key: 'L2', name: 'Carga: tu mes en datos', Loading: LoadingFacts },
+    { key: 'L3', name: 'Carga: carta', Loading: LoadingLetter },
 ];
 
 const JournalMonthlyPrototype = () => {
     const [params] = useSearchParams();
     const state = params.get('state') ?? 'flow';
-    const phase = usePhase(state);
-    const [acknowledged, setAcknowledged] = useState(false);
     const variant = VARIANTS.find((v) => v.key === params.get('variant')) ?? VARIANTS[0];
-    const { Component } = variant;
+    const phase = usePhase(state, variant.key);
+    const [acknowledged, setAcknowledged] = useState(false);
+    const { Loading } = variant;
 
     useEffect(() => setAcknowledged(false), [state]);
 
@@ -483,11 +495,11 @@ const JournalMonthlyPrototype = () => {
             <main className='journal-page__main journal-summary__main monthly-proto__main'>
                 <header className='journal-summary__header'>
                     <div className='journal-summary__header-top'>
-                        <h1 className='journal-summary__title'>Reflexión mensual</h1>
+                        <h1 className='journal-summary__title'>Reflexiones</h1>
                     </div>
-                    <div className='monthly-proto__period-switch' role='tablist' aria-label='Periodo'>
-                        <span className='monthly-proto__period'>Semanal</span>
-                        <span className='monthly-proto__period monthly-proto__period--active'>Mensual</span>
+                    <div className='mr__period-switch' role='tablist' aria-label='Periodo'>
+                        <span className='mr__period'>Semanal</span>
+                        <span className='mr__period mr__period--active'>Mensual</span>
                     </div>
                 </header>
 
@@ -497,9 +509,9 @@ const JournalMonthlyPrototype = () => {
                 </div>
 
                 {contentPhase === 'generating' ? (
-                    <LoadingStatus>Leyendo tu mes…</LoadingStatus>
+                    <Loading key={`${variant.key}-${state}`} />
                 ) : (
-                    <Component key={variant.key} phase={contentPhase} />
+                    <Reflection key={contentPhase === 'concern' ? 'concern' : 'normal'} phase={contentPhase} />
                 )}
             </main>
 
