@@ -92,7 +92,7 @@ Commit verified changes with a descriptive message. Ask before deploying.
   prompts, comments, or backend logic.
 - Do not introduce a dependency unless its long-term value clearly outweighs
   its maintenance cost.
-- Do not edit `DECISIONS.md` unless the user asks.
+- Do not add or edit ADRs in `docs/adr/` unless the user asks.
 - My questions are literal: answer them; don't treat them as indirect requests to change course.
 
 ## Agent skills
