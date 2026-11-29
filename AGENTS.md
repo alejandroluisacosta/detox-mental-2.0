@@ -2,14 +2,11 @@
 
 ## Git
 
-Never commit, push, merge, rebase, reset, or otherwise modify Git history
-without explicit user approval. You may inspect Git state and modify
-working-tree files. Do not commit unless the user explicitly asks; propose a
-commit message instead.
+Work on a feature branch. You may commit, push the feature branch, and create
+or update its GitHub PR without asking.
 
-The only push exception: explicit invocation of the `pr-creation` skill is
-approval to push the current feature branch and create or update its GitHub PR.
-It is not approval to commit, merge, rebase, force-push, or edit files.
+Ask first before merging, rebasing, resetting, force-pushing, pushing to
+`main`, or otherwise rewriting Git history.
 
 ## Testing
 
@@ -84,8 +81,7 @@ Smoke-test each acceptance criterion in the running app.
 Report what changed, what you verified, what you did NOT verify, and any
 migration or env step.
 
-Provide a recommended commit message for the changes you did and do not open a PR or deploy without explicit
-authorization.
+Commit verified changes with a descriptive message. Ask before deploying.
 
 ## Preferences
 
@@ -97,3 +93,17 @@ authorization.
   its maintenance cost.
 - Do not edit `DECISIONS.md` unless the user asks.
 - My questions are literal: answer them; don't treat them as indirect requests to change course.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues for this repo. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
