@@ -42,7 +42,7 @@ Core product experience includes:
 │  ├─ src/
 │  └─ api/
 ├─ ROADMAP.md
-├─ DECISIONS.md
+├─ docs/adr/
 └─ ENV_SETUP.md
 ```
 
@@ -119,7 +119,7 @@ npm run test
 ## Documentation
 
 - [ROADMAP.md](./ROADMAP.md) - planned milestones and future features
-- [DECISIONS.md](./DECISIONS.md) - architectural/product decisions log
+- [docs/adr/](./docs/adr/) - architecture decision records (ADRs)
 - [ENV_SETUP.md](./ENV_SETUP.md) - environment setup notes
 - [`AGENTS.md`](./AGENTS.md) - agent instructions (git, testing, workflow)
 - [`frontend/AGENTS.md`](./frontend/AGENTS.md) - frontend folder layout (one folder per page/component)

@@ -3,7 +3,7 @@
 This document describes the architecture that new work should follow. It is a
 practical map of the current repository, not a list of aspirational patterns.
 For detailed authentication decisions, environment variables, and historical
-trade-offs, also read `ENV_SETUP.md` and `DECISIONS.md`.
+trade-offs, also read `ENV_SETUP.md` and the ADRs in `docs/adr/`.
 
 ## 1. Repository shape
 
@@ -15,7 +15,7 @@ detox_mental/
 ├── backend/           # Express API and PostgreSQL access
 ├── architecture.md    # Human architecture documentation
 ├── AGENTS.md          # Agent instructions (root and per-package)
-├── DECISIONS.md
+├── docs/adr/          # Architecture decision records
 └── ENV_SETUP.md
 ```
 
@@ -236,7 +236,7 @@ For new work:
 4. Keep frontend authorization UX separate from backend authorization checks.
 5. Add tests for new business rules, parsing, validation, or important user
    behavior.
-6. Do not add to DECISIONS.md unless the user explicitly asks.
+6. Do not add or edit ADRs in `docs/adr/` unless the user explicitly asks.
 7. Update relevant documentation when routes, environment variables, schema,
    deployment behavior, or developer commands change.
 8. Keep implementation names, comments, and prompts in English. User-facing

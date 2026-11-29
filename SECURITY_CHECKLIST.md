@@ -2,8 +2,8 @@
 
 A public log of access-control and security work on Detox Mental: what's been
 found, what's been fixed, and why. This is a personal learning project in
-cybersecurity as much as it is product work — see `DECISIONS.md` for the
-full reasoning behind each fix.
+cybersecurity as much as it is product work — see the ADRs in `docs/adr/`
+for the full reasoning behind each fix.
 
 **This is a work in progress.** Items move from "resolved" to this list as
 they're fixed; other known issues are being worked through privately and
@@ -42,7 +42,7 @@ inspecting the frontend bundle or devtools.
 
 **Fix:** Unlock codes are now stored server-side (hashed) and verified in
 the backend; the frontend no longer has access to them in any form. See
-`DECISIONS.md` (2026-10-11 entries) for the full technical writeup,
+[ADR-0015](./docs/adr/0015-server-side-session-unlock-codes.md) and [ADR-0016](./docs/adr/0016-course-audio-stays-unauthenticated.md) for the full technical writeup,
 including why a keyed HMAC is used instead of a plain hash.
 
 **Note — the course audio files are a deliberate exception:** The audio
@@ -68,7 +68,7 @@ project (OWASP API4, unrestricted resource consumption, which includes
 counters kept in Postgres (the backend is serverless, so in-memory limits
 wouldn't work) and IPs/emails stored only as hashes. The goal is twofold:
 keep email delivery available to real users during an attack, and make sure
-costs can never run away. See `DECISIONS.md` (2026-10-17) for details.
+costs can never run away. See [ADR-0017](./docs/adr/0017-postgres-backed-rate-limiting.md) for details.
 
 **Known, accepted gap:** If the global daily cap is reached, legitimate
 users are temporarily blocked too. That is a deliberate trade for a hard
@@ -89,7 +89,7 @@ Postgres-backed limiter as login. When a limit is hit, onboarding keeps
 working with canned replies instead of failing, so real users are never
 locked out. The client-supplied text is also validated (one sentence, at most
 300 characters), and the server denies model calls by default unless a limit
-check is wired in. See `DECISIONS.md` (2026-10-17) for details.
+check is wired in. See [ADR-0017](./docs/adr/0017-postgres-backed-rate-limiting.md) for details.
 
 **Known, accepted gap:** Limits are per IP, not per user, so people sharing
 an IP share an allowance. If the global daily cap is reached, everyone gets
@@ -107,8 +107,8 @@ model costs (OWASP API4, "denial of wallet").
 Postgres-backed limiter as login and the chat. The check runs after the upload
 is validated, so invalid uploads don't count, and a limited user gets a
 localized `429` with no model call. If the limit check hits a database error,
-the request is refused (fail closed). See `DECISIONS.md` (2026-10-17) for
-details.
+the request is refused (fail closed). See
+[ADR-0017](./docs/adr/0017-postgres-backed-rate-limiting.md) for details.
 
 **Known, accepted gap:** There is no global cap, only the per-user limit, so
 total spend scales with the number of accounts. Account creation is gated by
@@ -125,7 +125,7 @@ globally and 2 per IP per day, using the same Postgres-backed limiter. Entries
 must be 200–3,000 characters, checked before the limiter so invalid requests
 don't count. A database error refuses the request (fail closed), and
 `FIRST_REFLECTION_DISABLED=true` turns the endpoint off. Nothing from the
-visitor is stored or logged. See `DECISIONS.md` (2026-10-29) for details.
+visitor is stored or logged. See [ADR-0019](./docs/adr/0019-anonymous-first-entry-reflection.md) for details.
 
 **Known, accepted gap:** IP limits are easy to spread across, so only the
 global cap is a real bound. Once it's reached, visitors see a "used up"
