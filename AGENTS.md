@@ -5,8 +5,9 @@
 Work on a feature branch. You may commit, push the feature branch, and create
 or update its GitHub PR without asking.
 
-Ask first before merging, rebasing, resetting, force-pushing, pushing to
-`main`, or otherwise rewriting Git history.
+You may merge branches into feature or integration branches. Ask first before
+merging into `main`, pushing to `main`, rebasing, resetting, force-pushing, or
+otherwise rewriting Git history.
 
 ## Testing
 
