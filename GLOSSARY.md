@@ -17,7 +17,7 @@ A philosophical Reflection on a user's entries from the last seven days.
 _Avoid_: Weekly summary, weekly review
 
 **Monthly Reflection**:
-A warm, encouraging Reflection on a user's entries from one calendar month, centred on Recurring Patterns and followed by recommended Exercises.
+A warm, encouraging Reflection on a user's entries from one calendar month, centred on Recurring Patterns and followed by recommended Journaling Exercises.
 _Avoid_: Monthly summary, monthly review
 
 **Recurring Pattern**:
@@ -53,16 +53,26 @@ _Avoid_: Fact, context item
 
 ## Exercises
 
-**Exercise**:
+**Journaling Exercise**:
 A vetted practice from a named tradition (such as Stoicism or CBT) with steps and a source, offered for self-reflection, never as treatment.
-_Avoid_: Technique, intervention, homework
+_Avoid_: Exercise (unqualified), technique, intervention, homework
 
 **Exercise Catalog**:
-The fixed, human-curated set of Exercises; the AI may only recommend Exercises from it.
+The fixed, human-curated set of Journaling Exercises; the AI may only recommend Journaling Exercises from it.
 _Avoid_: Exercise library
+
+**Tradition**:
+The school of thought a Journaling Exercise comes from, such as Stoicism, CBT-inspired, Mindfulness or ACT.
+_Avoid_: Category, type
+
+## Course
+
+**Session Exercise**:
+The task inside a course session whose answer unlocks the next session.
+_Avoid_: Exercise (unqualified)
 
 ## Safety
 
 **Concern Flag**:
-A marker that a user's writing suggests crisis or self-harm, which replaces Exercises with support resources.
+A marker that a user's writing suggests crisis or self-harm. A flagged Monthly Reflection acknowledges the difficulty and offers support resources instead of patterns, Journaling Exercises or Compass suggestions.
 _Avoid_: Risk score, alert
