@@ -83,6 +83,7 @@ Report what changed, what you verified, what you did NOT verify, and any
 migration or env step.
 
 Commit verified changes with a descriptive message. Ask before deploying.
+When a ticket's implementation passes review, run the `pr-creation` skill.
 
 ## Preferences
 
