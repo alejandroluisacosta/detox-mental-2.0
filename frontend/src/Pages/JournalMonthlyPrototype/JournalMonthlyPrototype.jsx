@@ -64,8 +64,8 @@ const REFLECTION = {
         { id: 'h3', day: 27, reason: 'pattern', reasonLabel: 'Patrón recurrente', quote: 'Hoy descansé y no pasó nada malo.' },
     ],
     goals: [
-        { id: 'g1', label: 'Poner límites en el trabajo', status: 'moved', statusLabel: 'Avanzó', progress: 'Dos entradas cuentan que dijiste que no a tareas extra. Es un paso concreto.' },
-        { id: 'g2', label: 'Leer más por las noches', status: 'quiet', statusLabel: 'Sin noticias', progress: 'No apareció este mes. No pasa nada: quizá no fue prioridad.' },
+        { id: 'g1', label: 'Poner límites en el trabajo', status: 'moved', statusLabel: 'Avanzó', progress: 'Dos entradas cuentan que dijiste que no a tareas extra. Es un paso concreto.', evidence: { day: 12, quote: 'Hoy le dije que no a otro informe, y no se acabó el mundo.' } },
+        { id: 'g2', label: 'Leer más por las noches', status: 'quiet', statusLabel: 'Sin noticias', progress: 'No apareció este mes. No pasa nada: quizá no fue prioridad.', evidence: null },
     ],
     socratic:
         'Cuando te preparas para lo peor, ¿qué es exactamente lo que intentas proteger, y lo protege de verdad esa preparación?',
@@ -99,7 +99,7 @@ const STATES = [
 ];
 
 // Minimum ritual: the reflection is never shown before this, even if the model is faster.
-const GENERATING_MS = 24000;
+const GENERATING_MS = 30000;
 
 /** ?state=flow plays generating → exercises loading → ready on a timer. */
 const usePhase = (state, variant) => {
@@ -160,12 +160,16 @@ const MONTH_FACTS = (() => {
         { big: '22:40', small: 'la hora a la que sueles escribir' },
         { big: '4', small: 'temas distintos en tus entradas' },
         { big: '5', small: 'entradas escritas en fin de semana' },
+        { big: '6 días', small: 'tu racha más larga escribiendo seguido' },
+        { big: '«cansada»', small: 'la palabra que más se repitió, sin contar las pequeñas' },
+        { big: '3', small: 'entradas más que en octubre' },
+        { big: '9 min', small: 'lo que tardarías en leer todo lo que escribiste' },
     ];
 })();
 
 const LoadingFacts = () => {
     const ms = useElapsed();
-    const shown = Math.min(MONTH_FACTS.length, 1 + Math.floor(ms / 2800));
+    const shown = Math.min(MONTH_FACTS.length, 1 + Math.floor(ms / 2600));
     const visible = MONTH_FACTS.slice(Math.max(0, shown - 4), shown);
     return (
         <section className='gen gen--facts' aria-live='polite'>
@@ -277,28 +281,77 @@ const FullReflection = ({ concern }) => {
     );
 };
 
-/** Goals: an outlined bearing list; a filled compass when the goal moved, a faint one when it was quiet. */
-const Goals = () => (
-    <section>
-        <SectionTitle kicker='Brújula'>Tus metas este mes</SectionTitle>
-        <ul className='mr__goals'>
+/** G1 — outlined list; a filled compass when the goal moved, a faint one when it was quiet. */
+const GoalsOutlined = () => (
+    <ul className='mr__goals'>
+        {REFLECTION.goals.map((g) => (
+            <li key={g.id} className={`mr__goal mr__goal--${g.status}`}>
+                <span className='mr__goal-badge'>
+                    <CompassIcon size={22} />
+                </span>
+                <div className='mr__goal-text'>
+                    <p className='mr__goal-head'>
+                        <strong>{g.label}</strong>
+                        <span className='mr__goal-status'>{g.statusLabel}</span>
+                    </p>
+                    <p className='mr__goal-progress'>{g.progress}</p>
+                </div>
+            </li>
+        ))}
+    </ul>
+);
+
+/** G2 — each goal is a headline with a stamped status, backed by her own words when it moved. */
+const GoalsStamped = () => (
+    <ul className='mr__gstamp'>
+        {REFLECTION.goals.map((g) => (
+            <li key={g.id} className={`mr__gstamp-item mr__gstamp-item--${g.status}`}>
+                <span className='mr__gstamp-stamp'>{g.statusLabel}</span>
+                <h3 className='mr__gstamp-title'>{g.label}</h3>
+                {g.evidence && (
+                    <blockquote className='mr__gstamp-quote'>
+                        «{g.evidence.quote}»
+                        <span>{g.evidence.day} nov</span>
+                    </blockquote>
+                )}
+                <p className='mr__gstamp-note'>{g.progress}</p>
+            </li>
+        ))}
+    </ul>
+);
+
+/** G3 — a dark band that bookends the hero: the month at the top, the direction at the bottom. */
+const GoalsBand = () => (
+    <div className='mr__gband'>
+        <CompassIcon size={36} className='mr__gband-icon' />
+        <ul className='mr__gband-list'>
             {REFLECTION.goals.map((g) => (
-                <li key={g.id} className={`mr__goal mr__goal--${g.status}`}>
-                    <span className='mr__goal-badge'>
-                        <CompassIcon size={22} />
-                    </span>
-                    <div className='mr__goal-text'>
-                        <p className='mr__goal-head'>
+                <li key={g.id} className={`mr__gband-item mr__gband-item--${g.status}`}>
+                    <span className='mr__gband-arrow' aria-hidden='true'>{g.status === 'moved' ? '↗' : '·'}</span>
+                    <div>
+                        <p className='mr__gband-head'>
                             <strong>{g.label}</strong>
-                            <span className='mr__goal-status'>{g.statusLabel}</span>
+                            <span className='mr__gband-status'>{g.statusLabel}</span>
                         </p>
-                        <p className='mr__goal-progress'>{g.progress}</p>
+                        <p className='mr__gband-progress'>{g.progress}</p>
                     </div>
                 </li>
             ))}
         </ul>
-    </section>
+    </div>
 );
+
+const GOALS_BY_VARIANT = { G1: GoalsOutlined, G2: GoalsStamped, G3: GoalsBand };
+
+const Goals = ({ variant }) => {
+    const Body = GOALS_BY_VARIANT[variant] ?? GoalsOutlined;
+    return (
+        <section>
+            <SectionTitle kicker='Brújula'>Tus metas este mes</SectionTitle>
+            <Body />
+        </section>
+    );
+};
 
 /** Socrates: a centred pull-quote, distinct from every list on the page. */
 const Socrates = () => (
@@ -362,7 +415,7 @@ const Suggestions = () => {
     return <CompassSuggestions suggestions={items} onAccept={resolve('accepted')} onEdit={() => {}} onDismiss={resolve('dismissed')} />;
 };
 
-const Reflection = ({ phase }) => {
+const Reflection = ({ phase, variant }) => {
     if (phase === 'concern') {
         return (
             <div className='mr'>
@@ -382,7 +435,7 @@ const Reflection = ({ phase }) => {
             <Timeline />
             <FullReflection />
             <Divider />
-            <Goals />
+            <Goals variant={variant} />
             <Divider />
             <Socrates />
             <Divider />
@@ -406,7 +459,11 @@ const FirstTimeModal = ({ onAccept }) => (
     </div>
 );
 
-const VARIANTS = [{ key: 'L2', name: 'Carga: tu mes en datos' }];
+const VARIANTS = [
+    { key: 'G1', name: 'Metas: contorno' },
+    { key: 'G2', name: 'Metas: sello y cita' },
+    { key: 'G3', name: 'Metas: banda de color' },
+];
 
 const JournalMonthlyPrototype = () => {
     const [params] = useSearchParams();
@@ -441,7 +498,7 @@ const JournalMonthlyPrototype = () => {
                 {contentPhase === 'generating' ? (
                     <LoadingFacts key={state} />
                 ) : (
-                    <Reflection key={contentPhase === 'concern' ? 'concern' : 'normal'} phase={contentPhase} />
+                    <Reflection key={contentPhase === 'concern' ? 'concern' : 'normal'} phase={contentPhase} variant={variant.key} />
                 )}
             </main>
 

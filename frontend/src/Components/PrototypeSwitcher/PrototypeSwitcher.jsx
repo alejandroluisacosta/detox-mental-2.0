@@ -33,7 +33,8 @@ const PrototypeSwitcher = ({ variants, states = [] }) => {
         return () => document.removeEventListener('keydown', onKeyDown);
     });
 
-    if (!import.meta.env.DEV) return null;
+    // Hidden inside the phone frame (public/prototype-phone.html), which has its own controls.
+    if (!import.meta.env.DEV || window.self !== window.top) return null;
 
     const variant = variants.find((v) => v.key === current);
 
