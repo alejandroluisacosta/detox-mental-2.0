@@ -205,12 +205,12 @@ const JournalExercisesPrototype = () => {
                         Todos
                     </button>
                     {TRADITIONS.map((tradition) => (
-                        <span key={tradition} className='exercises-proto__chip-group'>
-                            <button
-                                type='button'
-                                className={`exercises-proto__chip${filter === tradition ? ' exercises-proto__chip--active' : ''}`}
-                                onClick={() => setFilter(tradition)}
-                            >
+                        // One pill, two sibling buttons: a button may not contain another button.
+                        <span
+                            key={tradition}
+                            className={`exercises-proto__chip exercises-proto__chip--split${filter === tradition ? ' exercises-proto__chip--active' : ''}`}
+                        >
+                            <button type='button' className='exercises-proto__chip-label' onClick={() => setFilter(tradition)}>
                                 {tradition}
                             </button>
                             <TraditionHelp tradition={tradition} openTip={openTip} setOpenTip={setOpenTip} />

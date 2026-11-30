@@ -1,5 +1,5 @@
 // PROTOTYPE — throwaway. Monthly Reflection, layout C (patterns first) chosen in round 1.
-// ?variant=L1|L2|L3 switches the generating screen; ?state= switches the page state.
+// L2 (month facts) is the chosen generating screen; ?state= switches the page state.
 // Fake data only; no API calls. Lives on the prototype/monthly-reflection branch.
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -28,8 +28,6 @@ const MONTH_ENTRIES = [
     { day: 27, topic: 'Descanso', words: 240 },
     { day: 29, topic: 'Trabajo', words: 450 },
 ];
-const DAYS_IN_MONTH = 30;
-const FIRST_WEEKDAY = 6; // 1 Nov 2026 is a Sunday (Mon = 0)
 
 const REFLECTION = {
     month: 'Noviembre 2026',
@@ -100,7 +98,8 @@ const STATES = [
     { key: 'first-time', name: 'Primera vez' },
 ];
 
-const GENERATING_MS = 14000;
+// Minimum ritual: the reflection is never shown before this, even if the model is faster.
+const GENERATING_MS = 24000;
 
 /** ?state=flow plays generating → exercises loading → ready on a timer. */
 const usePhase = (state, variant) => {
@@ -131,9 +130,9 @@ const useElapsed = () => {
 // ================= generating screens =================
 
 const STAGES = [
-    { until: 5000, text: 'Leyendo tus entradas de noviembre…' },
-    { until: 8500, text: 'Buscando lo que se repite…' },
-    { until: 11500, text: 'Eligiendo las entradas que vale la pena releer…' },
+    { until: 7000, text: 'Leyendo tus entradas de noviembre…' },
+    { until: 13000, text: 'Buscando lo que se repite…' },
+    { until: 19000, text: 'Eligiendo las entradas que vale la pena releer…' },
     { until: Infinity, text: 'Sócrates está pensando su pregunta…', socrates: true },
 ];
 const stageAt = (ms) => STAGES.findIndex((s) => ms < s.until);
@@ -148,52 +147,6 @@ const StageLine = ({ ms }) => {
     );
 };
 
-/** L1 — the month lights up day by day as it is "read", then topics gather. */
-const LoadingCalendar = () => {
-    const ms = useElapsed();
-    const readUntil = Math.min(MONTH_ENTRIES.length, Math.floor(ms / 330));
-    const reading = MONTH_ENTRIES[Math.min(readUntil, MONTH_ENTRIES.length - 1)];
-    const readDays = new Set(MONTH_ENTRIES.slice(0, readUntil).map((e) => e.day));
-    const entryDays = new Set(MONTH_ENTRIES.map((e) => e.day));
-    const topicCounts = MONTH_ENTRIES.slice(0, readUntil).reduce((acc, e) => {
-        acc[e.topic] = (acc[e.topic] ?? 0) + 1;
-        return acc;
-    }, {});
-    const cells = [...Array(FIRST_WEEKDAY).fill(null), ...Array.from({ length: DAYS_IN_MONTH }, (_, i) => i + 1)];
-
-    return (
-        <section className='gen gen--calendar' aria-live='polite'>
-            <p className='gen__kicker'>Noviembre 2026</p>
-            <div className='gen__calendar'>
-                {['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => (
-                    <span key={d} className='gen__weekday'>{d}</span>
-                ))}
-                {cells.map((day, i) => (
-                    <span
-                        key={i}
-                        className={[
-                            'gen__day',
-                            day && entryDays.has(day) && 'gen__day--entry',
-                            day && readDays.has(day) && 'gen__day--read',
-                            day && reading?.day === day && readUntil < MONTH_ENTRIES.length && 'gen__day--reading',
-                        ].filter(Boolean).join(' ')}
-                    >
-                        {day ?? ''}
-                    </span>
-                ))}
-            </div>
-            <ul className='gen__topics'>
-                {Object.entries(topicCounts).map(([topic, count]) => (
-                    <li key={topic} className='gen__topic' style={{ fontSize: `${0.8 + count * 0.08}rem` }}>
-                        {topic} <span>{count}</span>
-                    </li>
-                ))}
-            </ul>
-            <StageLine ms={ms} />
-        </section>
-    );
-};
-
 /** L2 — true facts about the month, computed in the browser, revealed one by one. */
 const MONTH_FACTS = (() => {
     const words = MONTH_ENTRIES.reduce((sum, e) => sum + e.words, 0);
@@ -204,47 +157,27 @@ const MONTH_FACTS = (() => {
         { big: 'Trabajo', small: 'el tema al que más volviste' },
         { big: `${longest.day} nov`, small: `tu entrada más larga (${longest.words} palabras)` },
         { big: 'Domingo', small: 'el día de la semana que más escribiste' },
+        { big: '22:40', small: 'la hora a la que sueles escribir' },
+        { big: '4', small: 'temas distintos en tus entradas' },
+        { big: '5', small: 'entradas escritas en fin de semana' },
     ];
 })();
 
 const LoadingFacts = () => {
     const ms = useElapsed();
-    const shown = Math.min(MONTH_FACTS.length, 1 + Math.floor(ms / 2600));
+    const shown = Math.min(MONTH_FACTS.length, 1 + Math.floor(ms / 2800));
+    const visible = MONTH_FACTS.slice(Math.max(0, shown - 4), shown);
     return (
         <section className='gen gen--facts' aria-live='polite'>
             <p className='gen__kicker'>Mientras leemos tu mes…</p>
             <ul className='gen__facts'>
-                {MONTH_FACTS.slice(0, shown).map((fact) => (
+                {visible.map((fact) => (
                     <li key={fact.small} className='gen__fact'>
                         <span className='gen__fact-big'>{fact.big}</span>
                         <span className='gen__fact-small'>{fact.small}</span>
                     </li>
                 ))}
             </ul>
-            <StageLine ms={ms} />
-        </section>
-    );
-};
-
-/** L3 — a letter being written: lines draw themselves under each stage heading. */
-const LETTER_PARTS = ['Tu mes', 'Lo que se repitió', 'Tu mes, semana a semana', 'Sócrates pregunta'];
-
-const LoadingLetter = () => {
-    const ms = useElapsed();
-    const current = stageAt(ms);
-    return (
-        <section className='gen gen--letter' aria-live='polite'>
-            <div className='gen__paper'>
-                <p className='gen__salutation'>Querida tú,</p>
-                {LETTER_PARTS.map((part, i) => (
-                    <div key={part} className={`gen__part${i < current ? ' gen__part--done' : ''}${i === current ? ' gen__part--writing' : ''}`}>
-                        <p className='gen__part-title'>{part}</p>
-                        <span className='gen__line' />
-                        <span className='gen__line gen__line--short' />
-                    </div>
-                ))}
-                <span className='gen__quill' aria-hidden='true'>✒</span>
-            </div>
             <StageLine ms={ms} />
         </section>
     );
@@ -344,18 +277,20 @@ const FullReflection = ({ concern }) => {
     );
 };
 
-/** Goals: a compass-bearing notebook page; each goal gets a status mark, not a card. */
+/** Goals: an outlined bearing list; a filled compass when the goal moved, a faint one when it was quiet. */
 const Goals = () => (
     <section>
         <SectionTitle kicker='Brújula'>Tus metas este mes</SectionTitle>
         <ul className='mr__goals'>
             {REFLECTION.goals.map((g) => (
-                <li key={g.id} className='mr__goal'>
-                    <CompassIcon className={`mr__goal-icon mr__goal-icon--${g.status}`} />
-                    <div>
+                <li key={g.id} className={`mr__goal mr__goal--${g.status}`}>
+                    <span className='mr__goal-badge'>
+                        <CompassIcon size={22} />
+                    </span>
+                    <div className='mr__goal-text'>
                         <p className='mr__goal-head'>
                             <strong>{g.label}</strong>
-                            <span className={`mr__goal-status mr__goal-status--${g.status}`}>{g.statusLabel}</span>
+                            <span className='mr__goal-status'>{g.statusLabel}</span>
                         </p>
                         <p className='mr__goal-progress'>{g.progress}</p>
                     </div>
@@ -471,11 +406,7 @@ const FirstTimeModal = ({ onAccept }) => (
     </div>
 );
 
-const VARIANTS = [
-    { key: 'L1', name: 'Carga: calendario', Loading: LoadingCalendar },
-    { key: 'L2', name: 'Carga: tu mes en datos', Loading: LoadingFacts },
-    { key: 'L3', name: 'Carga: carta', Loading: LoadingLetter },
-];
+const VARIANTS = [{ key: 'L2', name: 'Carga: tu mes en datos' }];
 
 const JournalMonthlyPrototype = () => {
     const [params] = useSearchParams();
@@ -483,7 +414,6 @@ const JournalMonthlyPrototype = () => {
     const variant = VARIANTS.find((v) => v.key === params.get('variant')) ?? VARIANTS[0];
     const phase = usePhase(state, variant.key);
     const [acknowledged, setAcknowledged] = useState(false);
-    const { Loading } = variant;
 
     useEffect(() => setAcknowledged(false), [state]);
 
@@ -509,7 +439,7 @@ const JournalMonthlyPrototype = () => {
                 </div>
 
                 {contentPhase === 'generating' ? (
-                    <Loading key={`${variant.key}-${state}`} />
+                    <LoadingFacts key={state} />
                 ) : (
                     <Reflection key={contentPhase === 'concern' ? 'concern' : 'normal'} phase={contentPhase} />
                 )}
