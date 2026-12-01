@@ -362,7 +362,7 @@ const GoalsNotebook = () => (
 const GOALS_BY_VARIANT = { G1: GoalsOutlined, G2: GoalsStamped, G3: GoalsBand, G4: GoalsNotebook };
 
 const Goals = ({ variant }) => {
-    const Body = GOALS_BY_VARIANT[variant] ?? GoalsOutlined;
+    const Body = GOALS_BY_VARIANT[variant] ?? GoalsOutlined; // G1 (Contorno) chosen
     return (
         <section>
             <SectionTitle kicker='Brújula'>Tus metas este mes</SectionTitle>
@@ -412,11 +412,13 @@ const Exercises = ({ phase }) => (
                         <li key={ex.id} className={`mr__ticket mr__ticket--${ex.tone}`}>
                             <span className='mr__ticket-stub'>{ex.tradition}</span>
                             <div className='mr__ticket-body'>
-                                <h3>{ex.name}</h3>
+                                <h3 className='mr__ticket-title'>
+                                    {ex.name}
+                                    <span className='mr__ticket-time'>{ex.minutes} min</span>
+                                </h3>
                                 <p>{ex.why}</p>
                                 <Link to={`/journal/prototype-exercises#${ex.id}`}>Ver ejercicio →</Link>
                             </div>
-                            <span className='mr__ticket-minutes'>{ex.minutes}<small>min</small></span>
                         </li>
                     ))}
                 </ul>

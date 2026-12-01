@@ -6,7 +6,7 @@
 .mr {
     display: flex;
     flex-direction: column;
-    gap: 28px;
+    gap: 34px;
 }
 
 .mr__muted {
@@ -59,7 +59,7 @@
 }
 
 .mr__section-head {
-    margin-bottom: 16px;
+    margin-bottom: 18px;
 }
 
 .mr__kicker {
@@ -71,7 +71,7 @@
 }
 
 .mr__section-title {
-    margin-top: 2px;
+    margin-top: 6px;
     font-size: 1.4rem;
     line-height: 1.25;
     color: var(--dark-brown);
@@ -108,6 +108,10 @@
     line-height: 1.6;
 }
 
+.mr__hero .journal-summary__topics {
+    margin: 0;
+}
+
 .mr__hero-chip {
     padding: 4px 12px;
     border-radius: 999px;
@@ -126,7 +130,7 @@
 
 .mr__pattern {
     display: flex;
-    gap: 16px;
+    gap: 12px;
     padding: 16px 0;
     border-top: 1px solid var(--platinum);
 }
@@ -138,8 +142,8 @@
 
 .mr__pattern-num {
     flex-shrink: 0;
-    width: 36px;
-    font-size: 2.4rem;
+    width: 22px;
+    font-size: 1.9rem;
     font-weight: 700;
     line-height: 1;
     color: var(--light-brown);
@@ -296,11 +300,12 @@ button.mr__expand {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 6px 8px;
+    margin-bottom: 4px;
 }
 
 .mr__goal-status {
-    padding: 1px 9px;
+    padding: 3px 10px;
     border-radius: 999px;
     font-size: 0.72rem;
     font-weight: 700;
@@ -397,9 +402,21 @@ button.mr__expand {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 14px 16px;
+    padding: 16px;
     line-height: 1.5;
-    border-right: 2px dashed var(--platinum);
+}
+
+.mr__ticket-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+}
+
+.mr__ticket-time {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #8a7b70;
 }
 
 .mr__ticket-body h3 {
@@ -411,23 +428,6 @@ button.mr__expand {
     font-weight: 700;
     color: var(--tone);
     text-decoration: none;
-}
-
-.mr__ticket-minutes {
-    flex-shrink: 0;
-    width: 64px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    font-size: 1.4rem;
-    font-weight: 700;
-    color: var(--tone);
-}
-
-.mr__ticket-minutes small {
-    font-size: 0.7rem;
-    font-weight: 600;
 }
 
 .mr__skeleton {
@@ -772,4 +772,39 @@ button.mr__expand {
 
 .mr__gnote-progress {
     font-style: italic;
+}
+
+@media (min-width: 600px) {
+    .mr__pattern {
+        gap: 16px;
+    }
+
+    .mr__pattern-num {
+        width: 36px;
+        font-size: 2.4rem;
+    }
+}
+
+/* Article.css styles every li, h2, h3 and h4 globally (margins, font size, ol indent); undo it here. */
+.mr li,
+.gen li {
+    margin: 0;
+    font-size: inherit;
+    line-height: inherit;
+}
+
+.mr h2,
+.mr h3,
+.mr__ack h2 {
+    margin-bottom: 0;
+}
+
+.mr h3,
+.mr__concern h2,
+.mr__ack h2 {
+    margin-top: 0;
+}
+
+.mr .mr__section-title {
+    margin: 6px 0 0;
 }

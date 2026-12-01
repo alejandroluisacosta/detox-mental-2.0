@@ -205,3 +205,15 @@ button.exercises-proto__card {
     font-size: 1.2rem;
     color: var(--accent);
 }
+
+/* Article.css styles every li and h2 globally; undo it here. */
+.exercises-proto__main li,
+.exercises-proto__dialog li {
+    margin: 0;
+    font-size: inherit;
+    line-height: inherit;
+}
+
+.exercises-proto__dialog h2 {
+    margin: 0;
+}
