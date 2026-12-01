@@ -49,10 +49,11 @@
       <button data-value="G1">Contorno</button>
       <button data-value="G2">Sello y cita</button>
       <button data-value="G3">Banda de color</button>
+      <button data-value="G4">Cuaderno</button>
     </div>
   </div>
 <script>
-  const sel = { page: '/journal/prototype-monthly', state: 'ready', variant: 'G1' };
+  const sel = { page: '/journal/prototype-monthly', state: 'ready', variant: 'G4' };
   const render = () => {
     document.querySelectorAll('.group').forEach((g) => {
       g.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.value === sel[g.dataset.key]));

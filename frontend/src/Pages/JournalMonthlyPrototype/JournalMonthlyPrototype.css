@@ -703,3 +703,73 @@ button.mr__expand {
 .mr__gband-progress {
     color: #f1e6dd;
 }
+
+/* ---------- goals G4: notebook, transparent, accent ruling ---------- */
+.mr__gnote {
+    --rule: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--rule);
+    padding: calc(var(--rule) / 2) 4px var(--rule) 22px;
+    list-style: none;
+    line-height: var(--rule);
+    background: repeating-linear-gradient(
+        transparent 0 calc(var(--rule) - 1px),
+        var(--accent) calc(var(--rule) - 1px) var(--rule)
+    );
+    background-position: 0 calc(var(--rule) / 2);
+    border-left: 4px double var(--accent);
+}
+
+.mr__gnote-item {
+    display: flex;
+    gap: 10px;
+    color: var(--dark-brown);
+}
+
+.mr__gnote-icon {
+    flex-shrink: 0;
+    margin-top: 4px;
+}
+
+.mr__gnote-item--moved .mr__gnote-icon {
+    color: var(--accent);
+}
+
+.mr__gnote-item--quiet .mr__gnote-icon {
+    color: #b3a79e;
+}
+
+.mr__gnote p {
+    line-height: var(--rule);
+}
+
+/* Column gap only, so a wrapped title still lands on the ruling. */
+.mr__gnote-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
+}
+
+.mr__gnote-status {
+    padding: 0 9px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.6;
+}
+
+.mr__gnote-item--moved .mr__gnote-status {
+    background: var(--accent);
+    color: var(--background);
+}
+
+.mr__gnote-item--quiet .mr__gnote-status {
+    background: var(--platinum);
+    color: #6b5e55;
+}
+
+.mr__gnote-progress {
+    font-style: italic;
+}

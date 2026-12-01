@@ -341,7 +341,25 @@ const GoalsBand = () => (
     </div>
 );
 
-const GOALS_BY_VARIANT = { G1: GoalsOutlined, G2: GoalsStamped, G3: GoalsBand };
+/** G4 — the first notebook page, on a transparent background with accent-coloured ruling. */
+const GoalsNotebook = () => (
+    <ul className='mr__gnote'>
+        {REFLECTION.goals.map((g) => (
+            <li key={g.id} className={`mr__gnote-item mr__gnote-item--${g.status}`}>
+                <CompassIcon size={20} className='mr__gnote-icon' />
+                <div>
+                    <p className='mr__gnote-head'>
+                        <strong>{g.label}</strong>
+                        <span className='mr__gnote-status'>{g.statusLabel}</span>
+                    </p>
+                    <p className='mr__gnote-progress'>{g.progress}</p>
+                </div>
+            </li>
+        ))}
+    </ul>
+);
+
+const GOALS_BY_VARIANT = { G1: GoalsOutlined, G2: GoalsStamped, G3: GoalsBand, G4: GoalsNotebook };
 
 const Goals = ({ variant }) => {
     const Body = GOALS_BY_VARIANT[variant] ?? GoalsOutlined;
@@ -463,6 +481,7 @@ const VARIANTS = [
     { key: 'G1', name: 'Metas: contorno' },
     { key: 'G2', name: 'Metas: sello y cita' },
     { key: 'G3', name: 'Metas: banda de color' },
+    { key: 'G4', name: 'Metas: cuaderno' },
 ];
 
 const JournalMonthlyPrototype = () => {
