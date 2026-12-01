@@ -1,3 +1,4 @@
+/* global __SHOW_PROTOTYPES__ */
 export const EDUCATIONAL_LINKS = [
     {
         labelKey: 'nav.theory',
@@ -59,7 +60,7 @@ export const JOURNALING_LINKS = [
         isActive: (pathname) => pathname.startsWith('/journal/compass'),
     },
     // PROTOTYPE — throwaway nav entries, dev builds only
-    ...(import.meta.env.DEV
+    ...(__SHOW_PROTOTYPES__
         ? [
             {
                 labelKey: 'REFLEXIÓN MENSUAL',

@@ -7,6 +7,10 @@ export default defineConfig({
     port: 3001,
   },
   plugins: [react()],
+  // PROTOTYPE — throwaway branch only: prototype routes in dev and Vercel preview builds, never production.
+  define: {
+    __SHOW_PROTOTYPES__: JSON.stringify(process.env.VERCEL_ENV !== 'production'),
+  },
   test: {
     globals: true,
     environment: 'jsdom',

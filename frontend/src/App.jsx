@@ -1,3 +1,4 @@
+/* global __SHOW_PROTOTYPES__ */
 import React from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import AuthProvider from './Context/AuthContext.jsx';
@@ -56,7 +57,7 @@ const App = () => {
                                         <Route path='/journal/summary' element={<JournalSummary />} />
                                         <Route path='/journal/compass' element={<JournalCompass />} />
                                         <Route path='/journal/first-reflection' element={<JournalFirstReflection />} />
-                                        {import.meta.env.DEV && (
+                                        {__SHOW_PROTOTYPES__ && (
                                             <>
                                                 <Route path='/journal/prototype-monthly' element={<JournalMonthlyPrototype />} />
                                                 <Route path='/journal/prototype-exercises' element={<JournalExercisesPrototype />} />

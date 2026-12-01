@@ -1,3 +1,4 @@
+/* global __SHOW_PROTOTYPES__ */
 // PROTOTYPE — throwaway. Floating bar that switches ?variant= and ?state= on a prototype route.
 import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -34,7 +35,7 @@ const PrototypeSwitcher = ({ variants, states = [] }) => {
     });
 
     // Hidden inside the phone frame (public/prototype-phone.html), which has its own controls.
-    if (!import.meta.env.DEV || window.self !== window.top) return null;
+    if (!__SHOW_PROTOTYPES__ || window.self !== window.top) return null;
 
     const variant = variants.find((v) => v.key === current);
 
