@@ -112,7 +112,7 @@
     margin: 0;
 }
 
-.mr__hero-chip {
+.mr .mr__hero-chip {
     padding: 3px 10px;
     border-radius: 999px;
     border: 1px solid rgba(214, 190, 174, 0.5);

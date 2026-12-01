@@ -51,3 +51,34 @@
     background: #f5c542;
     color: #111;
 }
+
+.prototype-switcher {
+    padding-top: 26px;
+}
+
+.prototype-switcher button.prototype-switcher__close {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    padding: 0 8px;
+    background: transparent;
+    font-size: 18px;
+    line-height: 20px;
+}
+
+button.prototype-switcher-toggle {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 9999;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border-radius: 50%;
+    background: #111;
+    color: #fff;
+    font-size: 20px;
+    line-height: 40px;
+    opacity: 0.7;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+}

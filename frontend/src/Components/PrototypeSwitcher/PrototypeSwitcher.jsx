@@ -1,6 +1,6 @@
 /* global __SHOW_PROTOTYPES__ */
 // PROTOTYPE — throwaway. Floating bar that switches ?variant= and ?state= on a prototype route.
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import './PrototypeSwitcher.css';
 
@@ -9,6 +9,8 @@ const isTypingTarget = (el) =>
 
 const PrototypeSwitcher = ({ variants, states = [] }) => {
     const [params, setParams] = useSearchParams();
+    // Collapsed by default so it doesn't cover the page on a phone; tap the pill to open it.
+    const [open, setOpen] = useState(false);
     const keys = variants.map((v) => v.key);
     const current = keys.includes(params.get('variant')) ? params.get('variant') : keys[0];
     const currentState = params.get('state') ?? states[0]?.key;
@@ -39,8 +41,19 @@ const PrototypeSwitcher = ({ variants, states = [] }) => {
 
     const variant = variants.find((v) => v.key === current);
 
+    if (!open) {
+        return (
+            <button type='button' className='prototype-switcher-toggle' onClick={() => setOpen(true)} aria-label='Open prototype controls'>
+                ⚙
+            </button>
+        );
+    }
+
     return (
         <div className='prototype-switcher' role='toolbar' aria-label='Prototype switcher'>
+            <button type='button' className='prototype-switcher__close' onClick={() => setOpen(false)} aria-label='Close prototype controls'>
+                ×
+            </button>
             {keys.length > 1 && (
                 <div className='prototype-switcher__row'>
                     <button type='button' className='prototype-switcher__arrow' onClick={() => cycle(-1)} aria-label='Previous variant'>←</button>
