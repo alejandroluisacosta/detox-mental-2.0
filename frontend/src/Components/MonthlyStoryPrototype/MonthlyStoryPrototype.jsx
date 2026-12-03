@@ -177,6 +177,19 @@ const Highlight = ({ highlight }) => (
     </div>
 );
 
+/** The full reflection text, as a letter: the one slide that scrolls. */
+const Letter = ({ reflection }) => (
+    <div className='story__slide story__letter'>
+        <p className='story__kicker'>Tu reflexión completa</p>
+        <div className='story__letter-body'>
+            {[reflection.opening, ...reflection.body.split('\n\n')].map((paragraph) => (
+                <p key={paragraph.slice(0, 24)}>{paragraph}</p>
+            ))}
+        </div>
+        <p className='story__letter-hint'>Desliza hacia arriba para leer · toca el borde derecho para seguir →</p>
+    </div>
+);
+
 const Goals = ({ goals, suggestionCount }) => (
     <div className='story__slide story__goals'>
         <p className='story__kicker'>Brújula</p>
@@ -242,14 +255,14 @@ const End = ({ suggestionCount, onFinish, onSuggestions, onReplay }) => (
     <div className='story__slide story__end'>
         <span className='story__shape story__shape--end' />
         <p className='story__kicker'>Hasta diciembre</p>
-        <h2 className='story__end-title'>Gracias por escribirte</h2>
+        <h2 className='story__end-title'>Así fue tu noviembre</h2>
         <p className='story__end-lead'>Este mes te miraste con más calma que el anterior. Eso también cuenta.</p>
         <span className='story__grow' />
         <div className='story__end-actions'>
             <button type='button' className='story__btn' onClick={onSuggestions}>
                 Revisar sugerencias de la Brújula <span className='story__badge'>{suggestionCount}</span>
             </button>
-            <button type='button' className='story__btn story__btn--ghost' onClick={onFinish}>Ver la reflexión completa</button>
+            <button type='button' className='story__btn story__btn--ghost' onClick={onFinish}>Ver todo en una página</button>
             <button type='button' className='story__btn story__btn--ghost' onClick={onReplay}>Volver a ver</button>
         </div>
     </div>
@@ -298,6 +311,7 @@ const MonthlyStoryPrototype = ({
             key: p.id, light: true, render: () => <Pattern pattern={p} index={i} total={all.length} entries={entries} />,
         })),
         ...reflection.highlights.map((h) => ({ key: h.id, render: () => <Highlight highlight={h} /> })),
+        { key: 'letter', light: true, render: () => <Letter reflection={reflection} /> },
         { key: 'goals', light: true, render: () => <Goals goals={reflection.goals} suggestionCount={suggestionCount} /> },
         { key: 'socrates', render: () => <Socrates question={reflection.socratic} onWrite={() => setCompose(reflection.socratic)} /> },
         ...exercises.map((ex, i, all) => ({
@@ -370,12 +384,17 @@ const MonthlyStoryPrototype = ({
         pointer.current = null;
         if (!start || compose) return;
         const dx = e.clientX - start.x;
-        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(e.clientY - start.y)) {
+        const dy = e.clientY - start.y;
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
             go(dx < 0 ? 1 : -1);
             return;
         }
+        if (Math.abs(dy) > 12) return; // a vertical drag is reading, not a tap
         const { left, width } = e.currentTarget.getBoundingClientRect();
-        go(e.clientX - left < width * 0.3 ? -1 : 1);
+        const x = e.clientX - left;
+        // Inside the scrolling letter only the outer edges navigate, so a tap while reading does nothing.
+        if (e.target.closest('.story__letter-body') && x > width * 0.15 && x < width * 0.85) return;
+        go(x < width * 0.3 ? -1 : 1);
     };
 
     const slide = slides[index];

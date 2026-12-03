@@ -84,24 +84,36 @@
 .story__frame {
     position: absolute;
     inset: 0;
-    animation: story-in-fwd 320ms ease-out;
+    animation: story-fade 200ms ease-out;
 }
 
-.story__frame--back {
-    animation-name: story-in-back;
+/* Each piece of a slide rises a few pixels and fades in, one shortly after another. */
+.story__slide > * {
+    animation: story-rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.story__slide > :nth-child(2) { animation-delay: 60ms; }
+.story__slide > :nth-child(3) { animation-delay: 120ms; }
+.story__slide > :nth-child(4) { animation-delay: 180ms; }
+.story__slide > :nth-child(5) { animation-delay: 240ms; }
+.story__slide > :nth-child(6) { animation-delay: 300ms; }
+.story__slide > :nth-child(n + 7) { animation-delay: 360ms; }
+
+@keyframes story-fade {
+    from { opacity: 0; }
+}
+
+@keyframes story-rise {
+    from { opacity: 0; transform: translateY(10px); }
 }
 
 @keyframes story-in-fwd {
     from { opacity: 0; transform: translateX(28px); }
 }
 
-@keyframes story-in-back {
-    from { opacity: 0; transform: translateX(-28px); }
-}
-
 @media (prefers-reduced-motion: reduce) {
     .story__frame,
-    .story__frame--back {
+    .story__slide > * {
         animation: none;
     }
 }
@@ -714,7 +726,7 @@
     align-self: center;
     width: 190px;
     height: 190px;
-    margin: 0 0 26px;
+    margin: 0 0 44px;
     border-radius: 50%;
     overflow: hidden;
     background: #f7f3ee;
@@ -835,6 +847,7 @@
 }
 
 .story__ex .story__cta { background: var(--ex-color); }
+.story__ex-actions a.story__textlink { align-self: center; }
 
 .story__nt {
     margin-top: 16px !important;
@@ -957,4 +970,43 @@
     border: 0;
     color: inherit;
     font-weight: 400;
+}
+
+/* ---------- the full reflection, as a scrolling letter ---------- */
+.story__letter {
+    background: var(--story-cream);
+    color: var(--story-espresso);
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+}
+
+.story__letter-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-top: 18px;
+    padding: 4px 2px 24px 0;
+    font-family: var(--story-quote);
+    font-size: 1.12rem;
+    line-height: 1.6;
+    user-select: text;
+    -webkit-user-select: text;
+    mask-image: linear-gradient(to bottom, #000 88%, transparent);
+}
+
+.story__letter-body p:first-child {
+    font-size: 1.3rem;
+    line-height: 1.5;
+    color: var(--story-accent);
+}
+
+.story__letter-hint {
+    padding-top: 10px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-align: center;
+    color: #8a7b70;
 }
