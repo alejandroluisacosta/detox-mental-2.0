@@ -808,3 +808,11 @@ button.mr__expand {
 .mr .mr__section-title {
     margin: 6px 0 0;
 }
+
+.monthly-proto__main button.mr__replay {
+    align-self: flex-start;
+    width: auto;
+    padding: 10px 16px;
+    border-radius: 999px;
+    font-size: 0.9rem;
+}

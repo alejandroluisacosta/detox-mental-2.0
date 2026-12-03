@@ -1,10 +1,11 @@
-// PROTOTYPE — throwaway. Monthly Reflection, layout C (patterns first) chosen in round 1.
-// L2 (month facts) is the chosen generating screen; ?state= switches the page state.
+// PROTOTYPE — throwaway. Monthly Reflection: a tap-through story first, then the layout C page underneath.
+// ?state= switches the scenario; ?variant= picks the exercise slide background.
 // Fake data only; no API calls. Lives on the prototype/monthly-reflection branch.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import Navigation from '../../Components/Navigation/Navigation.jsx';
 import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
+import MonthlyStoryPrototype from '../../Components/MonthlyStoryPrototype/MonthlyStoryPrototype.jsx';
 import CompassIcon from '../../Components/CompassIcon/CompassIcon.jsx';
 import CompassSuggestions from '../../Components/CompassSuggestions/CompassSuggestions.jsx';
 import PrototypeSwitcher from '../../Components/PrototypeSwitcher/PrototypeSwitcher.jsx';
@@ -59,9 +60,9 @@ const REFLECTION = {
         },
     ],
     highlights: [
-        { id: 'h1', day: 9, reason: 'pattern', reasonLabel: 'Patrón recurrente', quote: 'Noté que me estaba adelantando a un problema que todavía no existía.' },
-        { id: 'h2', day: 21, reason: 'stood-out', reasonLabel: 'Destacó', quote: 'No sé cómo decirle que yo también necesito que me escuche.' },
-        { id: 'h3', day: 27, reason: 'pattern', reasonLabel: 'Patrón recurrente', quote: 'Hoy descansé y no pasó nada malo.' },
+        { id: 'h1', day: 9, reason: 'pattern', reasonLabel: 'Patrón recurrente', why: 'La primera vez que te viste anticipar. Volviste a ello dos veces más.', quote: 'Noté que me estaba adelantando a un problema que todavía no existía.' },
+        { id: 'h2', day: 21, reason: 'stood-out', reasonLabel: 'Destacó', why: 'Escribiste poco, pero con mucha intensidad.', quote: 'No sé cómo decirle que yo también necesito que me escuche.' },
+        { id: 'h3', day: 27, reason: 'pattern', reasonLabel: 'Patrón recurrente', why: 'Un descanso sin culpa, por fin. Merece recordarse.', quote: 'Hoy descansé y no pasó nada malo.' },
     ],
     goals: [
         { id: 'g1', label: 'Poner límites en el trabajo', status: 'moved', statusLabel: 'Avanzó', progress: 'Dos entradas cuentan que dijiste que no a tareas extra. Es un paso concreto.', evidence: { day: 12, quote: 'Hoy le dije que no a otro informe, y no se acabó el mundo.' } },
@@ -84,107 +85,51 @@ const SUGGESTIONS = [
 ];
 
 const EXERCISES = [
-    { id: 'premeditatio', tradition: 'Estoicismo', tone: 'stoic', name: 'Premeditatio malorum, al revés', why: 'Ya anticipas lo peor. Este ejercicio usa esa misma costumbre, pero termina preguntando qué harías y qué seguiría estando bien.', minutes: 10 },
-    { id: 'thought-record', tradition: 'Inspirado en TCC', tone: 'cbt', name: 'Registro de pensamientos', why: 'Para las noches antes de una reunión: separar lo que pasó de lo que imaginaste que pasaría.', minutes: 15 },
-    { id: 'self-compassion-break', tradition: 'Mindfulness', tone: 'mindful', name: 'Pausa de autocompasión', why: 'Para los domingos en que el descanso viene con culpa.', minutes: 5 },
+    { id: 'premeditatio', tradition: 'Estoicismo', tone: 'stoic', name: 'Premeditatio malorum, al revés', why: 'Ya anticipas lo peor. Este ejercicio usa esa misma costumbre, pero termina preguntando qué harías y qué seguiría estando bien.', minutes: 10, firstStep: 'Nombra lo que temes que pase. Después: si pasara, ¿qué harías en las primeras 24 horas?' },
+    { id: 'thought-record', tradition: 'Inspirado en TCC', tone: 'cbt', name: 'Registro de pensamientos', why: 'Para las noches antes de una reunión: separar lo que pasó de lo que imaginaste que pasaría.', minutes: 15, firstStep: 'Piensa en la última noche antes de una reunión. ¿Qué pasó, y qué te dijiste a ti misma?' },
+    { id: 'self-compassion-break', tradition: 'Mindfulness', tone: 'mindful', name: 'Pausa de autocompasión', why: 'Para los domingos en que el descanso viene con culpa.', minutes: 5, firstStep: 'Piensa en un domingo de este mes. ¿Qué necesitabas oír ese día? Escríbetelo.' },
 ];
 
+// Facts the story shows that per-entry metadata alone can't give in this fake (time of day, last month, top word).
+const STORY_FACTS = {
+    vsLastMonth: '+3 que en octubre',
+    usualTime: '22:40',
+    repeatedWord: 'cansada',
+    dayparts: [
+        { label: 'Mañana', count: 2 },
+        { label: 'Tarde', count: 3 },
+        { label: 'Noche', count: 8 },
+        { label: 'Madrug.', count: 1 },
+    ],
+};
+
 const STATES = [
-    { key: 'flow', name: 'Flujo real' },
-    { key: 'generating', name: 'Generando' },
-    { key: 'exercises-loading', name: 'Cargando ejercicios' },
-    { key: 'ready', name: 'Listo' },
+    { key: 'flow', name: 'Generar (flujo real)' },
+    { key: 'ready', name: 'Al volver a la página' },
+    { key: 'page', name: 'Solo la página' },
     { key: 'concern', name: 'Señal de alerta' },
     { key: 'first-time', name: 'Primera vez' },
 ];
 
-// Minimum ritual: the reflection is never shown before this, even if the model is faster.
-const GENERATING_MS = 30000;
+// Fake model latency for ?state=flow: the fact slides play while this runs.
+const REFLECTION_MS = 15000;
+const EXERCISES_MS = 8000;
 
 /** ?state=flow plays generating → exercises loading → ready on a timer. */
-const usePhase = (state, variant) => {
+const usePhase = (state) => {
     const [phase, setPhase] = useState('generating');
     useEffect(() => {
         if (state !== 'flow') return undefined;
         setPhase('generating');
-        const a = setTimeout(() => setPhase('exercises-loading'), GENERATING_MS);
-        const b = setTimeout(() => setPhase('ready'), GENERATING_MS + 3500);
+        const a = setTimeout(() => setPhase('exercises-loading'), REFLECTION_MS);
+        const b = setTimeout(() => setPhase('ready'), REFLECTION_MS + EXERCISES_MS);
         return () => {
             clearTimeout(a);
             clearTimeout(b);
         };
-    }, [state, variant]);
-    return state === 'flow' ? phase : state;
-};
-
-const useElapsed = () => {
-    const [ms, setMs] = useState(0);
-    useEffect(() => {
-        const start = Date.now();
-        const id = setInterval(() => setMs(Date.now() - start), 100);
-        return () => clearInterval(id);
-    }, []);
-    return ms;
-};
-
-// ================= generating screens =================
-
-const STAGES = [
-    { until: 7000, text: 'Leyendo tus entradas de noviembre…' },
-    { until: 13000, text: 'Buscando lo que se repite…' },
-    { until: 19000, text: 'Eligiendo las entradas que vale la pena releer…' },
-    { until: Infinity, text: 'Sócrates está pensando su pregunta…', socrates: true },
-];
-const stageAt = (ms) => STAGES.findIndex((s) => ms < s.until);
-
-const StageLine = ({ ms }) => {
-    const stage = STAGES[stageAt(ms)];
-    return (
-        <p key={stage.text} className='gen__stage'>
-            {stage.socrates && <img src='/images/socrates.webp' alt='' className='gen__stage-avatar' />}
-            {stage.text}
-        </p>
-    );
-};
-
-/** L2 — true facts about the month, computed in the browser, revealed one by one. */
-const MONTH_FACTS = (() => {
-    const words = MONTH_ENTRIES.reduce((sum, e) => sum + e.words, 0);
-    const longest = MONTH_ENTRIES.reduce((a, b) => (b.words > a.words ? b : a));
-    return [
-        { big: String(MONTH_ENTRIES.length), small: 'entradas escritas este mes' },
-        { big: words.toLocaleString('es-ES'), small: 'palabras, unas 15 páginas de un libro' },
-        { big: 'Trabajo', small: 'el tema al que más volviste' },
-        { big: `${longest.day} nov`, small: `tu entrada más larga (${longest.words} palabras)` },
-        { big: 'Domingo', small: 'el día de la semana que más escribiste' },
-        { big: '22:40', small: 'la hora a la que sueles escribir' },
-        { big: '4', small: 'temas distintos en tus entradas' },
-        { big: '5', small: 'entradas escritas en fin de semana' },
-        { big: '6 días', small: 'tu racha más larga escribiendo seguido' },
-        { big: '«cansada»', small: 'la palabra que más se repitió, sin contar las pequeñas' },
-        { big: '3', small: 'entradas más que en octubre' },
-        { big: '9 min', small: 'lo que tardarías en leer todo lo que escribiste' },
-    ];
-})();
-
-const LoadingFacts = () => {
-    const ms = useElapsed();
-    const shown = Math.min(MONTH_FACTS.length, 1 + Math.floor(ms / 2600));
-    const visible = MONTH_FACTS.slice(Math.max(0, shown - 4), shown);
-    return (
-        <section className='gen gen--facts' aria-live='polite'>
-            <p className='gen__kicker'>Mientras leemos tu mes…</p>
-            <ul className='gen__facts'>
-                {visible.map((fact) => (
-                    <li key={fact.small} className='gen__fact'>
-                        <span className='gen__fact-big'>{fact.big}</span>
-                        <span className='gen__fact-small'>{fact.small}</span>
-                    </li>
-                ))}
-            </ul>
-            <StageLine ms={ms} />
-        </section>
-    );
+    }, [state]);
+    if (state === 'flow') return phase;
+    return state === 'concern' ? 'concern' : 'ready';
 };
 
 // ================= sections =================
@@ -301,81 +246,18 @@ const GoalsOutlined = () => (
     </ul>
 );
 
-/** G2 — each goal is a headline with a stamped status, backed by her own words when it moved. */
-const GoalsStamped = () => (
-    <ul className='mr__gstamp'>
-        {REFLECTION.goals.map((g) => (
-            <li key={g.id} className={`mr__gstamp-item mr__gstamp-item--${g.status}`}>
-                <span className='mr__gstamp-stamp'>{g.statusLabel}</span>
-                <h3 className='mr__gstamp-title'>{g.label}</h3>
-                {g.evidence && (
-                    <blockquote className='mr__gstamp-quote'>
-                        «{g.evidence.quote}»
-                        <span>{g.evidence.day} nov</span>
-                    </blockquote>
-                )}
-                <p className='mr__gstamp-note'>{g.progress}</p>
-            </li>
-        ))}
-    </ul>
+const Goals = () => (
+    <section>
+        <SectionTitle kicker='Brújula'>Tus metas este mes</SectionTitle>
+        <GoalsOutlined />
+    </section>
 );
-
-/** G3 — a dark band that bookends the hero: the month at the top, the direction at the bottom. */
-const GoalsBand = () => (
-    <div className='mr__gband'>
-        <CompassIcon size={36} className='mr__gband-icon' />
-        <ul className='mr__gband-list'>
-            {REFLECTION.goals.map((g) => (
-                <li key={g.id} className={`mr__gband-item mr__gband-item--${g.status}`}>
-                    <span className='mr__gband-arrow' aria-hidden='true'>{g.status === 'moved' ? '↗' : '·'}</span>
-                    <div>
-                        <p className='mr__gband-head'>
-                            <strong>{g.label}</strong>
-                            <span className='mr__gband-status'>{g.statusLabel}</span>
-                        </p>
-                        <p className='mr__gband-progress'>{g.progress}</p>
-                    </div>
-                </li>
-            ))}
-        </ul>
-    </div>
-);
-
-/** G4 — the first notebook page, on a transparent background with accent-coloured ruling. */
-const GoalsNotebook = () => (
-    <ul className='mr__gnote'>
-        {REFLECTION.goals.map((g) => (
-            <li key={g.id} className={`mr__gnote-item mr__gnote-item--${g.status}`}>
-                <CompassIcon size={20} className='mr__gnote-icon' />
-                <div>
-                    <p className='mr__gnote-head'>
-                        <strong>{g.label}</strong>
-                        <span className='mr__gnote-status'>{g.statusLabel}</span>
-                    </p>
-                    <p className='mr__gnote-progress'>{g.progress}</p>
-                </div>
-            </li>
-        ))}
-    </ul>
-);
-
-const GOALS_BY_VARIANT = { G1: GoalsOutlined, G2: GoalsStamped, G3: GoalsBand, G4: GoalsNotebook };
-
-const Goals = ({ variant }) => {
-    const Body = GOALS_BY_VARIANT[variant] ?? GoalsOutlined; // G1 (Contorno) chosen
-    return (
-        <section>
-            <SectionTitle kicker='Brújula'>Tus metas este mes</SectionTitle>
-            <Body />
-        </section>
-    );
-};
 
 /** Socrates: a centred pull-quote, distinct from every list on the page. */
 const Socrates = () => (
     <section className='mr__socrates'>
         <img src='/images/socrates.webp' alt='Sócrates' className='mr__socrates-avatar' />
-        <p className='mr__kicker'>Sócrates pregunta</p>
+        <p className='mr__kicker'>La pregunta de Sócrates</p>
         <p className='mr__socrates-q'>{REFLECTION.socratic}</p>
     </section>
 );
@@ -432,10 +314,10 @@ const Suggestions = () => {
     const [items, setItems] = useState(SUGGESTIONS);
     const resolve = (status) => (s) =>
         setItems((prev) => prev.map((x) => (x.id === s.id ? { ...x, status } : x)));
-    return <CompassSuggestions suggestions={items} onAccept={resolve('accepted')} onEdit={() => {}} onDismiss={resolve('dismissed')} />;
+    return <div id='mr-suggestions'><CompassSuggestions suggestions={items} onAccept={resolve('accepted')} onEdit={() => {}} onDismiss={resolve('dismissed')} /></div>;
 };
 
-const Reflection = ({ phase, variant }) => {
+const Reflection = ({ phase }) => {
     if (phase === 'concern') {
         return (
             <div className='mr'>
@@ -455,7 +337,7 @@ const Reflection = ({ phase, variant }) => {
             <Timeline />
             <FullReflection />
             <Divider />
-            <Goals variant={variant} />
+            <Goals />
             <Divider />
             <Socrates />
             <Divider />
@@ -480,22 +362,31 @@ const FirstTimeModal = ({ onAccept }) => (
 );
 
 const VARIANTS = [
-    { key: 'G1', name: 'Metas: contorno' },
-    { key: 'G2', name: 'Metas: sello y cita' },
-    { key: 'G3', name: 'Metas: banda de color' },
-    { key: 'G4', name: 'Metas: cuaderno' },
+    { key: 'E1', name: 'Ejercicios: tinte de su tradición' },
+    { key: 'E2', name: 'Ejercicios: papel y círculo de color' },
+    { key: 'E3', name: 'Ejercicios: arena con banda' },
+    { key: 'E4', name: 'Ejercicios: crema (mockup)' },
 ];
 
 const JournalMonthlyPrototype = () => {
     const [params] = useSearchParams();
     const state = params.get('state') ?? 'flow';
     const variant = VARIANTS.find((v) => v.key === params.get('variant')) ?? VARIANTS[0];
-    const phase = usePhase(state, variant.key);
+    const phase = usePhase(state);
     const [acknowledged, setAcknowledged] = useState(false);
+    // The story opens every time the page is visited; the Concern Flag never gets one.
+    const [storyOpen, setStoryOpen] = useState(false);
 
-    useEffect(() => setAcknowledged(false), [state]);
+    useEffect(() => {
+        setAcknowledged(false);
+        setStoryOpen(['flow', 'ready'].includes(state));
+    }, [state]);
 
-    const contentPhase = state === 'first-time' ? 'ready' : phase;
+    const closeStory = useCallback(() => setStoryOpen(false), []);
+    const openSuggestions = useCallback(() => {
+        setStoryOpen(false);
+        setTimeout(() => document.getElementById('mr-suggestions')?.scrollIntoView({ behavior: 'smooth' }), 50);
+    }, []);
 
     return (
         <div className='journal-page journal-page--summary'>
@@ -516,14 +407,37 @@ const JournalMonthlyPrototype = () => {
                     <p className='journal-summary__quota'>Te quedan 1 de 2 este mes</p>
                 </div>
 
-                {contentPhase === 'generating' ? (
-                    <LoadingFacts key={state} />
+                {phase !== 'concern' && (
+                    <button type='button' className='mr__replay' onClick={() => setStoryOpen(true)}>
+                        ▶ Ver tu noviembre en historias
+                    </button>
+                )}
+
+                {phase === 'generating' ? (
+                    <LoadingStatus>Preparando tu reflexión…</LoadingStatus>
                 ) : (
-                    <Reflection key={contentPhase === 'concern' ? 'concern' : 'normal'} phase={contentPhase} variant={variant.key} />
+                    <Reflection key={phase === 'concern' ? 'concern' : 'normal'} phase={phase} />
                 )}
             </main>
 
-            {state === 'first-time' && !acknowledged && <FirstTimeModal onAccept={() => setAcknowledged(true)} />}
+            {state === 'first-time' && !acknowledged && (
+                <FirstTimeModal onAccept={() => { setAcknowledged(true); setStoryOpen(true); }} />
+            )}
+            {storyOpen && (
+                <MonthlyStoryPrototype
+                    entries={MONTH_ENTRIES}
+                    facts={STORY_FACTS}
+                    reflection={REFLECTION}
+                    exercises={EXERCISES}
+                    suggestionCount={SUGGESTIONS.length}
+                    reflectionReady={phase !== 'generating'}
+                    exercisesReady={phase === 'ready'}
+                    exerciseBg={variant.key}
+                    onClose={closeStory}
+                    onSuggestions={openSuggestions}
+                    initialSlide={Number(params.get('slide')) || 0}
+                />
+            )}
             <PrototypeSwitcher variants={VARIANTS} states={STATES} />
         </div>
     );

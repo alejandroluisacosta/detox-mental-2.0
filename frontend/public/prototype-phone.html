@@ -36,24 +36,23 @@
       <button data-value="/journal/prototype-exercises">Ejercicios</button>
     </div>
     <div class="group" data-key="state" data-monthly>
-      <p>Estado</p>
-      <button data-value="flow">Flujo real (30 s)</button>
-      <button data-value="generating">Generando</button>
-      <button data-value="exercises-loading">Cargando ejercicios</button>
-      <button data-value="ready">Listo</button>
+      <p>Escenario</p>
+      <button data-value="flow">Generar (flujo real)</button>
+      <button data-value="ready">Al volver a la página</button>
+      <button data-value="page">Solo la página</button>
       <button data-value="concern">Señal de alerta</button>
       <button data-value="first-time">Primera vez</button>
     </div>
     <div class="group" data-key="variant" data-monthly>
-      <p>Metas</p>
-      <button data-value="G1">Contorno</button>
-      <button data-value="G2">Sello y cita</button>
-      <button data-value="G3">Banda de color</button>
-      <button data-value="G4">Cuaderno</button>
+      <p>Fondo de ejercicios</p>
+      <button data-value="E1">Tinte de su tradición</button>
+      <button data-value="E2">Papel y círculo</button>
+      <button data-value="E3">Arena con banda</button>
+      <button data-value="E4">Crema</button>
     </div>
   </div>
 <script>
-  const sel = { page: '/journal/prototype-monthly', state: 'ready', variant: 'G1' };
+  const sel = { page: '/journal/prototype-monthly', state: 'flow', variant: 'E1' };
   const render = () => {
     document.querySelectorAll('.group').forEach((g) => {
       g.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.value === sel[g.dataset.key]));
