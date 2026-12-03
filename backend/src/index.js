@@ -6,6 +6,7 @@ import onboardingRoutes from "./onboarding/onboarding.routes.js";
 import authRoutes from "./auth/auth.routes.js";
 import stripeRoutes from "./stripe/stripe.routes.js";
 import firstReflectionRoutes from "./journalFirstReflection/journalFirstReflection.routes.js";
+import publicStatsRoutes from "./publicStats/publicStats.routes.js";
 
 dotenv.config();
 
@@ -24,6 +25,7 @@ app.use("/chat", onboardingRoutes);
 app.use("/auth", authRoutes);
 app.use("/stripe", stripeRoutes);
 app.use("/journal/first-reflection", firstReflectionRoutes);
+app.use("/public", publicStatsRoutes);
 
 if (!process.env.VERCEL) {
   const PORT = process.env.PORT || 3000;
