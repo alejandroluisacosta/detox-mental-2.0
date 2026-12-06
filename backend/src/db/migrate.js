@@ -10,14 +10,17 @@ const MIGRATION_FILENAME = /^\d{3}_[a-z0-9_]+\.sql$/;
 
 // The advisory lock lives in one session; a -pooler host can leak it.
 export function resolveMigrationUrl(env = process.env) {
-  const url = env.MIGRATION_DATABASE_URL ?? env.DATABASE_URL_UNPOOLED ?? env.DATABASE_URL;
+  const names = ['MIGRATION_DATABASE_URL', 'DATABASE_URL_UNPOOLED', 'DATABASE_URL'];
+  const empty = names.filter((name) => env[name] !== undefined && env[name].trim() === '');
+  const hint = empty.length > 0 ? ` (${empty.join(', ')} ${empty.length > 1 ? 'are' : 'is'} set but empty)` : '';
+  const url = names.map((name) => env[name]?.trim()).find(Boolean);
   if (!url) {
-    throw new Error('No database URL: set MIGRATION_DATABASE_URL (or DATABASE_URL_UNPOOLED / DATABASE_URL)');
+    throw new Error(`No database URL: set MIGRATION_DATABASE_URL (or DATABASE_URL_UNPOOLED / DATABASE_URL)${hint}`);
   }
   if (new URL(url).hostname.includes('-pooler')) {
     throw new Error(
       'Refusing to migrate through a pooled connection (host contains "-pooler"). ' +
-        'Set MIGRATION_DATABASE_URL to the direct (unpooled) connection string.',
+        `Set MIGRATION_DATABASE_URL to the direct (unpooled) connection string${hint}.`,
     );
   }
   return url;
