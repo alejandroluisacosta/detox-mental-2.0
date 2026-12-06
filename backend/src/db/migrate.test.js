@@ -365,3 +365,21 @@ test('refuses to migrate through a pooled connection', () => {
 test('refuses to migrate when no database URL is configured', () => {
   assert.throws(() => resolveMigrationUrl({}), /MIGRATION_DATABASE_URL/);
 });
+
+test('an empty migration URL falls back instead of hiding DATABASE_URL', () => {
+  const local = 'postgres://postgres:postgres@localhost:5432/postgres';
+
+  assert.equal(resolveMigrationUrl({ MIGRATION_DATABASE_URL: '', DATABASE_URL: local }), local);
+});
+
+test('names the empty variable when the fallback is unusable', () => {
+  assert.throws(
+    () =>
+      resolveMigrationUrl({
+        MIGRATION_DATABASE_URL: '  ',
+        DATABASE_URL: 'postgres://u:p@ep-x-pooler.eu.aws.neon.tech/db',
+      }),
+    /MIGRATION_DATABASE_URL is set but empty/,
+  );
+  assert.throws(() => resolveMigrationUrl({ MIGRATION_DATABASE_URL: '' }), /MIGRATION_DATABASE_URL is set but empty/);
+});
