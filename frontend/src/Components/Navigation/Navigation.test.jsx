@@ -55,7 +55,7 @@ describe('Navigation', () => {
         expect(screen.getByRole('button', { name: 'INSTRUCTIONS' })).toBeTruthy();
         expect(screen.getByRole('button', { name: 'LOGIN' })).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'HISTORY' })).toBeNull();
-        expect(screen.queryByRole('button', { name: 'WEEKLY SUMMARY' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'REFLECTIONS' })).toBeNull();
     });
 
     test('shows journaling links on a journal route', () => {
@@ -65,7 +65,7 @@ describe('Navigation', () => {
 
         expect(screen.getByRole('button', { name: 'JOURNAL' })).toBeTruthy();
         expect(screen.getByRole('button', { name: 'HISTORY' })).toBeTruthy();
-        expect(screen.getByRole('button', { name: 'WEEKLY SUMMARY' })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'REFLECTIONS' })).toBeTruthy();
         expect(screen.getByRole('button', { name: 'LOGIN' })).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'THEORY' })).toBeNull();
         expect(screen.queryByRole('button', { name: 'COURSE' })).toBeNull();

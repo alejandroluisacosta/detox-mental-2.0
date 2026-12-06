@@ -4,6 +4,7 @@ import CompassNudge from '../../Components/CompassNudge/CompassNudge.jsx';
 import CompassSuggestions from '../../Components/CompassSuggestions/CompassSuggestions.jsx';
 import DemoModeToggle from '../../Components/DemoModeToggle/DemoModeToggle.jsx';
 import Navigation from '../../Components/Navigation/Navigation.jsx';
+import ReflectionsToggle from '../../Components/ReflectionsToggle/ReflectionsToggle.jsx';
 import SummaryCommentModal from '../../Components/SummaryCommentModal/SummaryCommentModal.jsx';
 import SummaryCommentTarget from '../../Components/SummaryCommentTarget/SummaryCommentTarget.jsx';
 import { useAuth } from '../../Context/AuthContext.jsx';
@@ -508,9 +509,10 @@ const JournalSummary = () => {
       <main className="journal-page__main journal-summary__main">
         <header className="journal-summary__header journal-summary__header--with-actions">
           <div className="journal-summary__header-top">
-            <h1 className="journal-summary__title">{t('summary.title')}</h1>
+            <h1 className="journal-summary__title">{t('reflections.title')}</h1>
             <DemoModeToggle />
           </div>
+          <ReflectionsToggle current="weekly" />
           <div className="journal-summary__header-actions">
             {!hasQueuedComments && (
               <Link

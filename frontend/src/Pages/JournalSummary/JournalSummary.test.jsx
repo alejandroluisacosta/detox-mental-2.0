@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LocaleProvider } from '../../Context/LocaleContext.jsx';
 import { writeStoredLocale } from '../../utils/locale.js';
 import JournalSummary from './JournalSummary.jsx';
@@ -12,7 +12,7 @@ const mockUseDemoMode = vi.fn();
 let lastLoadingScreenProps = null;
 
 vi.mock('react-router-dom', () => ({
-  Link: ({ children, to }) => <a href={to}>{children}</a>,
+  Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
 }));
 
 vi.mock('../../Context/AuthContext.jsx', () => ({
@@ -84,6 +84,16 @@ describe('JournalSummary page states', () => {
     expect(
       screen.getByText(/Sign in to view or create your weekly summary/i),
     ).toBeTruthy();
+  });
+
+  test('marks Weekly as the current view and links to Monthly', () => {
+    mockUseAuth.mockReturnValue({ user: null, status: 'ready' });
+    renderSummary();
+    const toggle = screen.getByRole('navigation', { name: 'Reflection period' });
+    expect(within(toggle).getByRole('link', { name: 'Weekly' }).getAttribute('aria-current')).toBe('page');
+    expect(within(toggle).getByRole('link', { name: 'Monthly' }).getAttribute('href')).toBe(
+      '/journal/summary/monthly',
+    );
   });
 
   test('offers guests a free first-entry preview', () => {

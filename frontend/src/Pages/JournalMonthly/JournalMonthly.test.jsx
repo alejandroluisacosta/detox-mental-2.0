@@ -1,0 +1,222 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { LocaleProvider } from '../../Context/LocaleContext.jsx';
+import { writeStoredLocale } from '../../utils/locale.js';
+import { apiFetch } from '../../api/client.js';
+import JournalMonthly from './JournalMonthly.jsx';
+
+const mockUseAuth = vi.fn();
+
+vi.mock('react-router-dom', () => ({
+  Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
+}));
+vi.mock('../../Context/AuthContext.jsx', () => ({ useAuth: () => mockUseAuth() }));
+vi.mock('../../Components/Navigation/Navigation.jsx', () => ({ default: () => null }));
+vi.mock('../../api/client.js', () => ({ apiFetch: vi.fn() }));
+
+const originalPointerEvent = window.PointerEvent;
+const originalRect = HTMLElement.prototype.getBoundingClientRect;
+const originalScrollTo = window.scrollTo;
+
+beforeAll(() => {
+  window.scrollTo = () => {};
+  // jsdom has no PointerEvent, so fireEvent.pointer* would drop clientX.
+  if (!window.PointerEvent) {
+    window.PointerEvent = class PointerEvent extends MouseEvent {};
+  }
+  // jsdom lays nothing out; give the story stage a 400px-wide box.
+  HTMLElement.prototype.getBoundingClientRect = () => ({
+    left: 0, top: 0, right: 400, bottom: 800, width: 400, height: 800, x: 0, y: 0,
+  });
+});
+
+afterAll(() => {
+  window.PointerEvent = originalPointerEvent;
+  HTMLElement.prototype.getBoundingClientRect = originalRect;
+  window.scrollTo = originalScrollTo;
+});
+
+const factsPayload = (count = {}) => ({
+  month: '2026-11',
+  timezone: 'Europe/Madrid',
+  facts: {
+    count: {
+      entryCount: 6,
+      daysWritten: [1, 3, 7, 20, 30],
+      previousMonthCount: 1,
+      longestGap: 12,
+      ...count,
+    },
+  },
+});
+
+const respondWith = (payload) =>
+  apiFetch.mockResolvedValue({ ok: true, json: async () => payload });
+
+const renderMonthly = (locale = 'en') => {
+  writeStoredLocale(locale);
+  return render(
+    <LocaleProvider>
+      <JournalMonthly />
+    </LocaleProvider>,
+  );
+};
+
+const story = () => screen.getByRole('dialog');
+const stage = () => story().querySelector('.monthly-story__stage');
+const tap = (x) => {
+  fireEvent.pointerDown(stage(), { clientX: x, clientY: 400 });
+  fireEvent.pointerUp(stage(), { clientX: x, clientY: 400 });
+};
+const swipe = (fromX, toX, { fromY = 400, toY = 400 } = {}) => {
+  fireEvent.pointerDown(stage(), { clientX: fromX, clientY: fromY });
+  fireEvent.pointerUp(stage(), { clientX: toX, clientY: toY });
+};
+const key = (name) => fireEvent.keyDown(window, { key: name });
+
+describe('JournalMonthly', () => {
+  beforeEach(() => {
+    apiFetch.mockReset();
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+  });
+
+  afterEach(() => cleanup());
+
+  test('asks guests to sign in and loads nothing', () => {
+    mockUseAuth.mockReturnValue({ user: null, status: 'ready' });
+    renderMonthly();
+    expect(screen.getByText('Sign in to see your monthly reflection.')).toBeTruthy();
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  test('marks Monthly as the current view and links back to Weekly', async () => {
+    respondWith(factsPayload());
+    renderMonthly();
+    const toggle = screen.getByRole('navigation', { name: 'Reflection period' });
+    expect(within(toggle).getByRole('link', { name: 'Monthly' }).getAttribute('aria-current')).toBe('page');
+    expect(within(toggle).getByRole('link', { name: 'Weekly' }).getAttribute('href')).toBe('/journal/summary');
+    await screen.findByRole('dialog');
+  });
+
+  test('opens the story on the cover with the open month from the facts endpoint', async () => {
+    respondWith(factsPayload());
+    renderMonthly();
+    await screen.findByRole('dialog', { name: 'Your November' });
+    expect(apiFetch).toHaveBeenCalledWith('/auth/me/monthly-reflections/current/facts');
+    expect(within(story()).getByText('A mirror of what you wrote this month.')).toBeTruthy();
+  });
+
+  test('tapping the right side moves to the count slide and the left side moves back', async () => {
+    respondWith(factsPayload());
+    renderMonthly();
+    await screen.findByRole('dialog');
+
+    tap(300);
+    const lead = within(story()).getByText('times you sat down to write');
+    expect(lead.previousElementSibling.textContent).toBe('6');
+    expect(within(story()).getByText('+5 more than in October')).toBeTruthy();
+    expect(within(story()).getByText('You never went more than 12 days without writing.')).toBeTruthy();
+    const calendar = within(story()).getByLabelText('Days you wrote');
+    const written = [...calendar.querySelectorAll('.monthly-story__day--written')].map((d) => d.textContent);
+    expect(written).toEqual(['1', '3', '7', '20', '30']);
+
+    tap(100);
+    expect(within(story()).getByText('A mirror of what you wrote this month.')).toBeTruthy();
+  });
+
+  test('swiping left moves forward, swiping right moves back, and a vertical drag does nothing', async () => {
+    respondWith(factsPayload());
+    renderMonthly();
+    await screen.findByRole('dialog');
+
+    swipe(300, 200);
+    expect(within(story()).getByText('times you sat down to write')).toBeTruthy();
+
+    swipe(300, 290, { fromY: 400, toY: 300 });
+    expect(within(story()).getByText('times you sat down to write')).toBeTruthy();
+
+    swipe(100, 250);
+    expect(within(story()).getByText('A mirror of what you wrote this month.')).toBeTruthy();
+  });
+
+  test('arrow keys and space navigate; the end slide replays from the cover', async () => {
+    respondWith(factsPayload());
+    renderMonthly();
+    await screen.findByRole('dialog');
+
+    key('ArrowRight');
+    key(' ');
+    expect(within(story()).getByText('This was your November')).toBeTruthy();
+    expect(within(story()).getByText('Until December')).toBeTruthy();
+
+    key('ArrowLeft');
+    expect(within(story()).getByText('times you sat down to write')).toBeTruthy();
+
+    key('ArrowRight');
+    fireEvent.click(within(story()).getByRole('button', { name: 'Watch again' }));
+    expect(within(story()).getByText('A mirror of what you wrote this month.')).toBeTruthy();
+  });
+
+  test('Escape closes the story, unlocks the page, and the page can replay it', async () => {
+    respondWith(factsPayload());
+    renderMonthly();
+    await screen.findByRole('dialog');
+    expect(document.body.style.position).toBe('fixed');
+
+    key('Escape');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.body.style.position).toBe('');
+
+    fireEvent.click(screen.getByRole('button', { name: /Watch your November as a story/ }));
+    expect(within(story()).getByText('A mirror of what you wrote this month.')).toBeTruthy();
+  });
+
+  test('the close button closes the story', async () => {
+    respondWith(factsPayload());
+    renderMonthly();
+    await screen.findByRole('dialog');
+    fireEvent.click(within(story()).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('leaves out the comparison without a previous month and the gap line with one writing day', async () => {
+    respondWith(factsPayload({ entryCount: 1, daysWritten: [9], previousMonthCount: 0, longestGap: 0 }));
+    renderMonthly();
+    await screen.findByRole('dialog');
+    tap(300);
+    expect(within(story()).getByText('time you sat down to write')).toBeTruthy();
+    expect(within(story()).queryByText(/than in October|as in October/)).toBeNull();
+    expect(within(story()).queryByText(/without writing/)).toBeNull();
+  });
+
+  test('says when the month had fewer entries than the previous one', async () => {
+    respondWith(factsPayload({ entryCount: 3, previousMonthCount: 5 }));
+    renderMonthly();
+    await screen.findByRole('dialog');
+    tap(300);
+    expect(within(story()).getByText('2 fewer than in October')).toBeTruthy();
+  });
+
+  test('shows the story in Spanish', async () => {
+    respondWith(factsPayload());
+    renderMonthly('es');
+    await screen.findByRole('dialog', { name: 'Tu noviembre' });
+    tap(300);
+    expect(within(story()).getByText('+5 que en octubre')).toBeTruthy();
+    expect(within(story()).getByText('Nunca pasaste más de 12 días sin escribir.')).toBeTruthy();
+  });
+
+  test('with no entries in the month there is no story, only an empty state', async () => {
+    respondWith(factsPayload({ entryCount: 0, daysWritten: [], previousMonthCount: 3, longestGap: 0 }));
+    renderMonthly();
+    expect(await screen.findByText("You haven't written in November yet.")).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('shows an error when the facts cannot be loaded', async () => {
+    apiFetch.mockResolvedValue({ ok: false, json: async () => ({}) });
+    renderMonthly();
+    expect(await screen.findByText('Could not load your monthly reflection.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
