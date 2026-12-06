@@ -362,131 +362,14 @@ users (1) ──────< (N) magic_link_tokens
 
 ## Running Migrations
 
-Migrations are applied by a runner (`src/db/migrate.js`, CLI in `scripts/migrate.js`) that records each applied file in a `schema_migrations` table and runs only files not yet recorded. Each file runs in its own transaction; a failure rolls that file back and stops the run.
+`npm run migrate` applies every file in `migrations/` that is not yet recorded in the `schema_migrations` table, in filename order, each in its own transaction. A failure rolls that file back and stops the run.
 
-- **Connection:** the runner connects to `MIGRATION_DATABASE_URL`, else `DATABASE_URL_UNPOOLED`, else `DATABASE_URL`, and refuses a pooled (`-pooler`) host. Its advisory lock belongs to one Postgres session, and a transaction-mode pooler can run the lock and the unlock on different sessions, leaking the lock. The app itself keeps using the pooled `DATABASE_URL`.
-- **Local:** `npm run dev` applies pending migrations before starting. `npm run migrate` does the same on demand. If your local `DATABASE_URL` is pooled, add `MIGRATION_DATABASE_URL` to `.env`.
-- **Production:** the Vercel build runs `npm run migrate:vercel`, which migrates only when `VERCEL_ENV=production`. A failed migration fails the build, so the previous deployment stays live. `MIGRATION_DATABASE_URL` must be available to the Production build.
-- **Preview deployments never migrate.** A preview that depends on a new migration runs against a schema without it.
-- **Rolling back a deployment does not roll back the schema.** Promoting an older deployment leaves later migrations applied, which is another reason migrations must stay backward-compatible. Undo a schema change with a new migration.
-- **Concurrency and locks:** runs serialize on an advisory lock; a run waits up to 60s for it, then fails with an error. Each file runs with `lock_timeout = 5s`, so DDL blocked by live traffic fails (and rolls back) instead of stalling queries on that table.
-- **Adding a migration:** add the next numbered file, named `NNN_lower_snake_case.sql`. Keep it backward-compatible with the code currently deployed (add first, drop in a later release), because the migration runs just before the new code goes live. The runner refuses invalid names, two files with the same number (e.g. two branches both adding `023_*`), and an applied file missing from disk (renaming an applied file would otherwise re-run it). If a pending file sorts before the newest applied one, it is applied with a warning; renumber it if that was not intended.
-- **First run on a database migrated by hand:** run `node scripts/migrate.js --baseline <NNN>` once, where `<NNN>` is the last migration already applied. It records files through `<NNN>` without executing them and refuses to run if `schema_migrations` already has entries.
-- **Seed scripts** (e.g. `seedSessionUnlockCodes.js`) are not migrations and are still run by hand.
-
-The manual `\i` instructions below are the history of how migrations `001`–`022` were applied before the runner existed. Do not use them for new migrations.
-
-### Apply Schema Migration
-```sql
--- Run in PostgreSQL
-\i backend/src/db/migrations/001_initial_schema.sql
-```
-
-### Seed Course Sessions
-```sql
--- Run after schema migration
-\i backend/src/db/migrations/002_seed_course_sessions.sql
-```
-
-### Journal Entries
-```sql
--- Run after schema migration
-\i backend/src/db/migrations/003_journal_entries.sql
-```
-
-### Journal Weekly Summaries
-```sql
--- Run after journal_entries migration
-\i backend/src/db/migrations/004_journal_weekly_summaries.sql
-```
-
-### Machiavelli Journal Summary Challenge
-```sql
--- Run after the journal_weekly_summaries migration
-\i backend/src/db/migrations/005_journal_summary_machiavelli.sql
-```
-
-### Journal Summary Locale
-```sql
--- Run after the Machiavelli summary migration
-\i backend/src/db/migrations/006_journal_summary_locale.sql
-```
-
-### Journal Topic Slugs
-```sql
--- Run after the journal summary locale migration
-\i backend/src/db/migrations/007_journal_topic_slugs.sql
-```
-
-### Journal Custom Topics
-```sql
--- Run after the journal topic slugs migration
-\i backend/src/db/migrations/008_journal_custom_topics.sql
-```
-
-### Journal Summary Generation Count
-```sql
--- Run after the journal custom topics migration
-\i backend/src/db/migrations/009_journal_summary_generation_count.sql
-```
-
-### Journal Summary Generate Attempts
-```sql
--- Run after the generation count migration
-\i backend/src/db/migrations/010_journal_summary_generate_attempts.sql
-```
-
-### Drop Unused Thought Tables
-```sql
--- Run after generate-attempts migration. Drops unused CBT tables from 001.
-\i backend/src/db/migrations/011_drop_unused_thought_tables.sql
-```
-
-### Journal Summary Feedback Count
-```sql
--- Run after the unused-thought-tables migration
-\i backend/src/db/migrations/012_journal_summary_feedback_count.sql
-```
-
-### Journal Summary Attempt Kind
-```sql
--- Run after the feedback-count migration. Separates generate and revise retry budgets.
-\i backend/src/db/migrations/013_journal_summary_attempt_kind.sql
-```
-
-### Blog Posts
-```sql
--- Run after the summary attempt-kind migration. Dropped again by 020.
-\i backend/src/db/migrations/014_blog_posts.sql
-```
-
-### Blog Category Rename
-```sql
--- Run after the blog posts migration
-\i backend/src/db/migrations/015_blog_category_personal.sql
-```
-
-### Journal Meditation Front Matter
-```sql
--- Run after 015_blog_category_personal.sql
-\i backend/src/db/migrations/016_journal_meditation_front_matter.sql
-```
-
-The schema for `journal_meditation_front_matter` still needs this manual `\i` apply on each database that has not run `016` yet.
-
-### Journal Meditation Title Default Flag
-```sql
--- Run after 016_journal_meditation_front_matter.sql
-\i backend/src/db/migrations/017_journal_meditation_title_uses_default.sql
-```
-
-### Session Unlock Codes
-```sql
--- Run after 002_seed_course_sessions.sql (references course_sessions)
-\i backend/src/db/migrations/018_session_unlock_codes.sql
-```
-
-This creates an empty table. Run the seed script below before unblocking will work.
+- **When it runs:** before `npm run dev` / `dev:secure`, and in the production Vercel build. Preview deployments never migrate.
+- **Connection:** `MIGRATION_DATABASE_URL`, else `DATABASE_URL_UNPOOLED`, else `DATABASE_URL`. It must be a direct connection: the runner refuses a Neon `-pooler` host. The app keeps using the pooled `DATABASE_URL`.
+- **Adding a migration:** add the next file as `NNN_lower_snake_case.sql`. Never edit or rename an applied file. Keep it backward-compatible with the deployed code (add first, drop in a later release): it runs just before the new code goes live, and a Vercel rollback does not roll back the schema. Undo a change with a new migration.
+- **Safety checks:** the runner refuses invalid names, duplicate numbers (two branches both adding `023_*`), and applied files missing from disk. Concurrent runs wait up to 60s for a lock; DDL waits at most 5s for a table lock.
+- **Database migrated by hand:** run `node scripts/migrate.js --baseline <NNN>` once, where `<NNN>` is the last migration already applied.
+- **Seed scripts** are not migrations and are run by hand (see below).
 
 ### Seeding Unlock Codes
 
@@ -510,21 +393,6 @@ Notes:
 - The script connects directly to the database; it does not go through the deployed backend.
 - It upserts, so it is safe to re-run. Re-run it after rotating `MAGIC_LINK_SECRET` or changing a code in the script.
 - Double-check which database `DATABASE_URL` points at before running; the script writes to it.
-
-### Drop Blog Posts
-```sql
--- Removes the unused blog_posts table created by 014.
-\i backend/src/db/migrations/020_drop_blog_posts.sql
-```
-
-### Compass
-```sql
--- Memories and goals for the weekly summary, plus the changes it suggests.
-\i backend/src/db/migrations/021_compass.sql
-
--- Index for the cascade from a Compass item to its suggestions.
-\i backend/src/db/migrations/022_compass_suggestions_target_index.sql
-```
 
 ### Verify Migration Success
 ```sql

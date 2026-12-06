@@ -5,16 +5,10 @@ import pool from './db.js';
 
 const MIGRATIONS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'migrations');
 
-// Arbitrary constant shared by every runner so concurrent runs queue up.
 const ADVISORY_LOCK_KEY = 727_001;
 const MIGRATION_FILENAME = /^\d{3}_[a-z0-9_]+\.sql$/;
 
-/**
- * Picks the connection string migrations run over. The advisory lock is held
- * by one Postgres session, so it needs a direct connection: behind a
- * transaction-mode pooler (Neon's `-pooler` host) the lock and unlock can land
- * on different server sessions and the lock leaks.
- */
+// The advisory lock lives in one session; a -pooler host can leak it.
 export function resolveMigrationUrl(env = process.env) {
   const url = env.MIGRATION_DATABASE_URL ?? env.DATABASE_URL_UNPOOLED ?? env.DATABASE_URL;
   if (!url) {
@@ -91,8 +85,7 @@ async function withLock(db, lockOptions, work) {
   }
 }
 
-// lock_timeout makes DDL that waits on a table lock held by live traffic fail
-// fast instead of queueing every later query on that table behind it.
+// Fail DDL blocked by live traffic instead of stalling queries behind it.
 async function withTransaction(client, work) {
   await client.query('BEGIN');
   try {
@@ -111,12 +104,6 @@ async function readApplied(client) {
   return new Set(rows.map((row) => row.filename));
 }
 
-/**
- * Applies every migration file that is not yet recorded in `schema_migrations`,
- * in filename order. Each file runs in its own transaction together with its
- * tracking row, so a failure leaves that file fully unapplied and stops the run.
- * Returns the filenames applied.
- */
 export async function runMigrations({
   db = pool,
   dir = MIGRATIONS_DIR,
@@ -158,11 +145,6 @@ export async function runMigrations({
   });
 }
 
-/**
- * Records every file numbered up to and including `upTo` (e.g. "021") as
- * applied without executing it. For databases migrated by hand before the
- * runner existed. Refuses to run once the database tracks any migration.
- */
 export async function baselineMigrations({
   db = pool,
   dir = MIGRATIONS_DIR,

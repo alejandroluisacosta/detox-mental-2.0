@@ -5,16 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { runMigrations, baselineMigrations, resolveMigrationUrl } from './migrate.js';
 
-// Fake Postgres that enforces the rules the runner depends on: the tracking
-// table's primary key, transactional rollback of both tracking rows and the
-// tables a migration creates, and CREATE TABLE failing when the table already
-// exists (so re-running an applied migration fails like it does in production).
-// Each connect() is its own session: the advisory lock belongs to the session
-// that took it, only that session can release it, and SET LOCAL only takes
-// effect inside a transaction. ALTER TABLE on a table in `busyTables` (held by
-// live traffic) waits forever unless the session set lock_timeout.
-// Migration bodies are written as `CREATE TABLE <name>;`, `ALTER TABLE <name>;`
-// and `FAIL;` statements.
+// One session per connect(). Migration bodies use `CREATE TABLE x;`,
+// `ALTER TABLE x;` (waits forever on a busy table without lock_timeout) and `FAIL;`.
 function createFakeDb() {
   const state = {
     hasTrackingTable: false,
