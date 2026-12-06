@@ -34,6 +34,7 @@ const messages = {
     unsupportedImageFormat: 'Unsupported image format. Use JPG, PNG, or WebP.',
     invalidImage: 'The file does not appear to be a valid image.',
     summaryLoadFailed: 'Error loading the summary.',
+    monthlyReflectionLoadFailed: 'Error loading your monthly reflection.',
     needEntries:
       'You need at least {minEntries} entries in the last 7 days to create the summary.',
     summaryServiceUnconfigured: 'The summary service is not configured.',
@@ -108,6 +109,7 @@ const messages = {
       'Formato de imagen no admitido. Usa JPG, PNG o WebP.',
     invalidImage: 'El archivo no parece ser una imagen válida.',
     summaryLoadFailed: 'Error al cargar el resumen.',
+    monthlyReflectionLoadFailed: 'Error al cargar tu reflexión mensual.',
     needEntries:
       'Necesitas al menos {minEntries} entradas en los últimos 7 días para crear el resumen.',
     summaryServiceUnconfigured: 'El servicio de resumen no está configurado.',

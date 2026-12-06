@@ -37,6 +37,7 @@ import {
   patchCompassItem,
   postCompassItem,
 } from '../compass/compass.controller.js';
+import { getCurrentMonthlyReflectionFacts } from '../monthlyReflections/monthlyReflections.controller.js';
 import { requireAuth } from './auth.middleware.js';
 
 const router = express.Router();
@@ -84,6 +85,11 @@ router.post(
   '/me/journal-summaries/current/revise',
   requireAuth,
   postCurrentJournalSummaryRevision,
+);
+router.get(
+  '/me/monthly-reflections/current/facts',
+  requireAuth,
+  getCurrentMonthlyReflectionFacts,
 );
 router.get('/me/compass', requireAuth, getCompass);
 router.post('/me/compass/items', requireAuth, postCompassItem);

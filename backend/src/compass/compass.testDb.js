@@ -229,6 +229,15 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
           .map(clone),
       };
     }
+    if (/^SELECT created_at FROM journal_entries WHERE user_id = \$1 AND created_at >= \$2 AND created_at < \$3 ORDER BY created_at ASC$/.test(text)) {
+      const [userId, start, end] = params;
+      return {
+        rows: state.entries
+          .filter((e) => e.user_id === userId && e.created_at >= start && e.created_at < end)
+          .sort((a, b) => a.created_at - b.created_at)
+          .map((e) => ({ created_at: e.created_at })),
+      };
+    }
     if (/^SELECT COUNT\(\*\)::int AS count FROM journal_entries WHERE user_id = \$1 AND created_at >= \$2 AND created_at < \$3$/.test(text)) {
       const [userId, start, end] = params;
       const count = state.entries.filter(
