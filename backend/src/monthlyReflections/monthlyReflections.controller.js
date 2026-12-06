@@ -20,7 +20,12 @@ export const getCurrentMonthlyReflectionFacts = async (req, res) => {
     return res.status(200).json({
       month: open.month,
       timezone: open.timezone,
-      facts: buildMonthFacts({ entryTimes, previousMonthCount, timeZone: open.timezone }),
+      facts: buildMonthFacts({
+        entryTimes,
+        previousMonthCount,
+        daysSoFar: open.daysSoFar,
+        timeZone: open.timezone,
+      }),
     });
   } catch (err) {
     console.error('[monthly-reflections GET facts]', err);

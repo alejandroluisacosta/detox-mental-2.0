@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '../../Context/LocaleContext.jsx';
 import { lockBodyScroll } from '../../utils/bodyScrollLock.js';
+import { BCP47_BY_LOCALE } from '../../utils/locale.js';
 import { daysInMonth, leadingBlankDays, monthName } from '../../utils/reflectionMonth.js';
 import './MonthlyStory.css';
 
@@ -10,6 +11,8 @@ const BACK_ZONE = 0.3;
 
 const capitalize = (text) => text.charAt(0).toLocaleUpperCase() + text.slice(1);
 const plural = (count) => (count === 1 ? 'one' : 'other');
+const formatCount = (count, locale) =>
+  count.toLocaleString(BCP47_BY_LOCALE[locale], { useGrouping: 'always' });
 
 const Cover = ({ month }) => {
   const { t, locale } = useLocale();
@@ -46,7 +49,7 @@ const Count = ({ month, count }) => {
   return (
     <div className="monthly-story__slide monthly-story__count">
       <p className="monthly-story__kicker">{t('monthlyStory.countKicker')}</p>
-      <p className="monthly-story__huge">{count.entryCount}</p>
+      <p className="monthly-story__huge">{formatCount(count.entryCount, locale)}</p>
       <p className="monthly-story__lead">{t(`monthlyStory.countLead.${plural(count.entryCount)}`)}</p>
       <div className="monthly-story__calendar" aria-label={t('monthlyStory.calendarLabel')}>
         {t('monthlyStory.weekdays').split(',').map((weekday, i) => (
@@ -125,7 +128,11 @@ const MonthlyStory = ({ month, facts, onClose }) => {
 
   useEffect(() => {
     const onKey = (event) => {
-      if (event.key === 'ArrowRight' || event.key === ' ') {
+      if (event.key === 'ArrowRight') {
+        go(1);
+      } else if (event.key === ' ') {
+        // Space on a focused control presses it; elsewhere it moves the story on.
+        if (event.target.closest?.('button, a')) return;
         event.preventDefault();
         go(1);
       } else if (event.key === 'ArrowLeft') {

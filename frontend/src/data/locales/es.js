@@ -226,7 +226,6 @@ export const es = {
   'meditations.frontMatterLoading': 'Cargando introducción…',
   'meditations.frontMatterLoadFailed': 'No se pudo cargar la introducción.',
 
-
   'reflections.periodLabel': 'Periodo de la reflexión',
   'reflections.weekly': 'Semanal',
   'reflections.monthly': 'Mensual',

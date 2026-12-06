@@ -157,6 +157,25 @@ describe('JournalMonthly', () => {
     expect(within(story()).getByText('A mirror of what you wrote this month.')).toBeTruthy();
   });
 
+  test('space on a focused button presses it instead of moving the story', async () => {
+    respondWith(factsPayload());
+    renderMonthly();
+    await screen.findByRole('dialog');
+    const close = within(story()).getByRole('button', { name: 'Close' });
+    close.focus();
+    fireEvent.keyDown(close, { key: ' ' });
+    expect(within(story()).getByText('A mirror of what you wrote this month.')).toBeTruthy();
+  });
+
+  test('groups thousands in the entry count', async () => {
+    respondWith(factsPayload({ entryCount: 1234 }));
+    renderMonthly('es');
+    await screen.findByRole('dialog');
+    tap(300);
+    const lead = within(story()).getByText('veces te sentaste a escribir');
+    expect(lead.previousElementSibling.textContent).toBe('1.234');
+  });
+
   test('Escape closes the story, unlocks the page, and the page can replay it', async () => {
     respondWith(factsPayload());
     renderMonthly();

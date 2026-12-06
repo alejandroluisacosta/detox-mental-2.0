@@ -10,7 +10,7 @@ export const MIN_ENTRIES_FOR_SUMMARY = 2;
 export const SUMMARY_GENERATIONS_PER_WEEK = 2;
 export const SUMMARY_LOOKBACK_DAYS = 7;
 
-const pad2 = (n) => String(n).padStart(2, '0');
+export const pad2 = (n) => String(n).padStart(2, '0');
 
 const toDateString = (year, month, day) =>
   `${year}-${pad2(month)}-${pad2(day)}`;

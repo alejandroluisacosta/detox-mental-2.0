@@ -224,7 +224,6 @@ export const en = {
   'meditations.frontMatterLoading': 'Loading introduction…',
   'meditations.frontMatterLoadFailed': 'Could not load the introduction.',
 
-
   'reflections.periodLabel': 'Reflection period',
   'reflections.weekly': 'Weekly',
   'reflections.monthly': 'Monthly',

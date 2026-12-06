@@ -89,14 +89,48 @@ test('in early January the open month is December of the previous year', async (
   assert.equal(res.body.facts.count.previousMonthCount, 1);
 });
 
-test('a month with one writing day has no gap', async () => {
+test('the longest gap counts silent days after the last entry, up to the end of the month', async () => {
   const db = memoryCompassDb();
-  seed(db, '2026-11-05T09:00:00Z');
-  seed(db, '2026-11-05T18:00:00Z');
+  seed(db, '2026-11-01T09:00:00Z');
+  seed(db, '2026-11-03T09:00:00Z');
+
+  const res = await getFacts(db, { now: '2026-12-05T12:00:00Z' });
+
+  assert.equal(res.body.facts.count.longestGap, 27);
+});
+
+test('the longest gap counts silent days before the first entry and stops at today', async () => {
+  const db = memoryCompassDb();
+  seed(db, '2026-11-12T09:00:00Z');
+  seed(db, '2026-11-20T09:00:00Z');
+
+  const res = await getFacts(db, { now: '2026-11-26T12:00:00Z' });
+
+  assert.equal(res.body.facts.count.longestGap, 11);
+});
+
+test('writing every day so far leaves no gap', async () => {
+  const db = memoryCompassDb();
+  for (let day = 1; day <= 26; day += 1) {
+    seed(db, `2026-11-${String(day).padStart(2, '0')}T09:00:00Z`);
+  }
 
   const res = await getFacts(db, { now: '2026-11-26T12:00:00Z' });
 
   assert.equal(res.body.facts.count.longestGap, 0);
+});
+
+// Madrid is UTC+2 in summer.
+test('uses summer time when placing entries in the month', async () => {
+  const db = memoryCompassDb();
+  seed(db, '2026-06-30T22:30:00Z'); // 1 Jul 00:30 Madrid
+  seed(db, '2026-07-31T21:30:00Z'); // 31 Jul 23:30 Madrid
+  seed(db, '2026-07-31T22:30:00Z'); // 1 Aug 00:30 Madrid
+
+  const res = await getFacts(db, { now: '2026-08-10T12:00:00Z' });
+
+  assert.equal(res.body.month, '2026-07');
+  assert.deepEqual(res.body.facts.count.daysWritten, [1, 31]);
 });
 
 test('facts never include entry text', async () => {
@@ -123,6 +157,6 @@ test("one user's facts never count another user's entries", async () => {
     entryCount: 1,
     daysWritten: [9],
     previousMonthCount: 0,
-    longestGap: 0,
+    longestGap: 17,
   });
 });

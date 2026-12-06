@@ -20,6 +20,13 @@ _Avoid_: Weekly summary, weekly review
 A warm, encouraging Reflection on a user's entries from one calendar month, centred on Recurring Patterns and followed by recommended Journaling Exercises.
 _Avoid_: Monthly summary, monthly review
 
+**Month Facts**:
+Counts about a user's month built from entry metadata only (dates, times, topics, word counts), never entry text, shown as the first slides of a Monthly Reflection.
+_Avoid_: Stats, insights
+
+**Open Month**:
+The month whose Monthly Reflection can be generated now: month M from the 25th of M through the 24th of M+1, in Europe/Madrid. API routes call it `current`, like the weekly ones.
+
 **Recurring Pattern**:
 A way of thinking, feeling or acting that shows up in more than one entry within the period a Reflection covers.
 _Avoid_: Recurring issue, problem, loop
