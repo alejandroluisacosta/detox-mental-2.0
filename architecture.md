@@ -210,8 +210,11 @@ PostgreSQL access is centralized in `backend/src/db/db.js` through a shared
 - SQL must be parameterized (`$1`, `$2`, ...) rather than interpolated.
 - API responses use JavaScript-friendly camelCase, mapped in the service layer.
 
-Migrations are currently applied manually to each environment. Document the
-application command and verify the resulting schema in the feature handoff.
+Migrations are applied by the runner in `backend/src/db/migrate.js`: on
+`npm run dev`, on demand with `npm run migrate`, and in the production Vercel
+build. It records applied files in `schema_migrations` and connects over a
+direct (unpooled) URL. Migrations must stay backward-compatible with the
+deployed code. See `backend/src/db/README.md`.
 
 ## 5. External services and deployment
 
