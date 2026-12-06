@@ -31,7 +31,8 @@ Variables are read via `dotenv` when you run `npm run dev` / `npm start` in `bac
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `DATABASE_URL` | Yes | PostgreSQL connection string for `pg`. |
+| `DATABASE_URL` | Yes | PostgreSQL connection string for `pg`. On Neon this can be the pooled (`-pooler`) host. |
+| `MIGRATION_DATABASE_URL` | When `DATABASE_URL` is pooled | Direct (unpooled) connection string the migration runner uses. Falls back to `DATABASE_URL_UNPOOLED`, then `DATABASE_URL`; the runner refuses a `-pooler` host. Needed in Vercel Production. |
 
 ### Authentication and email
 

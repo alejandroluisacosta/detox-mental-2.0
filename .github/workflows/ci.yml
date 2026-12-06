@@ -85,9 +85,23 @@ jobs:
         working-directory: backend
         run: npm ci
 
-      - name: Apply all migrations to an empty database
+      - name: Apply all migrations to an empty database from two concurrent runs
         working-directory: backend
-        run: npm run migrate
+        run: |
+          npm run migrate > run1.log 2>&1 & first=$!
+          npm run migrate > run2.log 2>&1 & second=$!
+          status1=0; wait "$first" || status1=$?
+          status2=0; wait "$second" || status2=$?
+          cat run1.log run2.log
+          if [ "$status1" -ne 0 ] || [ "$status2" -ne 0 ]; then
+            echo "A concurrent run failed (exit codes $status1 and $status2)"; exit 1
+          fi
+          expected=$(ls src/db/migrations/*.sql | xargs -n1 basename | sort)
+          recorded=$(psql "$DATABASE_URL" -tAc "SELECT filename FROM schema_migrations" | sort)
+          if [ "$expected" != "$recorded" ]; then
+            echo "schema_migrations does not match the migration files"
+            diff <(echo "$expected") <(echo "$recorded"); exit 1
+          fi
 
       - name: Re-run migrations (must be a no-op)
         working-directory: backend

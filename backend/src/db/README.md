@@ -364,9 +364,13 @@ users (1) ──────< (N) magic_link_tokens
 
 Migrations are applied by a runner (`src/db/migrate.js`, CLI in `scripts/migrate.js`) that records each applied file in a `schema_migrations` table and runs only files not yet recorded. Each file runs in its own transaction; a failure rolls that file back and stops the run.
 
-- **Local:** `npm run dev` applies pending migrations to `DATABASE_URL` before starting. `npm run migrate` does the same on demand.
-- **Production:** the Vercel build runs `npm run migrate:vercel`, which migrates only when `VERCEL_ENV=production`. A failed migration fails the build, so the previous deployment stays live. The production `DATABASE_URL` must be available to the build.
-- **Adding a migration:** add the next numbered `.sql` file. Keep it backward-compatible with the code currently deployed (add first, drop in a later release), because the migration runs just before the new code goes live.
+- **Connection:** the runner connects to `MIGRATION_DATABASE_URL`, else `DATABASE_URL_UNPOOLED`, else `DATABASE_URL`, and refuses a pooled (`-pooler`) host. Its advisory lock belongs to one Postgres session, and a transaction-mode pooler can run the lock and the unlock on different sessions, leaking the lock. The app itself keeps using the pooled `DATABASE_URL`.
+- **Local:** `npm run dev` applies pending migrations before starting. `npm run migrate` does the same on demand. If your local `DATABASE_URL` is pooled, add `MIGRATION_DATABASE_URL` to `.env`.
+- **Production:** the Vercel build runs `npm run migrate:vercel`, which migrates only when `VERCEL_ENV=production`. A failed migration fails the build, so the previous deployment stays live. `MIGRATION_DATABASE_URL` must be available to the Production build.
+- **Preview deployments never migrate.** A preview that depends on a new migration runs against a schema without it.
+- **Rolling back a deployment does not roll back the schema.** Promoting an older deployment leaves later migrations applied, which is another reason migrations must stay backward-compatible. Undo a schema change with a new migration.
+- **Concurrency and locks:** runs serialize on an advisory lock; a run waits up to 60s for it, then fails with an error. Each file runs with `lock_timeout = 5s`, so DDL blocked by live traffic fails (and rolls back) instead of stalling queries on that table.
+- **Adding a migration:** add the next numbered file, named `NNN_lower_snake_case.sql`. Keep it backward-compatible with the code currently deployed (add first, drop in a later release), because the migration runs just before the new code goes live. The runner refuses invalid names, two files with the same number (e.g. two branches both adding `023_*`), and an applied file missing from disk (renaming an applied file would otherwise re-run it). If a pending file sorts before the newest applied one, it is applied with a warning; renumber it if that was not intended.
 - **First run on a database migrated by hand:** run `node scripts/migrate.js --baseline <NNN>` once, where `<NNN>` is the last migration already applied. It records files through `<NNN>` without executing them and refuses to run if `schema_migrations` already has entries.
 - **Seed scripts** (e.g. `seedSessionUnlockCodes.js`) are not migrations and are still run by hand.
 
