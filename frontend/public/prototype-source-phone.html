@@ -1,0 +1,62 @@
+<!doctype html>
+<!-- PROTOTYPE — throwaway (prototype/books-podcasts-source branch). Shows /journal inside a phone-sized frame, with controls outside it. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Source prototype · mobile</title>
+<style>
+  :root { --brown: #845d43; --dark: #2e1f14; --bg: #e9e4df; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; gap: 40px; align-items: center; justify-content: center;
+         padding: 24px; background: var(--bg); font-family: -apple-system, system-ui, sans-serif; color: var(--dark); }
+  .phone { flex-shrink: 0; width: 414px; height: 868px; padding: 12px; border-radius: 56px; background: #111;
+           box-shadow: 0 30px 80px rgba(46, 31, 20, 0.35); position: relative; }
+  .phone::before { content: ''; position: absolute; top: 22px; left: 50%; transform: translateX(-50%);
+           width: 110px; height: 30px; border-radius: 20px; background: #111; z-index: 2; }
+  iframe { width: 390px; height: 844px; border: 0; border-radius: 44px; background: #F4F2F0; display: block; }
+  .controls { display: flex; flex-direction: column; gap: 18px; width: 280px; }
+  .controls h1 { margin: 0; font-size: 18px; }
+  .controls .hint { margin: 0; font-size: 13px; line-height: 1.45; color: #6b5a4d; }
+  .group { display: flex; flex-direction: column; gap: 6px; }
+  .group p { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #8a7b70; }
+  .group button { text-align: left; padding: 8px 12px; border-radius: 10px; border: 1.5px solid #d6beae;
+                  background: #fff; color: var(--dark); font: inherit; font-size: 14px; cursor: pointer; }
+  .group button.on { background: var(--brown); border-color: var(--brown); color: #fff; }
+  @media (max-width: 760px) { body { flex-direction: column; } }
+</style>
+</head>
+<body>
+  <div class="phone"><iframe id="screen" title="Prototype"></iframe></div>
+  <div class="controls">
+    <h1>Books &amp; Podcasts · Source row</h1>
+    <p class="hint">Pick a variant, then type a source and tap the save button to see how the entry would look in History. Nothing is saved.</p>
+    <div class="group" data-key="variant">
+      <p>Variant</p>
+      <button data-value="A">A · Underlined fields</button>
+      <button data-value="B">B · Add-source pill</button>
+      <button data-value="C">C · Title page</button>
+      <button data-value="D">D · Fill-in sentence</button>
+    </div>
+    <div class="group" data-key="topic">
+      <p>Starting topic</p>
+      <button data-value="books">Books</button>
+      <button data-value="podcasts">Podcasts</button>
+      <button data-value="">None</button>
+    </div>
+  </div>
+<script>
+  const sel = { variant: 'A', topic: 'books' };
+  const render = () => {
+    document.querySelectorAll('.group').forEach((g) =>
+      g.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.value === sel[g.dataset.key])));
+    const qs = new URLSearchParams({ variant: sel.variant });
+    if (sel.topic) qs.set('topic', sel.topic);
+    document.getElementById('screen').src = `/journal?${qs}`;
+  };
+  document.querySelectorAll('.group button').forEach((b) =>
+    b.addEventListener('click', () => { sel[b.closest('.group').dataset.key] = b.dataset.value; render(); }));
+  render();
+</script>
+</body>
+</html>

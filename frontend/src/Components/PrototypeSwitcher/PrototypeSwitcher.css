@@ -1,0 +1,84 @@
+/* PROTOTYPE — throwaway */
+.prototype-switcher {
+    position: fixed;
+    left: 50%;
+    bottom: 16px;
+    transform: translateX(-50%);
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: calc(100vw - 24px);
+    padding: 8px 10px;
+    border-radius: 14px;
+    background: #111;
+    color: #fff;
+    font-family: ui-monospace, Menlo, monospace;
+    font-size: 12px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+}
+
+.prototype-switcher__row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.prototype-switcher__states {
+    flex-wrap: wrap;
+}
+
+.prototype-switcher button {
+    width: auto;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: #333;
+    color: #fff;
+    font: inherit;
+    font-weight: 600;
+}
+
+.prototype-switcher__label {
+    min-width: 0;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.prototype-switcher button.prototype-switcher__state--active {
+    background: #f5c542;
+    color: #111;
+}
+
+.prototype-switcher {
+    padding-top: 26px;
+}
+
+.prototype-switcher button.prototype-switcher__close {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    padding: 0 8px;
+    background: transparent;
+    font-size: 18px;
+    line-height: 20px;
+}
+
+button.prototype-switcher-toggle {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 9999;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border-radius: 50%;
+    background: #111;
+    color: #fff;
+    font-size: 20px;
+    line-height: 40px;
+    opacity: 0.7;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+}

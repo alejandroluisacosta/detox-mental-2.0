@@ -1,5 +1,6 @@
+/* global __SHOW_PROTOTYPES__ */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import Navigation from '../../Components/Navigation/Navigation.jsx';
 import { useAuth } from '../../Context/AuthContext.jsx';
 import { useJournalTopics } from '../../Context/JournalTopicsContext.jsx';
@@ -37,6 +38,15 @@ import JournalSummaryLoadingScreen from '../../Components/JournalSummaryLoadingS
 import JournalOnboarding, {
   JOURNAL_ONBOARDING_SEEN_KEY,
 } from '../../Components/JournalOnboarding/JournalOnboarding.jsx';
+// PROTOTYPE — throwaway (prototype/books-podcasts-source branch)
+import {
+  JournalSourcePrototype,
+  JournalSourceHistoryPreview,
+  PROTOTYPE_SOURCE_TOPICS,
+  SOURCE_VARIANTS,
+  prototypeCopy,
+} from '../../Components/JournalSourcePrototype/JournalSourcePrototype.jsx';
+import PrototypeSwitcher from '../../Components/PrototypeSwitcher/PrototypeSwitcher.jsx';
 import './Journal.css';
 
 const ONBOARDING_DELAY_MS = 500;
@@ -47,7 +57,18 @@ const Journal = () => {
   const navigate = useNavigate();
   const { user, status } = useAuth();
   const { customTopics, allTopics, createTopic, renameTopic } = useJournalTopics();
-  const { t, topicLabel } = useLocale();
+  const { t, topicLabel: realTopicLabel, locale } = useLocale();
+  // PROTOTYPE: Books and Podcasts chips plus the inline Source row.
+  const [protoParams] = useSearchParams();
+  const protoOn = __SHOW_PROTOTYPES__;
+  const protoVariant = protoParams.get('variant') ?? 'A';
+  const [protoSources, setProtoSources] = useState({
+    books: { title: '', author: '' },
+    podcasts: { show: '', episode: '' },
+  });
+  const [protoPreview, setProtoPreview] = useState(false);
+  const topicLabel = (topic) =>
+    protoOn && PROTOTYPE_SOURCE_TOPICS.includes(topic) ? prototypeCopy(locale)[topic] : realTopicLabel(topic);
   const textareaRef = useRef(null);
   const cameraInputRef = useRef(null);
   const libraryInputRef = useRef(null);
@@ -58,7 +79,9 @@ const Journal = () => {
   const helpButtonRef = useRef(null);
   const memoryChipRef = useRef(null);
   const [text, setText] = useState('');
-  const [selectedTopics, setSelectedTopics] = useState([]);
+  const [selectedTopics, setSelectedTopics] = useState(() =>
+    __SHOW_PROTOTYPES__ && protoParams.get('topic') ? [protoParams.get('topic')] : [],
+  );
   const [saving, setSaving] = useState(false);
   const [showGuestModal, setShowGuestModal] = useState(false);
   const [imageFile, setImageFile] = useState(null);
@@ -84,6 +107,11 @@ const Journal = () => {
   const guestCharCount = text.trim().length;
   const canRequestReflection = guestCharCount >= FIRST_REFLECTION_MIN_CHARS;
   const topicLimitReached = selectedTopics.length >= MAX_JOURNAL_TOPICS;
+  // PROTOTYPE: Books and Podcasts slot in before Private.
+  const displayTopics = protoOn
+    ? allTopics.flatMap((topic) => (topic === 'private' ? [...PROTOTYPE_SOURCE_TOPICS, topic] : [topic]))
+    : allTopics;
+  const protoKind = protoOn ? PROTOTYPE_SOURCE_TOPICS.find((topic) => selectedTopics.includes(topic)) : null;
 
   const resizeTextarea = () => {
     const el = textareaRef.current;
@@ -107,6 +135,8 @@ const Journal = () => {
 
   // Let first-time visitors see the page before the slideshow fades in over it.
   useEffect(() => {
+    // PROTOTYPE: the tour would cover the Source row.
+    if (__SHOW_PROTOTYPES__) return undefined;
     if (localStorage.getItem(JOURNAL_ONBOARDING_SEEN_KEY) !== null) return undefined;
     const timer = setTimeout(() => setShowOnboarding(true), ONBOARDING_DELAY_MS);
     return () => clearTimeout(timer);
@@ -169,8 +199,12 @@ const Journal = () => {
       if (prev.includes(topic)) {
         return prev.filter((item) => item !== topic);
       }
-      if (prev.length >= MAX_JOURNAL_TOPICS) return prev;
-      return [...prev, topic];
+      // PROTOTYPE: Books and Podcasts are mutually exclusive.
+      const base = protoOn && PROTOTYPE_SOURCE_TOPICS.includes(topic)
+        ? prev.filter((item) => !PROTOTYPE_SOURCE_TOPICS.includes(item))
+        : prev;
+      if (base.length >= MAX_JOURNAL_TOPICS) return base;
+      return [...base, topic];
     });
   };
 
@@ -322,6 +356,12 @@ const Journal = () => {
   const handleComplete = () => {
     if (!text.trim() || busy || status === 'loading') return;
 
+    // PROTOTYPE: never save; show how the entry would look in History.
+    if (protoOn) {
+      setProtoPreview(true);
+      return;
+    }
+
     if (!user) {
       setShowGuestModal(true);
       return;
@@ -445,10 +485,10 @@ const Journal = () => {
               role="group"
               aria-label={t('journal.topicsLabel')}
               style={{
-                '--topic-cols': Math.max(1, Math.ceil(allTopics.length / 2)),
+                '--topic-cols': Math.max(1, Math.ceil(displayTopics.length / 2)),
               }}
             >
-              {allTopics.map((topic) => {
+              {displayTopics.map((topic) => {
                 const selected = selectedTopics.includes(topic);
                 const disabled = busy || (!selected && topicLimitReached);
                 const press = getChipPress(topic);
@@ -479,6 +519,19 @@ const Journal = () => {
               })}
             </div>
           </div>
+
+          {protoKind && (
+            <JournalSourcePrototype
+              key={`${protoVariant}-${protoKind}`}
+              variant={protoVariant}
+              kind={protoKind}
+              source={protoSources[protoKind]}
+              locale={locale}
+              onChange={(field, value) =>
+                setProtoSources((prev) => ({ ...prev, [protoKind]: { ...prev[protoKind], [field]: value } }))
+              }
+            />
+          )}
 
           <textarea
             ref={textareaRef}
@@ -594,6 +647,17 @@ const Journal = () => {
           </Link>
         </div>
       </main>
+
+      {protoOn && protoPreview && (
+        <JournalSourceHistoryPreview
+          kind={protoKind}
+          source={protoKind ? protoSources[protoKind] : {}}
+          text={text.trim()}
+          locale={locale}
+          onClose={() => setProtoPreview(false)}
+        />
+      )}
+      {protoOn && <PrototypeSwitcher variants={SOURCE_VARIANTS} />}
 
       {topicModal && (
         <JournalTopicNameModal
