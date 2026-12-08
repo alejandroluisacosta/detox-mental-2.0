@@ -8,6 +8,20 @@ A journaling and self-reflection app. Users write journal entries and receive AI
 A single piece of writing a user saves in their journal, optionally tagged with topics.
 _Avoid_: Note, post
 
+**Topic**:
+A label a user tags a Journal Entry with to say what it is about. An entry has at most three.
+_Avoid_: Tag, category
+
+**Built-in Topic**:
+A Topic every user has, such as Work, Meditations or Private. Some change how the app treats the entries tagged with it, and users cannot rename or delete them.
+
+**Custom Topic**:
+A Topic a user names themselves. Users can rename or delete it; deleting it removes it from their entries but keeps the entries.
+
+**Source**:
+The book or podcast episode a Journal Entry draws on: a book's title and author, or a podcast's show and episode. An entry has at most one.
+_Avoid_: Resource, reference, citation
+
 **Reflection**:
 An AI-written reading of a user's own journal writing that helps them see how they are thinking. The umbrella for the three kinds below.
 _Avoid_: Summary, review, report
