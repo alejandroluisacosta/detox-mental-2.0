@@ -377,7 +377,6 @@ export const es = {
   'stats.loading': 'Cargando estadísticas',
   'stats.error': 'No se pudieron cargar las estadísticas.',
   'stats.retry': 'Reintentar',
-  'stats.notYet': 'Los totales del diario aparecerán cuando 10 personas hayan escrito.',
   'stats.entries': 'Entradas escritas',
   'stats.allTime': 'Desde el inicio',
   'stats.journalers': 'Personas escribiendo',
@@ -387,11 +386,10 @@ export const es = {
   'stats.members': 'Miembros',
   'stats.membersNote': 'Cuentas activas',
   'stats.perMonth': 'Entradas por mes',
-  'stats.perMonthNote': 'Se ocultan los meses con menos de {min} personas escribiendo.',
-  'stats.hidden': 'oculto, menos de {min} personas',
+  'stats.perMonthNote': 'Entradas escritas cada mes.',
   'stats.topics': 'Sobre qué escribe la gente',
   'stats.topicsNote': 'Entradas por tema predefinido. Los temas personales son privados.',
   'stats.promiseTitle': 'Las entradas son sagradas.',
   'stats.promise':
-    'Solo son totales. Ninguna entrada se lee, se muestra ni se comparte, y se omite cualquier grupo de menos de {min} personas para que nadie pueda ser identificado.',
+    'Solo son totales. Ninguna entrada se lee, se muestra ni se comparte.',
 };

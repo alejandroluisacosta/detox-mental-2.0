@@ -14,10 +14,9 @@ vi.mock('react-router-dom', () => ({
 
 const STATS = {
   generatedAt: '2026-12-03T12:00:00.000Z',
-  minGroupSize: 10,
   totals: { entries: 4262, journalers: 312, members: 540 },
   monthly: [
-    { month: '2026-09', entries: null, journalers: null },
+    { month: '2026-09', entries: 1, journalers: 3 },
     { month: '2026-10', entries: 604, journalers: 133 },
     { month: '2026-11', entries: 688, journalers: 149 },
   ],
@@ -69,14 +68,20 @@ describe('Stats', () => {
     expect(screen.getByTestId('stats-last-month-change')).toHaveTextContent('+13.9%');
   });
 
-  test('a month withheld for privacy says so instead of showing a number', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(STATS)));
+  test('with a single completed month, last month shows its count without a change', async () => {
+    const solo = {
+      ...STATS,
+      totals: { entries: 2, journalers: 3, members: 3 },
+      monthly: [{ month: '2026-11', entries: 2, journalers: 3 }],
+      topics: [{ topic: 'work', entries: 1 }],
+    };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(solo)));
 
     renderPage();
 
-    const september = await screen.findByTestId('stats-month-2026-09');
-    expect(september).toHaveTextContent(/fewer than 10 people/i);
-    expect(screen.getByTestId('stats-month-2026-10')).toHaveTextContent('604');
+    expect(await screen.findByTestId('stats-last-month')).toHaveTextContent('2');
+    expect(screen.queryByTestId('stats-last-month-change')).toBeNull();
+    expect(screen.getByTestId('stats-journalers')).toHaveTextContent('3');
   });
 
   test('topics are shown with their translated names', async () => {
@@ -86,21 +91,6 @@ describe('Stats', () => {
 
     expect(await screen.findByTestId('stats-topic-reflection')).toHaveTextContent('1.384');
     expect(screen.getByTestId('stats-topic-reflection')).toHaveTextContent('Reflexión');
-  });
-
-  test('while fewer than 10 people have journaled, no journal totals are shown', async () => {
-    const early = {
-      ...STATS,
-      totals: { entries: null, journalers: null, members: 7 },
-      monthly: [],
-      topics: [],
-    };
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(early)));
-
-    renderPage();
-
-    expect(await screen.findByText(/once 10 people have journaled/i)).toBeTruthy();
-    expect(screen.queryByTestId('stats-entries')).toBeNull();
   });
 
   test('a failed load shows an error and retrying loads the stats', async () => {

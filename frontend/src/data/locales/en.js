@@ -375,7 +375,6 @@ export const en = {
   'stats.loading': 'Loading stats',
   'stats.error': 'The stats could not load.',
   'stats.retry': 'Try again',
-  'stats.notYet': 'Journal counts appear here once 10 people have journaled.',
   'stats.entries': 'Entries written',
   'stats.allTime': 'All time',
   'stats.journalers': 'People journaling',
@@ -385,11 +384,10 @@ export const en = {
   'stats.members': 'Members',
   'stats.membersNote': 'Active accounts',
   'stats.perMonth': 'Entries per month',
-  'stats.perMonthNote': 'Months with fewer than {min} people journaling are hidden.',
-  'stats.hidden': 'hidden, fewer than {min} people',
+  'stats.perMonthNote': 'Journal entries written each month.',
   'stats.topics': 'What people write about',
   'stats.topicsNote': 'Entries per built-in topic. Personal topics stay private.',
   'stats.promiseTitle': 'Entries are sacred.',
   'stats.promise':
-    'These are totals only. No entry is ever read, shown or shared, and any group smaller than {min} people is left out so no one can be singled out.',
+    'These are totals only. No entry is ever read, shown or shared.',
 };

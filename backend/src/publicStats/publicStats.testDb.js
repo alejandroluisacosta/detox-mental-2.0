@@ -32,8 +32,7 @@ export const MONTHLY_SQL = squash(`
 
 export const TOPICS_SQL = squash(`
   SELECT t.topic,
-         COUNT(*)::int AS entries,
-         COUNT(DISTINCT e.user_id)::int AS journalers
+         COUNT(*)::int AS entries
   FROM journal_entries e
   JOIN users u ON u.id = e.user_id
   CROSS JOIN LATERAL unnest(e.topics) AS t(topic)
@@ -89,7 +88,6 @@ export const memoryPublicStatsDb = ({ users = [], entries = [] } = {}, { fail = 
         rows: [...groups.keys()].map((topic) => ({
           topic,
           entries: groups.get(topic).entries,
-          journalers: groups.get(topic).people.size,
         })),
       };
     }

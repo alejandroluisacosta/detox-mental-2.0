@@ -4,13 +4,12 @@ import pool from '../db/db.js';
 // names (written by users) are never published.
 export const PUBLIC_TOPICS = ['work', 'interpersonal', 'reflection', 'wisdom', 'worries', 'meditations'];
 
-// Any count drawn from fewer people than this is withheld, so no one can be
-// singled out from a small group.
-export const MIN_GROUP_SIZE = 10;
+// People counts below this floor are reported as the floor.
+export const MIN_PEOPLE_SHOWN = 3;
 
 const startOfUtcMonth = (date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
 
-const shown = (journalers, value) => (journalers >= MIN_GROUP_SIZE ? value : null);
+const people = (count) => Math.max(MIN_PEOPLE_SHOWN, count);
 
 /**
  * Aggregate journal counts safe to publish: totals, completed months and
@@ -39,8 +38,7 @@ export const getPublicStats = async (now = new Date(), db = pool) => {
     ),
     db.query(
       `SELECT t.topic,
-              COUNT(*)::int AS entries,
-              COUNT(DISTINCT e.user_id)::int AS journalers
+              COUNT(*)::int AS entries
        FROM journal_entries e
        JOIN users u ON u.id = e.user_id
        CROSS JOIN LATERAL unnest(e.topics) AS t(topic)
@@ -53,19 +51,17 @@ export const getPublicStats = async (now = new Date(), db = pool) => {
   const totals = totalsResult.rows[0];
   return {
     generatedAt: now.toISOString(),
-    minGroupSize: MIN_GROUP_SIZE,
     totals: {
-      entries: shown(totals.journalers, totals.entries),
-      journalers: shown(totals.journalers, totals.journalers),
-      members: totals.members,
+      entries: totals.entries,
+      journalers: people(totals.journalers),
+      members: people(totals.members),
     },
     monthly: monthlyResult.rows.map((row) => ({
       month: row.month,
-      entries: shown(row.journalers, row.entries),
-      journalers: shown(row.journalers, row.journalers),
+      entries: row.entries,
+      journalers: people(row.journalers),
     })),
-    topics: topicsResult.rows
-      .filter((row) => row.journalers >= MIN_GROUP_SIZE)
+    topics: [...topicsResult.rows]
       .sort((a, b) => b.entries - a.entries)
       .map((row) => ({ topic: row.topic, entries: row.entries })),
   };

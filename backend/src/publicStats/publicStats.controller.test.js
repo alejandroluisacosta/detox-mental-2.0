@@ -53,67 +53,67 @@ const run = async (data, options) => {
   return res;
 };
 
-test('public stats report all-time totals once ten people have journaled', async () => {
-  const res = await run(seed().people(12));
+test('people counts below three are shown as three', async () => {
+  const res = await run(seed().people(1));
 
-  assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.body.totals, { entries: 12, journalers: 12, members: 12 });
+  assert.deepEqual(res.body.totals, { entries: 1, journalers: 3, members: 3 });
 });
 
-test('public stats hide journal totals while fewer than ten people have journaled', async () => {
-  const res = await run(seed().people(9));
+test('people counts above three are shown as they are', async () => {
+  const res = await run(seed().people(5));
 
-  assert.equal(res.body.totals.entries, null);
-  assert.equal(res.body.totals.journalers, null);
-  assert.equal(res.body.totals.members, 9);
+  assert.deepEqual(res.body.totals, { entries: 5, journalers: 5, members: 5 });
 });
 
-test('a month with nine journalers is hidden and a month with ten is shown', async () => {
+test('every completed month is shown, with its real entry count', async () => {
   const data = seed()
-    .people(9, { at: '2026-09-10T10:00:00Z' })
-    .people(10, { at: '2026-10-10T10:00:00Z' });
+    .people(1, { at: '2026-09-10T10:00:00Z' })
+    .people(4, { at: '2026-10-10T10:00:00Z' });
 
   const res = await run(data);
 
   assert.deepEqual(res.body.monthly, [
-    { month: '2026-09', entries: null, journalers: null },
-    { month: '2026-10', entries: 10, journalers: 10 },
+    { month: '2026-09', entries: 1, journalers: 3 },
+    { month: '2026-10', entries: 4, journalers: 4 },
   ]);
 });
 
 test('the current, unfinished month is left out of the monthly series', async () => {
   const data = seed()
-    .people(10, { at: '2026-11-20T10:00:00Z' })
-    .people(10, { at: '2026-12-01T00:00:00Z' });
+    .people(4, { at: '2026-11-20T10:00:00Z' })
+    .people(4, { at: '2026-12-01T00:00:00Z' });
 
   const res = await run(data);
 
   assert.deepEqual(res.body.monthly.map((m) => m.month), ['2026-11']);
-  assert.equal(res.body.totals.entries, 20);
+  assert.equal(res.body.totals.entries, 8);
 });
 
 test('entries of deleted accounts are not counted', async () => {
-  const data = seed().people(10).people(5, { deleted: true });
+  const data = seed().people(4).people(5, { deleted: true });
 
   const res = await run(data);
 
-  assert.deepEqual(res.body.totals, { entries: 10, journalers: 10, members: 10 });
+  assert.deepEqual(res.body.totals, { entries: 4, journalers: 4, members: 4 });
 });
 
-test('topics show only built-in topics used by at least ten people', async () => {
+test('topics show every built-in topic in use, never private or custom ones', async () => {
   const data = seed()
-    .people(10, { topics: ['work', 'private', 'My breakup'] })
-    .people(9, { topics: ['wisdom'] });
+    .people(2, { topics: ['work', 'private', 'My breakup'] })
+    .people(1, { topics: ['wisdom'] });
 
   const res = await run(data);
 
-  assert.deepEqual(res.body.topics, [{ topic: 'work', entries: 10 }]);
+  assert.deepEqual(res.body.topics, [
+    { topic: 'work', entries: 2 },
+    { topic: 'wisdom', entries: 1 },
+  ]);
 });
 
 test('topics are ordered by how many entries use them', async () => {
   const data = seed()
-    .people(10, { topics: ['work'] })
-    .people(12, { topics: ['reflection'] });
+    .people(1, { topics: ['work'] })
+    .people(2, { topics: ['reflection'] });
 
   const res = await run(data);
 
@@ -121,7 +121,7 @@ test('topics are ordered by how many entries use them', async () => {
 });
 
 test('no entry text or user id appears in the public response', async () => {
-  const res = await run(seed().people(10, { content: 'my secret diary line' }));
+  const res = await run(seed().people(1, { content: 'my secret diary line' }));
 
   const json = JSON.stringify(res.body);
   assert.doesNotMatch(json, /secret diary/);
@@ -129,7 +129,7 @@ test('no entry text or user id appears in the public response', async () => {
 });
 
 test('public stats may be cached by shared caches so readers do not hit the database', async () => {
-  const res = await run(seed().people(10));
+  const res = await run(seed().people(1));
 
   assert.match(res.headers['cache-control'], /public/);
   assert.match(res.headers['cache-control'], /s-maxage=\d+/);

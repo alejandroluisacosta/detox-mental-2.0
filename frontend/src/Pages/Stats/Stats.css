@@ -217,10 +217,6 @@
   background: var(--accent);
 }
 
-.stats-page__bar--hidden {
-  background: repeating-linear-gradient(45deg, #F1E8E1, #F1E8E1 4px, #E4D5CA 4px, #E4D5CA 8px);
-}
-
 .stats-page__month-label {
   font-size: 11px;
   color: #6b7280;
