@@ -14,11 +14,11 @@ vi.mock('react-router-dom', () => ({
 
 const STATS = {
   generatedAt: '2026-12-03T12:00:00.000Z',
-  totals: { entries: 4262, journalers: 312, members: 540 },
+  totals: { entries: 4262, journalers: 312, members: 540, firstMonth: '2026-08' },
   monthly: [
-    { month: '2026-09', entries: 1, journalers: 3 },
-    { month: '2026-10', entries: 604, journalers: 133 },
-    { month: '2026-11', entries: 688, journalers: 149 },
+    { month: '2026-09', entries: 1 },
+    { month: '2026-10', entries: 604 },
+    { month: '2026-11', entries: 688 },
   ],
   topics: [
     { topic: 'reflection', entries: 1384 },
@@ -71,8 +71,8 @@ describe('Stats', () => {
   test('with a single completed month, last month shows its count without a change', async () => {
     const solo = {
       ...STATS,
-      totals: { entries: 2, journalers: 3, members: 3 },
-      monthly: [{ month: '2026-11', entries: 2, journalers: 3 }],
+      totals: { entries: 2, journalers: 1, members: 1, firstMonth: '2026-11' },
+      monthly: [{ month: '2026-11', entries: 2 }],
       topics: [{ topic: 'work', entries: 1 }],
     };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(solo)));
@@ -81,7 +81,49 @@ describe('Stats', () => {
 
     expect(await screen.findByTestId('stats-last-month')).toHaveTextContent('2');
     expect(screen.queryByTestId('stats-last-month-change')).toBeNull();
-    expect(screen.getByTestId('stats-journalers')).toHaveTextContent('3');
+    expect(screen.getByTestId('stats-journalers')).toHaveTextContent('1');
+  });
+
+  test('the headline starts at the month of the first entry, not the first charted month', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(STATS)));
+
+    renderPage();
+
+    expect(
+      await screen.findByText('Since August 2026, 312 people have written 4,262 journal entries on Detox Mental.'),
+    ).toBeTruthy();
+  });
+
+  test('the headline reads naturally for one person and one entry in the current month', async () => {
+    const first = {
+      ...STATS,
+      totals: { entries: 1, journalers: 1, members: 1, firstMonth: '2026-12' },
+      monthly: [],
+      topics: [],
+    };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(first)));
+
+    renderPage();
+
+    expect(
+      await screen.findByText('Since December 2026, 1 person has written 1 journal entry on Detox Mental.'),
+    ).toBeTruthy();
+  });
+
+  test('the Spanish headline agrees with a single person', async () => {
+    const first = {
+      ...STATS,
+      totals: { entries: 3, journalers: 1, members: 1, firstMonth: '2026-12' },
+      monthly: [],
+      topics: [],
+    };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(first)));
+
+    renderPage('es');
+
+    expect(
+      await screen.findByText('Desde diciembre de 2026, 1 persona ha escrito 3 entradas en Detox Mental.'),
+    ).toBeTruthy();
   });
 
   test('topics are shown with their translated names', async () => {

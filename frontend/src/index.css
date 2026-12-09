@@ -16,6 +16,11 @@ html, * {
   --dark-brown: #2e1f14;
   --light-brown: #D6BEAE;
   --mid-light-brown: #845d43;
+  --cream: #F1E8E1;
+  --sand: #E4D5CA;
+  --deep-brown: #6B4A35;
+  --muted-text: #6b7280;
+  --error: #b42318;
 }
 
 body {

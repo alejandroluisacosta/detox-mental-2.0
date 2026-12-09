@@ -4,12 +4,7 @@ import pool from '../db/db.js';
 // names (written by users) are never published.
 export const PUBLIC_TOPICS = ['work', 'interpersonal', 'reflection', 'wisdom', 'worries', 'meditations'];
 
-// People counts below this floor are reported as the floor.
-export const MIN_PEOPLE_SHOWN = 3;
-
 const startOfUtcMonth = (date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
-
-const people = (count) => Math.max(MIN_PEOPLE_SHOWN, count);
 
 /**
  * Aggregate journal counts safe to publish: totals, completed months and
@@ -20,15 +15,15 @@ export const getPublicStats = async (now = new Date(), db = pool) => {
     db.query(
       `SELECT COUNT(*)::int AS entries,
               COUNT(DISTINCT e.user_id)::int AS journalers,
-              (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL) AS members
+              (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL) AS members,
+              to_char(date_trunc('month', MIN(e.created_at) AT TIME ZONE 'UTC'), 'YYYY-MM') AS first_month
        FROM journal_entries e
        JOIN users u ON u.id = e.user_id
        WHERE u.deleted_at IS NULL`,
     ),
     db.query(
       `SELECT to_char(date_trunc('month', e.created_at AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
-              COUNT(*)::int AS entries,
-              COUNT(DISTINCT e.user_id)::int AS journalers
+              COUNT(*)::int AS entries
        FROM journal_entries e
        JOIN users u ON u.id = e.user_id
        WHERE u.deleted_at IS NULL AND e.created_at < $1
@@ -53,14 +48,12 @@ export const getPublicStats = async (now = new Date(), db = pool) => {
     generatedAt: now.toISOString(),
     totals: {
       entries: totals.entries,
-      journalers: people(totals.journalers),
-      members: people(totals.members),
+      journalers: totals.journalers,
+      members: totals.members,
+      // Month of the earliest counted entry, current month included; null when there are none.
+      firstMonth: totals.first_month,
     },
-    monthly: monthlyResult.rows.map((row) => ({
-      month: row.month,
-      entries: row.entries,
-      journalers: people(row.journalers),
-    })),
+    monthly: monthlyResult.rows.map((row) => ({ month: row.month, entries: row.entries })),
     topics: [...topicsResult.rows]
       .sort((a, b) => b.entries - a.entries)
       .map((row) => ({ topic: row.topic, entries: row.entries })),

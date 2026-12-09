@@ -42,7 +42,7 @@ export default function Stats() {
   const latest = recent[recent.length - 1] ?? null;
   const previous = recent.length === 2 ? recent[0] : null;
   const change = latest ? changeLabel(previous, latest) : null;
-  const firstMonth = hasTotals && stats.monthly.length ? monthLong.format(monthDate(stats.monthly[0].month)) : null;
+  const firstMonth = hasTotals && stats.totals.firstMonth ? monthLong.format(monthDate(stats.totals.firstMonth)) : null;
   // The chart shows the most recent year; totals and the "since" line cover all of it.
   const chartMonths = hasTotals ? stats.monthly.slice(-12) : [];
   const maxMonth = Math.max(1, ...chartMonths.map((m) => m.entries));
@@ -66,10 +66,11 @@ export default function Stats() {
           </h1>
           {hasTotals && firstMonth && (
             <p className="stats-page__lede">
-              {t('stats.lede', {
+              {t(stats.totals.journalers === 1 ? 'stats.ledeOne' : 'stats.lede', {
                 since: firstMonth,
                 people: fmt(stats.totals.journalers),
                 entries: fmt(stats.totals.entries),
+                entriesNoun: t(stats.totals.entries === 1 ? 'stats.entryNoun' : 'stats.entriesNoun'),
               })}
             </p>
           )}

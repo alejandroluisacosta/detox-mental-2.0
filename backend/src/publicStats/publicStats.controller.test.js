@@ -53,19 +53,15 @@ const run = async (data, options) => {
   return res;
 };
 
-test('people counts below three are shown as three', async () => {
+test('people counts are reported as they are, even when small', async () => {
   const res = await run(seed().people(1));
 
-  assert.deepEqual(res.body.totals, { entries: 1, journalers: 3, members: 3 });
+  assert.equal(res.body.totals.entries, 1);
+  assert.equal(res.body.totals.journalers, 1);
+  assert.equal(res.body.totals.members, 1);
 });
 
-test('people counts above three are shown as they are', async () => {
-  const res = await run(seed().people(5));
-
-  assert.deepEqual(res.body.totals, { entries: 5, journalers: 5, members: 5 });
-});
-
-test('every completed month is shown, with its real entry count', async () => {
+test('every completed month reports its entry count and nothing about people', async () => {
   const data = seed()
     .people(1, { at: '2026-09-10T10:00:00Z' })
     .people(4, { at: '2026-10-10T10:00:00Z' });
@@ -73,9 +69,26 @@ test('every completed month is shown, with its real entry count', async () => {
   const res = await run(data);
 
   assert.deepEqual(res.body.monthly, [
-    { month: '2026-09', entries: 1, journalers: 3 },
-    { month: '2026-10', entries: 4, journalers: 4 },
+    { month: '2026-09', entries: 1 },
+    { month: '2026-10', entries: 4 },
   ]);
+});
+
+test('the first month counts the earliest entry, even in the current month', async () => {
+  const res = await run(seed().people(1, { at: '2026-12-02T10:00:00Z' }));
+
+  assert.equal(res.body.totals.firstMonth, '2026-12');
+  assert.deepEqual(res.body.monthly, []);
+});
+
+test('the first month ignores entries of deleted accounts', async () => {
+  const data = seed()
+    .people(1, { at: '2026-03-01T10:00:00Z', deleted: true })
+    .people(1, { at: '2026-08-15T10:00:00Z' });
+
+  const res = await run(data);
+
+  assert.equal(res.body.totals.firstMonth, '2026-08');
 });
 
 test('the current, unfinished month is left out of the monthly series', async () => {
@@ -94,7 +107,9 @@ test('entries of deleted accounts are not counted', async () => {
 
   const res = await run(data);
 
-  assert.deepEqual(res.body.totals, { entries: 4, journalers: 4, members: 4 });
+  assert.equal(res.body.totals.entries, 4);
+  assert.equal(res.body.totals.journalers, 4);
+  assert.equal(res.body.totals.members, 4);
 });
 
 test('topics show every built-in topic in use, never private or custom ones', async () => {

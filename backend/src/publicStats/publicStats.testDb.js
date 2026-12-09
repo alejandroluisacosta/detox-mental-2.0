@@ -13,7 +13,8 @@ const monthKey = (date) => date.toISOString().slice(0, 7);
 export const TOTALS_SQL = squash(`
   SELECT COUNT(*)::int AS entries,
          COUNT(DISTINCT e.user_id)::int AS journalers,
-         (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL) AS members
+         (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL) AS members,
+         to_char(date_trunc('month', MIN(e.created_at) AT TIME ZONE 'UTC'), 'YYYY-MM') AS first_month
   FROM journal_entries e
   JOIN users u ON u.id = e.user_id
   WHERE u.deleted_at IS NULL
@@ -21,8 +22,7 @@ export const TOTALS_SQL = squash(`
 
 export const MONTHLY_SQL = squash(`
   SELECT to_char(date_trunc('month', e.created_at AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
-         COUNT(*)::int AS entries,
-         COUNT(DISTINCT e.user_id)::int AS journalers
+         COUNT(*)::int AS entries
   FROM journal_entries e
   JOIN users u ON u.id = e.user_id
   WHERE u.deleted_at IS NULL AND e.created_at < $1
@@ -65,6 +65,9 @@ export const memoryPublicStatsDb = ({ users = [], entries = [] } = {}, { fail = 
           entries: counted.length,
           journalers: new Set(counted.map((e) => e.user_id)).size,
           members: live.size,
+          first_month: counted.length
+            ? monthKey(new Date(Math.min(...counted.map((e) => e.created_at.getTime()))))
+            : null,
         }],
       };
     }
@@ -76,7 +79,6 @@ export const memoryPublicStatsDb = ({ users = [], entries = [] } = {}, { fail = 
         rows: [...groups.keys()].sort().map((month) => ({
           month,
           entries: groups.get(month).entries,
-          journalers: groups.get(month).people.size,
         })),
       };
     }
