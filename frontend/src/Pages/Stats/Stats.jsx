@@ -6,10 +6,10 @@ import './Stats.css';
 
 const monthDate = (month) => new Date(`${month}-01T00:00:00Z`);
 
-const changeLabel = (previous, latest) => {
+// Rounded to one decimal of a percent. `|| 0` keeps a tiny drop from reading "-0%".
+const changeRatio = (previous, latest) => {
   if (!previous || !previous.entries) return null;
-  const pct = Math.round(((latest.entries - previous.entries) / previous.entries) * 1000) / 10;
-  return `${pct >= 0 ? '+' : ''}${pct}%`;
+  return Math.round(((latest.entries - previous.entries) / previous.entries) * 1000) / 1000 || 0;
 };
 
 export default function Stats() {
@@ -33,6 +33,7 @@ export default function Stats() {
 
   const number = new Intl.NumberFormat(locale, { useGrouping: 'always' });
   const fmt = (value) => number.format(value);
+  const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1, signDisplay: 'always' });
   const monthShort = new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' });
   const monthLong = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
@@ -41,9 +42,8 @@ export default function Stats() {
   const recent = hasTotals ? stats.monthly.slice(-2) : [];
   const latest = recent[recent.length - 1] ?? null;
   const previous = recent.length === 2 ? recent[0] : null;
-  const change = latest ? changeLabel(previous, latest) : null;
-  const firstMonth = hasTotals && stats.totals.firstMonth ? monthLong.format(monthDate(stats.totals.firstMonth)) : null;
-  // The chart shows the most recent year; totals and the "since" line cover all of it.
+  const change = latest ? changeRatio(previous, latest) : null;
+  // The chart shows the most recent year; totals cover all of it.
   const chartMonths = hasTotals ? stats.monthly.slice(-12) : [];
   const maxMonth = Math.max(1, ...chartMonths.map((m) => m.entries));
   const maxTopic = hasTotals && stats.topics.length ? stats.topics[0].entries : 1;
@@ -52,29 +52,13 @@ export default function Stats() {
     <div className="stats-page">
       <div className="stats-page__wrap">
         <header className="stats-page__top">
-          <Link className="stats-page__brand" to="/">
-            Detox Mental
-          </Link>
+          <h1 className="stats-page__title">
+            {t('stats.titleStart')} <em>{t('stats.titleAccent')}</em>
+          </h1>
           <Link className="stats-page__cta" to="/journal">
             {t('stats.cta')}
           </Link>
         </header>
-
-        <section className="stats-page__hero">
-          <h1 className="stats-page__title">
-            {t('stats.titleStart')} <em>{t('stats.titleAccent')}</em>.
-          </h1>
-          {hasTotals && firstMonth && (
-            <p className="stats-page__lede">
-              {t(stats.totals.journalers === 1 ? 'stats.ledeOne' : 'stats.lede', {
-                since: firstMonth,
-                people: fmt(stats.totals.journalers),
-                entries: fmt(stats.totals.entries),
-                entriesNoun: t(stats.totals.entries === 1 ? 'stats.entryNoun' : 'stats.entriesNoun'),
-              })}
-            </p>
-          )}
-        </section>
 
         {status === 'loading' && (
           <div className="stats-page__kpis" aria-busy="true" aria-label={t('stats.loading')}>
@@ -117,13 +101,13 @@ export default function Stats() {
                     {fmt(latest.entries)}
                   </span>
                   <p className="stats-page__note">
-                    {change ? (
+                    {change !== null ? (
                       <>
                         <span
-                          className={change.startsWith('-') ? 'stats-page__down' : 'stats-page__up'}
+                          className={change < 0 ? 'stats-page__down' : 'stats-page__up'}
                           data-testid="stats-last-month-change"
                         >
-                          {change}
+                          {percent.format(change)}
                         </span>{' '}
                         {t('stats.vsPrevious')}
                       </>
@@ -160,16 +144,20 @@ export default function Stats() {
                           <span className="stats-page__sr">
                             {label}: {fmt(m.entries)}
                           </span>
-                          <span className="stats-page__month-value" aria-hidden="true">
-                            {fmt(m.entries)}
+                          <span className="stats-page__column" aria-hidden="true">
+                            <span className="stats-page__month-value">{fmt(m.entries)}</span>
+                            <span className="stats-page__bar-track">
+                              <span
+                                className={`stats-page__bar${i === chartMonths.length - 1 ? ' stats-page__bar--latest' : ''}`}
+                                style={{ '--ratio': Math.max(0.02, m.entries / maxMonth) }}
+                              />
+                            </span>
                           </span>
-                          <span
-                            className={`stats-page__bar${i === chartMonths.length - 1 ? ' stats-page__bar--latest' : ''}`}
-                            style={{ height: `${Math.max(2, (m.entries / maxMonth) * 100)}%` }}
-                            aria-hidden="true"
-                          />
                           <span className="stats-page__month-label" aria-hidden="true">
                             {monthShort.format(monthDate(m.month))}
+                            {(i === 0 || m.month.endsWith('-01')) && (
+                              <small className="stats-page__year">{m.month.slice(0, 4)}</small>
+                            )}
                           </span>
                         </li>
                       );
@@ -203,9 +191,6 @@ export default function Stats() {
         )}
 
         <section className="stats-page__promise">
-          <span className="stats-page__quote" aria-hidden="true">
-            “
-          </span>
           <p>
             <strong>{t('stats.promiseTitle')}</strong> {t('stats.promise')}
           </p>

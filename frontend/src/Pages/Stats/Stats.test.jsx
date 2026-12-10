@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { LocaleProvider } from '../../Context/LocaleContext.jsx';
 import { writeStoredLocale } from '../../utils/locale.js';
 import Stats from './Stats.jsx';
@@ -84,46 +84,59 @@ describe('Stats', () => {
     expect(screen.getByTestId('stats-journalers')).toHaveTextContent('1');
   });
 
-  test('the headline starts at the month of the first entry, not the first charted month', async () => {
+  test.each([
+    ['en', 'Detox Mental in numbers'],
+    ['es', 'Detox Mental en cifras'],
+  ])('the %s page is titled "%s"', async (locale, title) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(STATS)));
 
-    renderPage();
+    renderPage(locale);
 
-    expect(
-      await screen.findByText('Since August 2026, 312 people have written 4,262 journal entries on Detox Mental.'),
-    ).toBeTruthy();
+    await screen.findByTestId('stats-entries');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(title);
   });
 
-  test('the headline reads naturally for one person and one entry in the current month', async () => {
-    const first = {
-      ...STATS,
-      totals: { entries: 1, journalers: 1, members: 1, firstMonth: '2026-12' },
-      monthly: [],
-      topics: [],
-    };
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(first)));
-
-    renderPage();
-
-    expect(
-      await screen.findByText('Since December 2026, 1 person has written 1 journal entry on Detox Mental.'),
-    ).toBeTruthy();
-  });
-
-  test('the Spanish headline agrees with a single person', async () => {
-    const first = {
-      ...STATS,
-      totals: { entries: 3, journalers: 1, members: 1, firstMonth: '2026-12' },
-      monthly: [],
-      topics: [],
-    };
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(first)));
+  test('the monthly change is formatted for the Spanish locale', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(STATS)));
 
     renderPage('es');
 
-    expect(
-      await screen.findByText('Desde diciembre de 2026, 1 persona ha escrito 3 entradas en Detox Mental.'),
-    ).toBeTruthy();
+    // Spanish uses a decimal comma and a space before the percent sign.
+    expect((await screen.findByTestId('stats-last-month-change')).textContent).toMatch(/^\+13,9\s%$/);
+  });
+
+  test.each([
+    ['a drop', 800, 700, '-12.5%', 'stats-page__down'],
+    ['a drop that rounds to zero', 10000, 9999, '+0%', 'stats-page__up'],
+  ])('the change for %s keeps its sign and colour', async (_name, before, after, text, className) => {
+    const monthly = [
+      { month: '2026-10', entries: before },
+      { month: '2026-11', entries: after },
+    ];
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ ...STATS, monthly })));
+
+    renderPage();
+
+    const change = await screen.findByTestId('stats-last-month-change');
+    expect(change.textContent).toBe(text);
+    expect(change.className).toBe(className);
+  });
+
+  test('the chart names the year under the first month and under each January', async () => {
+    const monthly = ['2025-11', '2025-12', '2026-01', '2026-02'].map((month) => ({ month, entries: 5 }));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ ...STATS, monthly })));
+
+    renderPage();
+
+    const yearsUnder = async (month) =>
+      within(await screen.findByTestId(`stats-month-${month}`))
+        .queryAllByText(/^\d{4}$/)
+        .map((node) => node.textContent);
+
+    expect(await yearsUnder('2025-11')).toEqual(['2025']);
+    expect(await yearsUnder('2025-12')).toEqual([]);
+    expect(await yearsUnder('2026-01')).toEqual(['2026']);
+    expect(await yearsUnder('2026-02')).toEqual([]);
   });
 
   test('topics are shown with their translated names', async () => {
