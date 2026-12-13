@@ -23,14 +23,34 @@ export const ALLOWED_JOURNAL_TOPICS = [
   'wisdom',
   'worries',
   'meditations',
+  'books',
+  'podcasts',
   'private',
 ];
+
+// Source field limits; the composer inputs carry the same maxLength.
+const MAX_SOURCE_TITLE_CHARS = 120;
+const MAX_SOURCE_PERSON_CHARS = 80;
+
+// Fields a Source of each kind accepts, with their limits and storage column.
+const SOURCE_KINDS = {
+  books: {
+    kind: 'book',
+    fields: { title: { max: MAX_SOURCE_TITLE_CHARS }, author: { max: MAX_SOURCE_PERSON_CHARS } },
+    foreign: ['show', 'episode'],
+  },
+  podcasts: {
+    kind: 'podcast',
+    fields: { show: { max: MAX_SOURCE_TITLE_CHARS }, episode: { max: MAX_SOURCE_PERSON_CHARS } },
+    foreign: ['title', 'author'],
+  },
+};
 
 const MAX_TOPICS = 3;
 // Bounds storage and the text each weekly summary sends to the model.
 export const MAX_ENTRY_CHARS = 10000;
 
-const parseTopics = async (raw, locale, userId) => {
+const parseTopics = async (raw, locale, userId, db) => {
   if (raw === undefined || raw === null) {
     return { ok: true, topics: [] };
   }
@@ -46,7 +66,7 @@ const parseTopics = async (raw, locale, userId) => {
     };
   }
 
-  const custom = await listCustomTopicsForUser(userId);
+  const custom = await listCustomTopicsForUser(userId, db);
   const allowed = new Set([
     ...ALLOWED_JOURNAL_TOPICS,
     ...custom.map((topic) => topic.name),
@@ -63,7 +83,56 @@ const parseTopics = async (raw, locale, userId) => {
     topics.push(item);
   }
 
+  if (topics.includes('books') && topics.includes('podcasts')) {
+    return { ok: false, message: journalMessage(locale, 'sourceTopicsConflict') };
+  }
+
   return { ok: true, topics };
+};
+
+/**
+ * Validates the optional `source` of a new entry against its topics. Returns
+ * `{ ok: true, source }` where `source` is null (nothing to store) or
+ * `{ kind, title, author, episode }` ready for storage.
+ */
+const parseSource = (raw, topics, locale) => {
+  if (raw === undefined || raw === null) return { ok: true, source: null };
+
+  const config = SOURCE_KINDS[topics.find((topic) => SOURCE_KINDS[topic])];
+  if (!config) {
+    return { ok: false, message: journalMessage(locale, 'sourceNeedsTopic') };
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, message: journalMessage(locale, 'sourceInvalid') };
+  }
+  if (config.foreign.some((field) => raw[field] !== undefined && raw[field] !== null)) {
+    return { ok: false, message: journalMessage(locale, 'sourceInvalid') };
+  }
+
+  const values = {};
+  for (const [field, { max }] of Object.entries(config.fields)) {
+    const value = raw[field];
+    if (value !== undefined && value !== null && typeof value !== 'string') {
+      return { ok: false, message: journalMessage(locale, 'sourceInvalid') };
+    }
+    const trimmed = (value ?? '').trim();
+    if (trimmed.length > max) {
+      return { ok: false, message: journalMessage(locale, 'sourceFieldTooLong', { max }) };
+    }
+    values[field] = trimmed || null;
+  }
+
+  if (Object.values(values).every((value) => value === null)) {
+    return { ok: true, source: null };
+  }
+
+  return {
+    ok: true,
+    source:
+      config.kind === 'book'
+        ? { kind: 'book', title: values.title, author: values.author, episode: null }
+        : { kind: 'podcast', title: values.show, author: null, episode: values.episode },
+  };
 };
 
 export const getJournalEntries = async (req, res) => {
@@ -79,9 +148,8 @@ export const getJournalEntries = async (req, res) => {
   }
 
   try {
-    const entries = filter
-      ? await listJournalEntriesForUser(req.user.id, pool, filter)
-      : await listJournalEntriesForUser(req.user.id);
+    const db = req.db ?? pool;
+    const entries = await listJournalEntriesForUser(req.user.id, db, filter);
     return res.status(200).json({ entries });
   } catch (err) {
     console.error('[journal-entries GET]', err);
@@ -105,12 +173,24 @@ export const postJournalEntry = async (req, res) => {
   }
 
   try {
-    const parsedTopics = await parseTopics(req.body?.topics, locale, req.user.id);
+    const db = req.db ?? pool;
+    const parsedTopics = await parseTopics(req.body?.topics, locale, req.user.id, db);
     if (!parsedTopics.ok) {
       return res.status(400).json({ message: parsedTopics.message });
     }
 
-    const entry = await createJournalEntry(req.user.id, content, parsedTopics.topics);
+    const parsedSource = parseSource(req.body?.source, parsedTopics.topics, locale);
+    if (!parsedSource.ok) {
+      return res.status(400).json({ message: parsedSource.message });
+    }
+
+    const entry = await createJournalEntry(
+      req.user.id,
+      content,
+      parsedTopics.topics,
+      db,
+      parsedSource.source,
+    );
     return res.status(201).json({ entry });
   } catch (err) {
     console.error('[journal-entries POST]', err);
@@ -127,7 +207,7 @@ export const deleteJournalEntry = async (req, res) => {
   }
 
   try {
-    const deletedId = await deleteJournalEntryForUser(req.user.id, entryId);
+    const deletedId = await deleteJournalEntryForUser(req.user.id, entryId, req.db ?? pool);
     if (!deletedId) {
       return res.status(404).json({ message: journalMessage(locale, 'entryNotFound') });
     }
@@ -151,7 +231,8 @@ export const patchJournalEntryTopics = async (req, res) => {
   }
 
   try {
-    const parsedTopics = await parseTopics(req.body.topics, locale, req.user.id);
+    const db = req.db ?? pool;
+    const parsedTopics = await parseTopics(req.body.topics, locale, req.user.id, db);
     if (!parsedTopics.ok) {
       return res.status(400).json({ message: parsedTopics.message });
     }
@@ -160,6 +241,7 @@ export const patchJournalEntryTopics = async (req, res) => {
       req.user.id,
       entryId,
       parsedTopics.topics,
+      db,
     );
     if (!entry) {
       return res.status(404).json({ message: journalMessage(locale, 'entryNotFound') });

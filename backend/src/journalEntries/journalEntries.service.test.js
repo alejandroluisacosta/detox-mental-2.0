@@ -58,13 +58,13 @@ const memoryDb = (clock = () => new Date('2026-09-13T12:00:00.000Z')) => {
 
       if (/SELECT/.test(text)) {
         const filtersByUser = /user_id/.test(text);
-        const filtersByTopic = /\$2 = ANY\(topics\)/.test(text);
+        const filtersByTopic = /\$2 = ANY\(e\.topics\)/.test(text);
         const matched = rows.filter((row) => {
           if (filtersByUser && row.user_id !== params[0]) return false;
           if (filtersByTopic && !row.topics.includes(params[1])) return false;
           return true;
         });
-        if (/ORDER BY created_at DESC/.test(text)) {
+        if (/ORDER BY e\.created_at DESC/.test(text)) {
           matched.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
         }
         return { rows: matched };
