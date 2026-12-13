@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react';
 import CloseIcon from '../CloseIcon/CloseIcon.jsx';
 import { useLocale } from '../../Context/LocaleContext.jsx';
 import { useJournalTopics } from '../../Context/JournalTopicsContext.jsx';
-import { MAX_JOURNAL_TOPICS } from '../../data/journalTopics.js';
+import {
+  MAX_JOURNAL_TOPICS,
+  canSelectJournalTopic,
+  toggleJournalTopic,
+} from '../../data/journalTopics.js';
 import './JournalTopicsModal.css';
 
 const JournalTopicsModal = ({ initialTopics, onClose, onSave, saving }) => {
@@ -11,7 +15,6 @@ const JournalTopicsModal = ({ initialTopics, onClose, onSave, saving }) => {
   const [selectedTopics, setSelectedTopics] = useState(() =>
     Array.isArray(initialTopics) ? [...initialTopics] : [],
   );
-  const topicLimitReached = selectedTopics.length >= MAX_JOURNAL_TOPICS;
 
   const handleClose = () => {
     if (saving) return;
@@ -29,13 +32,7 @@ const JournalTopicsModal = ({ initialTopics, onClose, onSave, saving }) => {
 
   const toggleTopic = (topic) => {
     if (saving) return;
-    setSelectedTopics((prev) => {
-      if (prev.includes(topic)) {
-        return prev.filter((item) => item !== topic);
-      }
-      if (prev.length >= MAX_JOURNAL_TOPICS) return prev;
-      return [...prev, topic];
-    });
+    setSelectedTopics((prev) => toggleJournalTopic(prev, topic));
   };
 
   return (
@@ -65,7 +62,7 @@ const JournalTopicsModal = ({ initialTopics, onClose, onSave, saving }) => {
         >
           {allTopics.map((topic) => {
             const selected = selectedTopics.includes(topic);
-            const disabled = saving || (!selected && topicLimitReached);
+            const disabled = saving || !canSelectJournalTopic(selectedTopics, topic);
             return (
               <button
                 key={topic}

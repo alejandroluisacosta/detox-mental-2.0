@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LocaleProvider } from '../../Context/LocaleContext.jsx';
 import { writeStoredLocale } from '../../utils/locale.js';
 import JournalHistory from './JournalHistory.jsx';
@@ -30,6 +30,8 @@ vi.mock('../../Context/JournalTopicsContext.jsx', () => ({
       'wisdom',
       'worries',
       'meditations',
+      'books',
+      'podcasts',
       'private',
     ],
     status: 'ready',
@@ -155,5 +157,129 @@ describe('JournalHistory page states', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText('Work')).toBeTruthy();
     expect(screen.getByText('Reflection')).toBeTruthy();
+  });
+});
+
+describe('JournalHistory Sources', () => {
+  const showEntries = (entries) => {
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+    mockUseDemoMode.mockReturnValue({ demoMode: false, toggleDemoMode: vi.fn() });
+    apiFetch.mockResolvedValue({ ok: true, json: async () => ({ entries }) });
+  };
+  const base = { content: 'My notes.', createdAt: '2026-08-01T12:00:00.000Z' };
+  const titlePage = () => document.querySelector('.journal-source-page');
+
+  beforeEach(() => {
+    mockUseAuth.mockReset();
+    mockUseDemoMode.mockReset();
+    apiFetch.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  test('shows a book title page between the topic chips and the entry text', async () => {
+    showEntries([
+      {
+        ...base,
+        id: 'e1',
+        topics: ['books'],
+        source: { kind: 'book', title: 'Meditations', author: 'Marcus Aurelius' },
+      },
+    ]);
+    renderHistory();
+
+    await screen.findByText('My notes.');
+    const page = titlePage();
+    expect(page.textContent).toContain('Book');
+    expect(page.textContent).toContain('Meditations');
+    expect(page.textContent).toContain('by Marcus Aurelius');
+    expect(page.querySelector('input, textarea')).toBeNull();
+
+    const chips = document.querySelector('.journal-history__topics');
+    const text = screen.getByText('My notes.');
+    expect(chips.compareDocumentPosition(page) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(page.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test('shows a podcast show and episode', async () => {
+    showEntries([
+      {
+        ...base,
+        id: 'e1',
+        topics: ['podcasts'],
+        source: { kind: 'podcast', show: 'Founders', episode: '#312' },
+      },
+    ]);
+    renderHistory();
+
+    await screen.findByText('My notes.');
+    expect(titlePage().textContent).toContain('Podcast');
+    expect(titlePage().textContent).toContain('Founders');
+    expect(titlePage().textContent).toContain('Episode #312');
+  });
+
+  test('leaves out empty lines instead of printing a dangling "by"', async () => {
+    showEntries([
+      { ...base, id: 'e1', topics: ['books'], source: { kind: 'book', title: 'Meditations', author: null } },
+      { ...base, id: 'e2', content: 'Second.', topics: ['books'], source: { kind: 'book', title: null, author: 'Seneca' } },
+      { ...base, id: 'e3', content: 'Third.', topics: ['podcasts'], source: { kind: 'podcast', show: 'Founders', episode: null } },
+    ]);
+    renderHistory();
+
+    await screen.findByText('Second.');
+    const [first, second, third] = [...document.querySelectorAll('.journal-source-page')].map(
+      (el) => el.textContent,
+    );
+    expect(first).toContain('Meditations');
+    expect(first).not.toMatch(/\bby\b/);
+    expect(second).toContain('by Seneca');
+    expect(third).toContain('Founders');
+    expect(third).not.toContain('Episode');
+  });
+
+  test('renders in Spanish', async () => {
+    showEntries([
+      {
+        ...base,
+        id: 'e1',
+        topics: ['books'],
+        source: { kind: 'book', title: 'Meditaciones', author: 'Marco Aurelio' },
+      },
+    ]);
+    renderHistory('es');
+
+    await screen.findByText('My notes.');
+    expect(titlePage().textContent).toContain('Libro');
+    expect(titlePage().textContent).toContain('de Marco Aurelio');
+  });
+
+  test('an entry without a Source or with a null Source has no title page', async () => {
+    showEntries([
+      { ...base, id: 'e1', topics: ['books'], source: null },
+      { ...base, id: 'e2', content: 'Plain.', topics: ['work'] },
+    ]);
+    renderHistory();
+
+    await screen.findByText('Plain.');
+    expect(titlePage()).toBeNull();
+  });
+
+  test('the topics editor swaps Books for Podcasts instead of selecting both', async () => {
+    showEntries([{ ...base, id: 'e1', topics: ['books'], source: null }]);
+    renderHistory();
+
+    fireEvent.click(await screen.findByLabelText(/Edit topics/i));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Podcasts' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'SAVE' }));
+
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledWith('/auth/me/journal-entries/e1', {
+        method: 'PATCH',
+        body: { topics: ['podcasts'] },
+      });
+    });
   });
 });
