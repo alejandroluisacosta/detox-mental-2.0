@@ -83,7 +83,7 @@ Report what changed, what you verified, what you did NOT verify, and any
 migration or env step.
 
 Commit verified changes with a descriptive message. Ask before deploying.
-When a ticket's implementation passes review, run the `pr-creation` skill.
+When a ticket's implementation passes review, write the PR body with the `pr` skill.
 
 ## Preferences
 
@@ -95,6 +95,31 @@ When a ticket's implementation passes review, run the `pr-creation` skill.
   its maintenance cost.
 - Do not add or edit ADRs in `docs/adr/` unless the user asks.
 - My questions are literal: answer them; don't treat them as indirect requests to change course.
+
+## Issue pipeline
+
+Every issue moves through Matt Pocock's skills, one per stage:
+
+1. **Grill**: `grilling` + `domain-modeling`, with the owner present.
+2. **Spec**: `/to-spec`, then **tickets**: `/to-tickets`. The tickets come out
+   `ready-for-agent`.
+3. **Build**: `/implement-spec` for a spec with tickets (one integration branch,
+   one PR); `/implement` for a standalone issue. Both build with `tdd` and close
+   with `code-review`.
+4. **PR**: `pr` writes the body. The PR body includes the `code-review` findings
+   and what was fixed.
+
+**Fast lane.** An issue skips stages 1–2 when it is already a spec: observable
+acceptance criteria, scope, and no product decision left open (#181 is the
+model). Technical issues often qualify. Label it `ready-for-agent` and build it
+with `/implement`. If any open question is a product decision, it goes to grilling.
+
+`to-spec`, `to-tickets`, `implement` and `implement-spec` run only when a person
+types the command; the Skill tool refuses them. In an attended session, ask the
+owner to type the command. In an unattended run, read the skill's `SKILL.md`
+under `~/.claude/plugins/cache/*/mattpocock-skills/*/skills/engineering/` and
+follow it step by step. `grilling`, `domain-modeling`, `tdd`, `code-review` and
+`pr` load through the Skill tool.
 
 ## Agent skills
 
