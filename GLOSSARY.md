@@ -19,7 +19,7 @@ A Topic every user has, such as Work, Meditations or Private. Some change how th
 A Topic a user names themselves. Users can rename or delete it; deleting it removes it from their entries but keeps the entries.
 
 **Source**:
-The book or podcast episode a Journal Entry draws on: a book's title and author, or a podcast's show and episode. An entry has at most one.
+The book or podcast episode a Journal Entry draws on: a book's title and author, or a podcast's show and episode. An entry has at most one, and only while it is tagged Books or Podcasts: removing the topic removes the Source.
 _Avoid_: Resource, reference, citation
 
 **Reflection**:
