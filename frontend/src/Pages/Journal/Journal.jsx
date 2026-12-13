@@ -13,8 +13,11 @@ import {
 } from '../../utils/journalImage.js';
 import {
   MAX_CUSTOM_JOURNAL_TOPICS,
-  MAX_JOURNAL_TOPICS,
+  canSelectJournalTopic,
+  sourceTopicOf,
+  toggleJournalTopic,
 } from '../../data/journalTopics.js';
+import { EMPTY_SOURCE_FIELDS, buildSourcePayload } from '../../utils/journalSource.js';
 import { getTopicsFadeEdges } from '../../utils/journalTopicsFade.js';
 import {
   FIRST_REFLECTION_MAX_CHARS,
@@ -28,6 +31,7 @@ import {
   writeMemorySeenDate,
 } from '../../utils/journalMemory.js';
 import JournalConfirmModal from '../../Components/JournalConfirmModal/JournalConfirmModal.jsx';
+import { JournalSourceEditor } from '../../Components/JournalSourcePage/JournalSourcePage.jsx';
 import JournalImageSourceSheet from '../../Components/JournalImageSourceSheet/JournalImageSourceSheet.jsx';
 import JournalTopicNameModal from '../../Components/JournalTopicNameModal/JournalTopicNameModal.jsx';
 import OnboardingHelpButton from '../../Components/OnboardingHelpButton/OnboardingHelpButton.jsx';
@@ -59,6 +63,7 @@ const Journal = () => {
   const memoryChipRef = useRef(null);
   const [text, setText] = useState('');
   const [selectedTopics, setSelectedTopics] = useState([]);
+  const [sourceFields, setSourceFields] = useState(EMPTY_SOURCE_FIELDS);
   const [saving, setSaving] = useState(false);
   const [showGuestModal, setShowGuestModal] = useState(false);
   const [imageFile, setImageFile] = useState(null);
@@ -83,7 +88,7 @@ const Journal = () => {
   const busy = saving || transcribing || reflecting;
   const guestCharCount = text.trim().length;
   const canRequestReflection = guestCharCount >= FIRST_REFLECTION_MIN_CHARS;
-  const topicLimitReached = selectedTopics.length >= MAX_JOURNAL_TOPICS;
+  const sourceTopic = sourceTopicOf(selectedTopics);
 
   const resizeTextarea = () => {
     const el = textareaRef.current;
@@ -162,17 +167,18 @@ const Journal = () => {
   const clearComposer = () => {
     setText('');
     setSelectedTopics([]);
+    setSourceFields(EMPTY_SOURCE_FIELDS);
   };
 
   const toggleTopic = (topic) => {
-    setSelectedTopics((prev) => {
-      if (prev.includes(topic)) {
-        return prev.filter((item) => item !== topic);
-      }
-      if (prev.length >= MAX_JOURNAL_TOPICS) return prev;
-      return [...prev, topic];
-    });
+    const next = toggleJournalTopic(selectedTopics, topic);
+    setSelectedTopics(next);
+    // The title page belongs to its topic: deselecting or switching discards it.
+    if (sourceTopicOf(next) !== sourceTopic) setSourceFields(EMPTY_SOURCE_FIELDS);
   };
+
+  const updateSourceField = (name, value) =>
+    setSourceFields((prev) => ({ ...prev, [name]: value }));
 
   const handleTopicHold = (topic) => {
     if (!canManageTopics) return;
@@ -301,9 +307,12 @@ const Journal = () => {
 
     setSaving(true);
     try {
+      const source = buildSourcePayload(sourceTopic, sourceFields);
       const res = await apiFetch('/auth/me/journal-entries', {
         method: 'POST',
-        body: { content, topics: selectedTopics },
+        body: source
+          ? { content, topics: selectedTopics, source }
+          : { content, topics: selectedTopics },
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -387,6 +396,7 @@ const Journal = () => {
   const finishFirstReflection = useCallback(() => {
     setText('');
     setSelectedTopics([]);
+    setSourceFields(EMPTY_SOURCE_FIELDS);
     navigate('/journal/first-reflection');
   }, [navigate]);
 
@@ -450,7 +460,7 @@ const Journal = () => {
             >
               {allTopics.map((topic) => {
                 const selected = selectedTopics.includes(topic);
-                const disabled = busy || (!selected && topicLimitReached);
+                const disabled = busy || !canSelectJournalTopic(selectedTopics, topic);
                 const press = getChipPress(topic);
                 return (
                   <button
@@ -479,6 +489,17 @@ const Journal = () => {
               })}
             </div>
           </div>
+
+          {sourceTopic && (
+            <JournalSourceEditor
+              key={sourceTopic}
+              topic={sourceTopic}
+              values={sourceFields}
+              onChange={updateSourceField}
+              autoFocus={!text.trim()}
+              disabled={busy}
+            />
+          )}
 
           <textarea
             ref={textareaRef}

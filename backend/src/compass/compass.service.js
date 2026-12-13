@@ -1,4 +1,5 @@
 import pool from '../db/db.js';
+import { withTransaction } from '../db/withTransaction.js';
 import { COMPASS_DISMISS_COOLDOWN_DAYS } from './parseCompassItem.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -28,25 +29,6 @@ const mapSuggestion = (row) => ({
   content: row.content ?? null,
   createdAt: toIso(row.created_at),
 });
-
-/**
- * Run `fn` inside a transaction on one client. A db without `connect`
- * (a single client) runs the statements on itself.
- */
-const withTransaction = async (db, fn) => {
-  const client = typeof db.connect === 'function' ? await db.connect() : db;
-  try {
-    await client.query('BEGIN');
-    const result = await fn(client);
-    await client.query(result?.rollback ? 'ROLLBACK' : 'COMMIT');
-    return result;
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    if (client !== db) client.release?.();
-  }
-};
 
 export const listCompassItems = async (userId, db = pool) => {
   const { rows } = await db.query(
