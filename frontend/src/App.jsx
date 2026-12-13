@@ -23,6 +23,7 @@ import JournalSummary from './Pages/JournalSummary/JournalSummary.jsx';
 import JournalCompass from './Pages/JournalCompass/JournalCompass.jsx';
 import JournalFirstReflection from './Pages/JournalFirstReflection/JournalFirstReflection.jsx';
 import Home from './Pages/Home/Home.jsx';
+import Stats from './Pages/Stats/Stats.jsx';
 import ScrollToTop from './Components/ScrollToTop/ScrollToTop.jsx';
 import { DemoModeProvider } from './Context/DemoModeContext.jsx';
 import { JournalTopicsProvider } from './Context/JournalTopicsContext.jsx';
@@ -65,6 +66,7 @@ const App = () => {
                                         <Route path='/tests' element={<Tests />} />
                                         <Route path='/test/:testId' element={<ThoughtsTest />} />
                                         <Route path='/promo' element={<PromoGate />} />
+                                        <Route path='/stats' element={<Stats />} />
                                     </Routes>
                                 </SessionsProvider>
                             </DemoModeProvider>

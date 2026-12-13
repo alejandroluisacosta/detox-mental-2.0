@@ -1,0 +1,399 @@
+.stats-page {
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--text);
+  --muted-text: #6f625a;
+  padding: clamp(20px, 4vw, 48px) clamp(16px, 4vw, 48px) 48px;
+}
+
+.stats-page__wrap {
+  max-width: 1040px;
+  margin: 0 auto;
+  display: grid;
+  gap: 32px;
+}
+
+.stats-page__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.stats-page__cta {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--mid-light-brown);
+  border-radius: 999px;
+  padding: 14px 22px;
+  text-decoration: none;
+}
+
+.stats-page__title {
+  font-weight: 700;
+  font-size: clamp(30px, 4.4vw, 46px);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  color: var(--dark-brown);
+  margin: 0;
+}
+
+.stats-page__title em {
+  font-style: normal;
+  color: var(--accent);
+}
+
+.stats-page__kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.stats-page__charts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.stats-page__card {
+  background: var(--header-bg);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+  border: 1px solid var(--sand);
+  padding: 28px;
+  min-width: 0;
+}
+
+.stats-page__card--skeleton {
+  min-height: 132px;
+  background: linear-gradient(90deg, var(--header-bg) 0%, var(--cream) 50%, var(--header-bg) 100%);
+  background-size: 200% 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .stats-page__card--skeleton {
+    animation: stats-page-shimmer 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes stats-page-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+.stats-page__notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  color: var(--primary);
+}
+
+.stats-page__notice p {
+  margin: 0;
+}
+
+.stats-page__retry {
+  width: auto;
+  padding: 10px 20px;
+}
+
+.stats-page__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted-text);
+  line-height: 1.5;
+  margin: 0 0 12px;
+}
+
+.stats-page__value {
+  display: block;
+  font-weight: 700;
+  font-size: 40px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--dark-brown);
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-page__note {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-text);
+  margin: 12px 0 0;
+}
+
+.stats-page__up {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.stats-page__down {
+  color: var(--error);
+  font-weight: 700;
+}
+
+.stats-page__heading {
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 700;
+  color: var(--primary);
+  margin: 0 0 8px;
+}
+
+.stats-page__sub {
+  font-size: 13px;
+  color: var(--muted-text);
+  line-height: 1.6;
+  margin: 0 0 28px;
+}
+
+.stats-page__months {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  height: 280px;
+  display: flex;
+  gap: 10px;
+}
+
+.stats-page__month {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr 36px;
+  row-gap: 12px;
+  justify-items: center;
+}
+
+.stats-page__column {
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+
+.stats-page__month-value {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--dark-brown);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Only a box of its own in the phone layout, where it holds the horizontal bar. */
+.stats-page__bar-track {
+  display: contents;
+}
+
+.stats-page__bar {
+  display: block;
+  width: 100%;
+  max-width: 56px;
+  /* 28px is the count above the bar plus its gap. */
+  height: calc((100% - 28px) * var(--ratio));
+  border-radius: 6px;
+  background: var(--light-brown);
+}
+
+.stats-page__bar--latest {
+  background: var(--accent);
+}
+
+.stats-page__month-label {
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+  color: var(--muted-text);
+  white-space: nowrap;
+}
+
+.stats-page__year {
+  display: block;
+  font-size: 11px;
+}
+
+.stats-page__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.stats-page__topics {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: max-content 1fr max-content;
+  gap: 18px 12px;
+}
+
+.stats-page__topic {
+  grid-column: 1 / -1;
+  margin: 0;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.stats-page__topic-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.stats-page__topic-track {
+  height: 16px;
+}
+
+.stats-page__topic-bar {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: var(--light-brown);
+}
+
+.stats-page__topic-bar--top {
+  background: var(--accent);
+}
+
+.stats-page__topic-value {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dark-brown);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.stats-page__promise {
+  display: flex;
+  align-items: center;
+  background: var(--cream);
+  border: 1px solid var(--sand);
+  border-radius: 20px;
+  padding: 20px 24px;
+}
+
+.stats-page__promise p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--deep-brown);
+}
+
+.stats-page__promise strong {
+  color: var(--dark-brown);
+}
+
+@media (max-width: 900px) {
+  .stats-page__kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .stats-page__wrap {
+    gap: 24px;
+  }
+
+  .stats-page__kpis {
+    gap: 12px;
+  }
+
+  .stats-page__card {
+    padding: 20px 18px;
+  }
+
+  .stats-page__value {
+    font-size: 32px;
+  }
+
+  /* Two lines reserved, so the numbers line up across a row of cards. */
+  .stats-page__label {
+    min-height: 3em;
+    margin-bottom: 8px;
+  }
+
+  /* Months become rows, newest first, so every count stays visible. */
+  .stats-page__months {
+    height: auto;
+    flex-direction: column-reverse;
+    gap: 14px;
+  }
+
+  .stats-page__month {
+    flex: none;
+    grid-template-columns: 40px 1fr;
+    grid-template-rows: auto;
+    column-gap: 12px;
+    align-items: center;
+    justify-items: stretch;
+  }
+
+  .stats-page__month-label {
+    grid-column: 1;
+    grid-row: 1;
+    text-align: left;
+  }
+
+  .stats-page__column {
+    grid-column: 2;
+    grid-row: 1;
+    flex-direction: row-reverse;
+    gap: 10px;
+  }
+
+  .stats-page__month-value {
+    flex: none;
+    width: 40px;
+  }
+
+  .stats-page__bar-track {
+    display: block;
+    flex: 1;
+  }
+
+  .stats-page__bar {
+    width: calc(var(--ratio) * 100%);
+    max-width: none;
+    height: 16px;
+  }
+
+  .stats-page__topics {
+    grid-template-columns: 1fr max-content;
+    row-gap: 18px;
+  }
+
+  .stats-page__topic {
+    row-gap: 8px;
+  }
+
+  .stats-page__topic-name {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .stats-page__topic-value {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .stats-page__topic-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    height: 10px;
+  }
+}
