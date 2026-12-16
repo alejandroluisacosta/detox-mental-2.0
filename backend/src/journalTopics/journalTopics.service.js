@@ -6,8 +6,8 @@ const mapRow = (row) => ({
   createdAt: row.created_at,
 });
 
-export const listCustomTopicsForUser = async (userId) => {
-  const { rows } = await pool.query(
+export const listCustomTopicsForUser = async (userId, db = pool) => {
+  const { rows } = await db.query(
     `SELECT id, name, created_at
      FROM journal_custom_topics
      WHERE user_id = $1

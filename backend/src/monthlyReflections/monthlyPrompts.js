@@ -39,7 +39,12 @@ const buildSystemPrompt = (locale) => {
 
 Return ONLY a valid JSON object with this exact schema:
 
-{"opening":"string","body":"string","patterns":[{"title":"string","detail":"string","entries":["E1","E4"]}],"crisisEntries":["E7"],"highlights":[{"entry":"E4","quote":"string","reason":"pattern","why":"string"}],"goals":[{"goal":"G1","status":"advanced","line":"string","evidence":"string"}]}
+{"concern":false,"opening":"string","body":"string","patterns":[{"title":"string","detail":"string","entries":["E1","E4"]}],"crisisEntries":["E7"],"highlights":[{"entry":"E4","quote":"string","reason":"pattern","why":"string"}],"goals":[{"goal":"G1","status":"advanced","line":"string","evidence":"string"}],"socraticQuestion":"string"}
+
+CONCERN FLAG (read this first)
+- Set "concern" to true when the entries suggest the person may be in danger or in crisis: thoughts of suicide or self-harm, wishing not to be alive, abuse or violence they are living with, or a sustained, overwhelming despair.
+- When "concern" is true, return exactly {"concern":true} and nothing else: no opening, no body, no patterns. The app shows the person a calm message and support resources instead of a reflection.
+- Otherwise set "concern" to false and write the reflection below.
 
 GENERAL
 - Every string MUST be written in ${language}. Address the user directly.
@@ -77,6 +82,10 @@ GOALS
 - status: "advanced" only when the month's entries show a step towards the goal; otherwise "no_news".
 - line: one sentence on what the month shows about the goal. evidence: an optional short quote copied from an entry, or null.
 - Use only goal labels that exist in the input. With no goals listed, return an empty list.
+
+SOCRATIC QUESTION
+- One open question, in the spirit of Socrates, that invites the user to examine an assumption or tension visible in this month's writing.
+- A single sentence ending in a question mark, under 200 characters. No preamble, no advice, no yes/no question.
 
 SPARSE MONTHS
 - When the month has few entries (fewer than 5) or they are short, say less: a shorter body (about 120–250 words), at most one pattern, and only if it truly repeats. Do not generalise about the whole month from a few entries.`;

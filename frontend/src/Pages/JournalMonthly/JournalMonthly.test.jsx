@@ -13,6 +13,13 @@ vi.mock('react-router-dom', () => ({
 vi.mock('../../Context/AuthContext.jsx', () => ({ useAuth: () => mockUseAuth() }));
 vi.mock('../../Components/Navigation/Navigation.jsx', () => ({ default: () => null }));
 vi.mock('../../api/client.js', () => ({ apiFetch: vi.fn() }));
+vi.mock('../../Context/JournalTopicsContext.jsx', () => ({
+  useJournalTopics: () => ({
+    customTopics: [],
+    allTopics: ['work', 'interpersonal', 'reflection', 'wisdom', 'worries', 'meditations', 'private'],
+    status: 'ready',
+  }),
+}));
 
 const originalPointerEvent = window.PointerEvent;
 const originalRect = HTMLElement.prototype.getBoundingClientRect;
@@ -82,6 +89,7 @@ const fullFacts = () => {
 const FACTS_PATH = '/auth/me/monthly-reflections/current/facts';
 const CURRENT_PATH = '/auth/me/monthly-reflections/current';
 const ACK_PATH = '/auth/me/monthly-reflections/acknowledgement';
+const ENTRIES_PATH = '/auth/me/journal-entries';
 
 const currentPayload = (overrides = {}) => ({
   month: '2026-11',
@@ -125,6 +133,7 @@ const routeApi = ({
   acknowledged = true,
   acknowledgeFails = false,
   routes = {},
+  saveEntry = (body) => json({ entry: { id: 'new-entry', ...body } }, true, 201),
 } = {}) => {
   let serverAcknowledged = acknowledged;
   apiFetch.mockImplementation(async (path, options = {}) => {
@@ -141,6 +150,7 @@ const routeApi = ({
       serverAcknowledged = true;
       return json({ acknowledged: true });
     }
+    if (path === ENTRIES_PATH && method === 'POST') return saveEntry(options.body);
     throw new Error(`unexpected request ${method} ${path}`);
   });
 };
@@ -148,6 +158,8 @@ const routeApi = ({
 const respondWith = (facts, options) => routeApi({ facts, ...options });
 const generatePosts = () =>
   apiFetch.mock.calls.filter(([path, options]) => path === CURRENT_PATH && options?.method === 'POST');
+const entryPosts = () =>
+  apiFetch.mock.calls.filter(([path, options]) => path === ENTRIES_PATH && options?.method === 'POST');
 const ackRequests = () =>
   apiFetch.mock.calls.filter(([path, options]) => path === ACK_PATH && options?.method === 'POST');
 
@@ -706,6 +718,255 @@ describe('JournalMonthly reflection', () => {
     expect(within(story()).getByText('This was your November')).toBeTruthy();
     key('Escape');
     expect(screen.getByText('Your monthly reflection took too long to write.')).toBeTruthy();
+  });
+
+  describe('when the reflection carries the Concern Flag', () => {
+    const flagged = () =>
+      currentPayload({
+        availability: { canGenerate: true, reason: null },
+        quota: { limit: 2, used: 1, remaining: 1 },
+        reflection: {
+          month: '2026-11',
+          locale: 'en',
+          concern: true,
+          generatedAt: '2026-11-26T12:00:00.000Z',
+        },
+      });
+
+    // Let every pending request and state update settle.
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    test('in English, no story opens: one calm screen points to findahelpline.com', async () => {
+      routeApi({ current: flagged() });
+      renderMonthly('en');
+
+      const screenRegion = await screen.findByRole('region', { name: 'This month has been very hard' });
+      await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(FACTS_PATH));
+      await settle();
+
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByRole('button', { name: /as a story/ })).toBeNull();
+      const helpline = within(screenRegion).getByRole('link', { name: /findahelpline\.com/ });
+      expect(helpline.getAttribute('href')).toBe('https://findahelpline.com');
+      expect(within(screenRegion).queryByText(/024|112/)).toBeNull();
+      expect(within(screenRegion).getByText(/It is not therapy/)).toBeTruthy();
+      expect(generatePosts()).toHaveLength(0);
+    });
+
+    test('in Spanish, the calm screen offers 024 (free, 24h) and 112', async () => {
+      routeApi({ current: { ...flagged(), reflection: { ...flagged().reflection, locale: 'es' } } });
+      renderMonthly('es');
+
+      const screenRegion = await screen.findByRole('region', { name: /Este mes ha sido muy difícil/ });
+      await settle();
+
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByRole('button', { name: /en historias/ })).toBeNull();
+      const call024 = within(screenRegion).getByRole('link', { name: /024/ });
+      expect(call024.getAttribute('href')).toBe('tel:024');
+      expect(within(screenRegion).getByText(/Gratuita, 24 horas/)).toBeTruthy();
+      expect(within(screenRegion).getByRole('link', { name: /112/ }).getAttribute('href')).toBe('tel:112');
+      expect(within(screenRegion).queryByText(/findahelpline/)).toBeNull();
+      expect(within(screenRegion).getByText(/No es terapia/)).toBeTruthy();
+    });
+
+    test('a generation that comes back flagged closes the fact slides and shows only the calm screen', async () => {
+      const pending = deferred();
+      routeApi({ current: currentPayload(available), generate: () => pending.promise });
+      renderMonthly('en');
+      await screen.findByRole('dialog');
+
+      pending.resolve({ ok: true, status: 201, json: async () => flagged() });
+
+      await screen.findByRole('region', { name: 'This month has been very hard' });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByRole('button', { name: /as a story/ })).toBeNull();
+    });
+  });
+});
+
+describe('JournalMonthly Socratic Question', () => {
+  beforeEach(() => {
+    apiFetch.mockReset();
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+  });
+
+  afterEach(() => cleanup());
+
+  const QUESTION = 'When you brace for the worst, what are you really protecting?';
+
+  const withQuestion = (socraticQuestion = QUESTION) =>
+    currentPayload({
+      availability: { canGenerate: true, reason: null },
+      quota: { limit: 2, used: 1, remaining: 1 },
+      reflection: reflection({ socraticQuestion }),
+    });
+
+  const storyDialog = () => screen.getByRole('dialog', { name: 'Your November' });
+  // cover → count → bridge → 2 patterns → letter → Socrates
+  const toSocrates = () => {
+    for (let i = 0; i < 6; i += 1) key('ArrowRight');
+  };
+
+  test('after the letter comes the Socrates slide with his portrait, the question and a write button', async () => {
+    routeApi({ current: withQuestion() });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    toSocrates();
+
+    expect(within(story()).getByText("Socrates' question")).toBeTruthy();
+    expect(within(story()).getByText(QUESTION)).toBeTruthy();
+    expect(within(story()).getByRole('img', { name: 'Socrates' }).getAttribute('src')).toBe('/images/socrates.webp');
+    expect(within(story()).getByRole('button', { name: 'Write about this' })).toBeTruthy();
+    key('ArrowRight');
+    expect(within(story()).getByText('This was your November')).toBeTruthy();
+  });
+
+  test('without a Socratic Question there is no Socrates slide', async () => {
+    routeApi({ current: withQuestion(null) });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    toSocrates();
+
+    expect(within(story()).getByText('This was your November')).toBeTruthy();
+    expect(screen.queryByText("Socrates' question")).toBeNull();
+  });
+
+  test('writing about the question saves an entry with the question, the text and the topic, then returns to the slide', async () => {
+    routeApi({ current: withQuestion() });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    toSocrates();
+
+    fireEvent.click(within(story()).getByRole('button', { name: 'Write about this' }));
+    const composer = screen.getByRole('dialog', { name: QUESTION });
+    const textarea = within(composer).getByRole('textbox');
+    expect(textarea.value).toBe('I think that…');
+    expect(within(composer).getByText('Reflection')).toBeTruthy();
+
+    // Typing (spaces and arrows included) stays in the composer, not the story.
+    fireEvent.keyDown(textarea, { key: ' ' });
+    fireEvent.keyDown(textarea, { key: 'ArrowRight' });
+    fireEvent.change(textarea, { target: { value: 'I think that I protect my calm.' } });
+    fireEvent.click(within(composer).getByRole('button', { name: 'Save entry' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: QUESTION })).toBeNull());
+    expect(entryPosts()).toHaveLength(1);
+    expect(entryPosts()[0][1].body).toEqual({
+      content: 'I think that I protect my calm.',
+      topics: ['reflection'],
+      prompt: QUESTION,
+    });
+    expect(within(storyDialog()).getByText("Socrates' question")).toBeTruthy();
+    expect(within(storyDialog()).getByText(QUESTION)).toBeTruthy();
+  });
+
+  test('the starter text can be removed, and an empty composer cannot be saved', async () => {
+    routeApi({ current: withQuestion() });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    toSocrates();
+    fireEvent.click(within(story()).getByRole('button', { name: 'Write about this' }));
+    const composer = screen.getByRole('dialog', { name: QUESTION });
+
+    fireEvent.change(within(composer).getByRole('textbox'), { target: { value: '   ' } });
+    fireEvent.click(within(composer).getByRole('button', { name: 'Save entry' }));
+
+    expect(entryPosts()).toHaveLength(0);
+    expect(screen.getByRole('dialog', { name: QUESTION })).toBeTruthy();
+  });
+
+  test('the topic can be changed before saving', async () => {
+    routeApi({ current: withQuestion() });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    toSocrates();
+    fireEvent.click(within(story()).getByRole('button', { name: 'Write about this' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change topics' }));
+    const picker = screen.getByRole('dialog', { name: 'Edit topics' });
+    fireEvent.click(within(picker).getByRole('button', { name: 'Reflection' }));
+    fireEvent.click(within(picker).getByRole('button', { name: 'Work' }));
+    fireEvent.click(within(picker).getByRole('button', { name: 'Wisdom' }));
+    fireEvent.click(within(picker).getByRole('button', { name: 'SAVE' }));
+    expect(screen.queryByRole('dialog', { name: 'Edit topics' })).toBeNull();
+
+    const composer = screen.getByRole('dialog', { name: QUESTION });
+    fireEvent.click(within(composer).getByRole('button', { name: 'Save entry' }));
+
+    await waitFor(() => expect(entryPosts()).toHaveLength(1));
+    expect(entryPosts()[0][1].body).toEqual({
+      content: 'I think that…',
+      topics: ['work', 'wisdom'],
+      prompt: QUESTION,
+    });
+  });
+
+  test('if saving fails the composer stays open with the text and the server message', async () => {
+    routeApi({
+      current: withQuestion(),
+      saveEntry: () => json({ message: 'Could not save the entry.' }, false, 500),
+    });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    toSocrates();
+    fireEvent.click(within(story()).getByRole('button', { name: 'Write about this' }));
+    const composer = screen.getByRole('dialog', { name: QUESTION });
+    fireEvent.change(within(composer).getByRole('textbox'), { target: { value: 'Keep this text.' } });
+
+    fireEvent.click(within(composer).getByRole('button', { name: 'Save entry' }));
+
+    expect(await within(composer).findByText('Could not save the entry.')).toBeTruthy();
+    expect(within(composer).getByRole('textbox').value).toBe('Keep this text.');
+  });
+
+  test('going back from the composer returns to the same slide without saving', async () => {
+    routeApi({ current: withQuestion() });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    toSocrates();
+    fireEvent.click(within(story()).getByRole('button', { name: 'Write about this' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the story' }));
+
+    expect(screen.queryByRole('dialog', { name: QUESTION })).toBeNull();
+    expect(within(storyDialog()).getByText("Socrates' question")).toBeTruthy();
+    expect(entryPosts()).toHaveLength(0);
+  });
+
+  test('shows the Socrates slide and the composer in Spanish', async () => {
+    routeApi({ current: withQuestion('¿Qué intentas proteger?') });
+    renderMonthly('es');
+    await screen.findByRole('dialog');
+    toSocrates();
+
+    expect(within(story()).getByText('La pregunta de Sócrates')).toBeTruthy();
+    fireEvent.click(within(story()).getByRole('button', { name: 'Escribir sobre esto' }));
+    const composer = screen.getByRole('dialog', { name: '¿Qué intentas proteger?' });
+    expect(within(composer).getByRole('textbox').value).toBe('Pienso que…');
+    expect(within(composer).getByText('Reflexión')).toBeTruthy();
+  });
+
+  test('the page shows the Socrates pull-quote, and writing from it saves the answer there', async () => {
+    routeApi({ current: withQuestion() });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    key('Escape');
+
+    const quote = screen.getByRole('region', { name: "Socrates' question" });
+    expect(within(quote).getByText(QUESTION)).toBeTruthy();
+    fireEvent.click(within(quote).getByRole('button', { name: 'Write about this' }));
+    const composer = screen.getByRole('dialog', { name: QUESTION });
+    fireEvent.change(within(composer).getByRole('textbox'), { target: { value: 'I think that it matters.' } });
+    fireEvent.click(within(composer).getByRole('button', { name: 'Save entry' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: QUESTION })).toBeNull());
+    expect(entryPosts()[0][1].body).toEqual({
+      content: 'I think that it matters.',
+      topics: ['reflection'],
+      prompt: QUESTION,
+    });
+    expect(screen.queryByRole('dialog', { name: 'Your November' })).toBeNull();
   });
 });
 

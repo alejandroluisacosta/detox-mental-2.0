@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
 import MonthlyAcknowledgement from '../../Components/MonthlyAcknowledgement/MonthlyAcknowledgement.jsx';
+import MonthlyConcern from '../../Components/MonthlyConcern/MonthlyConcern.jsx';
 import MonthlyReflection from '../../Components/MonthlyReflection/MonthlyReflection.jsx';
 import MonthlyStory from '../../Components/MonthlyStory/MonthlyStory.jsx';
 import Navigation from '../../Components/Navigation/Navigation.jsx';
 import ReflectionsToggle from '../../Components/ReflectionsToggle/ReflectionsToggle.jsx';
+import WriteComposer from '../../Components/WriteComposer/WriteComposer.jsx';
 import { useAuth } from '../../Context/AuthContext.jsx';
 import { useLocale } from '../../Context/LocaleContext.jsx';
 import { apiFetch } from '../../api/client.js';
@@ -37,10 +39,14 @@ const JournalMonthly = () => {
   const [acknowledged, setAcknowledged] = useState(false);
   const [ackState, setAckState] = useState({ open: false, pending: false, failed: false });
   const [current, setCurrent] = useState(null);
+  // The story waits for the current reflection, so a flagged one never flashes it.
+  const [currentSettled, setCurrentSettled] = useState(false);
   const [generation, setGeneration] = useState({ status: 'idle', message: null });
   // Suggestions the user accepted or dismissed on the page, so the story counts only the rest.
   const [settledSuggestions, setSettledSuggestions] = useState(() => new Set());
   const [scrollToSuggestions, setScrollToSuggestions] = useState(false);
+  // The question the Write composer is answering, or null when it is closed.
+  const [composerQuestion, setComposerQuestion] = useState(null);
   // Generating spends quota: start it at most once per visit, even if effects re-run.
   const generationStarted = useRef(false);
 
@@ -73,7 +79,10 @@ const JournalMonthly = () => {
         const data = await response.json();
         if (!cancelled) setCurrent(data);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setCurrentSettled(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -101,6 +110,8 @@ const JournalMonthly = () => {
   }, [shouldGenerate]);
 
   const closeStory = useCallback(() => setStoryOpen(false), []);
+  const openComposer = useCallback((question) => setComposerQuestion(question), []);
+  const closeComposer = useCallback(() => setComposerQuestion(null), []);
 
   const reviewSuggestions = useCallback(() => {
     setStoryOpen(false);
@@ -144,6 +155,8 @@ const JournalMonthly = () => {
   const pendingSuggestionCount = compassSuggestions.filter(
     (suggestion) => !settledSuggestions.has(suggestion.id),
   ).length;
+  // Concern Flag: no story and no analysis, only the calm screen.
+  const concern = reflection?.concern === true;
   // A reflection that can be generated but hasn't been is waiting to be opened.
   const monthlyNew = Boolean(current && !reflection && current.availability?.canGenerate);
 
@@ -181,7 +194,9 @@ const JournalMonthly = () => {
           </div>
         )}
 
-        {state.status === 'ready' && hasEntries && (
+        {concern && <MonthlyConcern />}
+
+        {state.status === 'ready' && hasEntries && !concern && (
           <button
             type="button"
             className="journal-monthly__replay"
@@ -207,12 +222,13 @@ const JournalMonthly = () => {
           </p>
         )}
 
-        {data && reflection && (
+        {data && reflection && !concern && (
           <MonthlyReflection
             month={data.month}
             reflection={reflection}
             compassSuggestions={compassSuggestions}
             onSuggestionSettled={settleSuggestion}
+            onWrite={openComposer}
           />
         )}
       </main>
@@ -225,7 +241,7 @@ const JournalMonthly = () => {
         />
       )}
 
-      {storyOpen && data && (
+      {storyOpen && data && currentSettled && !concern && (
         <MonthlyStory
           month={data.month}
           facts={data.facts}
@@ -235,6 +251,17 @@ const JournalMonthly = () => {
           onOpenPage={reflection ? closeStory : undefined}
           suggestionCount={reflection ? pendingSuggestionCount : 0}
           onReviewSuggestions={reviewSuggestions}
+          onWrite={openComposer}
+          paused={composerQuestion !== null}
+        />
+      )}
+
+      {composerQuestion !== null && (
+        <WriteComposer
+          question={composerQuestion}
+          closeLabel={storyOpen ? t('writeComposer.backToStory') : undefined}
+          onClose={closeComposer}
+          onSaved={closeComposer}
         />
       )}
     </div>

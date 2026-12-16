@@ -298,3 +298,40 @@
 .monthly-reflection__compass {
   scroll-margin-top: 24px;
 }
+
+/* Socrates pull-quote */
+.monthly-reflection__socrates {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.monthly-reflection__socrates-avatar {
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: 50% 28%;
+  background: #f7f3ee;
+  box-shadow: 0 0 0 4px rgba(214, 190, 174, 0.35);
+}
+
+.monthly-reflection p.monthly-reflection__socrates-question {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  font-size: 1.4rem;
+  line-height: 1.35;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.monthly-reflection button.monthly-reflection__socrates-write {
+  padding: 12px 22px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.92rem;
+  font-weight: 800;
+}

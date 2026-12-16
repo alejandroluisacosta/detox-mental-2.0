@@ -361,10 +361,14 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
       return { rows: row ? [clone(row)] : [] };
     }
     if (/^INSERT INTO monthly_reflections .* ON CONFLICT \(user_id, month\) DO UPDATE .* WHERE monthly_reflections.generation_count < \$8 RETURNING/.test(text)) {
-      const [userId, month, locale, opening, body, entries, patterns, limit, modelId] = params;
+      const [userId, month, locale, opening, body, entries, patterns, limit, modelId, concernParam, socraticQuestion] = params;
       if (!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month)) throw pgError('23514', 'month format');
+      // concern is NOT NULL DEFAULT FALSE.
+      const concern = concernParam ?? false;
+      if (typeof concern !== 'boolean') throw pgError('22P02', 'invalid input syntax for type boolean');
       for (const value of [opening, body]) {
-        if (typeof value !== 'string' || value.trim().length === 0) {
+        if (typeof value !== 'string') throw pgError('23502', 'violates not-null constraint');
+        if (!concern && value.trim().length === 0) {
           throw pgError('23514', 'violates check constraint not_empty');
         }
       }
@@ -374,12 +378,22 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
       if (!Array.isArray(parsedEntries) || !Array.isArray(parsedPatterns)) {
         throw pgError('23514', 'violates check constraint is_array');
       }
+      if (concern && (opening !== '' || body !== '' || parsedPatterns.length > 0)) {
+        throw pgError('23514', 'violates check constraint concern_stores_nothing_else');
+      }
+      // socratic_question is nullable but never blank (CHECK constraint).
+      if (socraticQuestion !== null && socraticQuestion !== undefined
+        && (typeof socraticQuestion !== 'string' || socraticQuestion.trim().length === 0)) {
+        throw pgError('23514', 'violates check constraint socratic_question_not_empty');
+      }
       const fields = {
+        socratic_question: socraticQuestion ?? null,
         locale,
         opening,
         body,
         entries: parsedEntries,
         patterns: parsedPatterns,
+        concern,
         model_id: modelId,
         updated_at: clock(),
       };

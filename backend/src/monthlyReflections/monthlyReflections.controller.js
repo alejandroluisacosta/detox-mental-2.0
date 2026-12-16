@@ -123,12 +123,24 @@ const topicCounts = (entries) => {
  */
 const toReflectionPayload = (stored, highlights) => {
   if (!stored) return null;
+  // Concern Flag: the client gets the flag and nothing else. This is the
+  // single place the read path drops the analysis.
+  if (stored.concern) {
+    return {
+      month: stored.month,
+      locale: stored.locale,
+      concern: true,
+      generatedAt: stored.updatedAt,
+    };
+  }
   const position = new Map(stored.entries.map((entry, i) => [entry.id, i]));
   return {
     month: stored.month,
     locale: stored.locale,
+    concern: false,
     opening: stored.opening,
     body: stored.body,
+    socraticQuestion: stored.socraticQuestion,
     entryCount: stored.entries.length,
     entryDays: stored.entries.map((entry) => entry.day),
     topics: topicCounts(stored.entries),
@@ -152,7 +164,8 @@ const toReflectionPayload = (stored, highlights) => {
 
 /** What the stored reflection keeps outside its row: highlights and pending suggestions. */
 const loadReflectionParts = async (userId, stored, db) => {
-  if (!stored) return { highlights: [], compassSuggestions: [] };
+  // A Concern Flag month shows nothing to work on, whatever is stored.
+  if (!stored || stored.concern) return { highlights: [], compassSuggestions: [] };
   const [highlights, compassSuggestions] = await Promise.all([
     listReflectionHighlights(userId, stored.id, db),
     listPendingSuggestionsForMonthlyReflection(userId, stored.id, db),
@@ -290,8 +303,10 @@ export const postCurrentMonthlyReflection = async (req, res) => {
       patterns: generated.patterns,
       highlights: generated.highlights,
       goals: generated.goals,
+      concern: generated.concern,
       limit: MONTHLY_REFLECTION_GENERATIONS,
       modelId: generated.modelId,
+      socraticQuestion: generated.socraticQuestion,
     }, db);
     if (!stored) return quotaExhausted(res, locale);
 

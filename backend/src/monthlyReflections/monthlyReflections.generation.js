@@ -22,6 +22,23 @@ const compassSuggestionsFrom = (raw, compass) => {
 };
 
 /**
+ * What a flagged month stores: the Concern Flag and nothing else. This is the
+ * single place the write path drops the analysis; every content key call 1
+ * can produce must be listed here empty.
+ */
+const concernOnly = (modelId) => ({
+  concern: true,
+  opening: '',
+  body: '',
+  patterns: [],
+  socraticQuestion: null,
+  highlights: [],
+  goals: [],
+  compassSuggestions: [],
+  modelId,
+});
+
+/**
  * Model call 1. Resolves entry labels to the month's entries and goal labels
  * to the user's Compass Goals.
  * `complete` replaces the model call (tests); it resolves to the raw text.
@@ -49,10 +66,13 @@ export const generateMonthlyReflectionContent = async ({
   if (!parsed.ok) {
     throw Object.assign(new Error(parsed.error), { code: 'invalid_model_output' });
   }
-  const { opening, body, patterns, highlights, goals } = parsed.value;
+  if (parsed.value.concern) return concernOnly(modelId);
+  const { opening, body, patterns, socraticQuestion, highlights, goals } = parsed.value;
   return {
+    concern: false,
     opening,
     body,
+    socraticQuestion,
     patterns: patterns.map(({ title, detail, entryIndexes }) => ({
       title,
       detail,

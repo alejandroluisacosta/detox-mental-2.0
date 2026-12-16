@@ -331,6 +331,29 @@ const Goals = ({ goals, suggestionCount }) => {
   );
 };
 
+const Socrates = ({ question, onWrite }) => {
+  const { t } = useLocale();
+  return (
+    <div className="monthly-story__slide monthly-story__socrates">
+      <div className="monthly-story__socrates-portrait">
+        <img src="/images/socrates.webp" alt={t('monthlyStory.socratesAlt')} />
+      </div>
+      <p className="monthly-story__kicker">{t('monthlyStory.socratesKicker')}</p>
+      <p className="monthly-story__socrates-question">{question}</p>
+      <span className="monthly-story__grow" />
+      {onWrite && (
+        <button
+          type="button"
+          className="monthly-story__button monthly-story__socrates-write"
+          onClick={() => onWrite(question)}
+        >
+          {t('monthlyStory.writeAbout')}
+        </button>
+      )}
+    </div>
+  );
+};
+
 const End = ({ month, onReplay, onOpenPage, suggestionCount, onReviewSuggestions }) => {
   const { t, locale } = useLocale();
   return (
@@ -374,6 +397,10 @@ const End = ({ month, onReplay, onOpenPage, suggestionCount, onReviewSuggestions
  * `reflectionStatus` is 'none' when no reflection is coming (no bridge),
  * 'pending' while it is being written (the bridge holds the story), then
  * 'ready' with `reflection`, or 'failed'.
+ *
+ * `onWrite(question)` opens a composer over the story; while it is open the
+ * caller sets `paused`, so keys belong to the composer and the story keeps
+ * its slide.
  */
 const MonthlyStory = ({
   month,
@@ -384,6 +411,8 @@ const MonthlyStory = ({
   onOpenPage,
   suggestionCount = 0,
   onReviewSuggestions,
+  onWrite,
+  paused = false,
 }) => {
   const { t, locale } = useLocale();
   const [index, setIndex] = useState(0);
@@ -440,6 +469,10 @@ const MonthlyStory = ({
         light: true,
         render: () => <Goals goals={goals} suggestionCount={suggestionCount} />,
       },
+      ready && reflection.socraticQuestion && {
+        key: 'socrates',
+        render: () => <Socrates question={reflection.socraticQuestion} onWrite={onWrite} />,
+      },
       {
         key: 'end',
         render: () => (
@@ -453,7 +486,16 @@ const MonthlyStory = ({
         ),
       },
     ].filter(Boolean);
-  }, [month, facts, reflection, reflectionStatus, onOpenPage, suggestionCount, onReviewSuggestions]);
+  }, [
+    month,
+    facts,
+    reflection,
+    reflectionStatus,
+    onOpenPage,
+    suggestionCount,
+    onReviewSuggestions,
+    onWrite,
+  ]);
 
   const go = useCallback(
     (delta) => setIndex((i) => {
@@ -481,6 +523,7 @@ const MonthlyStory = ({
   }, [onBridge, reflectionStatus, go]);
 
   useEffect(() => {
+    if (paused) return undefined;
     const onKey = (event) => {
       if (event.key === 'ArrowRight') {
         go(1);
@@ -497,7 +540,7 @@ const MonthlyStory = ({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [go, onClose]);
+  }, [go, onClose, paused]);
 
   useEffect(() => lockBodyScroll(), []);
 

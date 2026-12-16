@@ -4,6 +4,12 @@ import { extractJsonObject } from '../journalSummaries/parseSummaryOutput.js';
 /** A Recurring Pattern must appear in at least this many real entries. */
 export const MIN_PATTERN_ENTRIES = 2;
 
+/**
+ * The Socratic Question is saved as a Write-composer entry's prompt, so it
+ * must fit that field (MAX_PROMPT_CHARS in the journal entries controller).
+ */
+export const MAX_SOCRATIC_QUESTION_CHARS = 500;
+
 const asNonEmptyString = (value) => {
   if (typeof value !== 'string') return null;
   const normalized = normalizeLlmOutput(value);
@@ -92,11 +98,14 @@ const parseGoals = (raw, goalLabels) => {
  * Unknown entry labels are dropped, and so is a pattern left with fewer than
  * two entries. Highlights must point at a real entry the model did not list
  * in `crisisEntries`; Goal progress must name one of `goalLabels`.
+ * A Concern Flag (`concern: true`, strictly) short-circuits everything else:
+ * the value is `{ concern: true }` and no other key is read.
  * @returns {{ ok: true, value } | { ok: false, error: string }}
  */
 export const parseMonthlyReflectionOutput = (raw, entryCount, { goalLabels = [] } = {}) => {
   const parsed = extractJsonObject(raw);
   if (!parsed || typeof parsed !== 'object') return { ok: false, error: 'invalid_json' };
+  if (parsed.concern === true) return { ok: true, value: { concern: true } };
 
   const opening = asNonEmptyString(parsed.opening);
   const body = asNonEmptyString(parsed.body);
@@ -110,5 +119,12 @@ export const parseMonthlyReflectionOutput = (raw, entryCount, { goalLabels = [] 
   const highlights = parseHighlights(parsed.highlights, entryCount, crisis);
   const goals = parseGoals(parsed.goals, goalLabels);
 
-  return { ok: true, value: { opening, body, patterns, highlights, goals } };
+  const question = asNonEmptyString(parsed.socraticQuestion);
+  const socraticQuestion =
+    question && question.length <= MAX_SOCRATIC_QUESTION_CHARS ? question : null;
+
+  return {
+    ok: true,
+    value: { concern: false, opening, body, patterns, socraticQuestion, highlights, goals },
+  };
 };

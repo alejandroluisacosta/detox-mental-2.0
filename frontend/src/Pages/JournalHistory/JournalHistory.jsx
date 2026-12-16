@@ -328,6 +328,9 @@ const JournalHistory = () => {
                       ))}
                     </ul>
                   )}
+                  {entry.prompt && (
+                    <p className="journal-history__prompt">{entry.prompt}</p>
+                  )}
                   {expandable ? (
                     <p
                       className="journal-history__excerpt journal-history__excerpt--toggleable"

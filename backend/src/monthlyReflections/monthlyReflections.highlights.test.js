@@ -373,3 +373,36 @@ test("user A never reads user B's highlights, Goals or suggestions, nor acts on 
   assert.deepEqual(bRead.body.compassSuggestions.map((s) => s.content), ["B's memory."]);
   assert.equal(bRead.body.reflection.highlights.length, 1);
 });
+
+test('a Concern Flag month stores and returns no highlights, Goals or suggestions, and clears earlier ones', async () => {
+  const db = memoryCompassDb();
+  seedNovember(db);
+  db.seedItem({ userId: USER_A, kind: 'goal', content: 'Run a half marathon.' });
+  await generate(db, {
+    now: NOV_26,
+    model: fakeModel(reflectionJson({
+      highlights: [highlight('E1')],
+      goals: [{ goal: 'G1', status: 'advanced', line: 'You ran.' }],
+      compass: [{ action: 'add', kind: 'memory', content: 'Earlier suggestion.' }],
+    })),
+  });
+
+  const flagged = await generate(db, {
+    now: NOV_26,
+    model: fakeModel(JSON.stringify({
+      concern: true,
+      highlights: [highlight('E2')],
+      goals: [{ goal: 'G1', status: 'advanced', line: 'Ignored.' }],
+      compass: [{ action: 'add', kind: 'memory', content: 'Flagged suggestion.' }],
+    })),
+  });
+
+  assert.equal(flagged.statusCode, 201);
+  for (const res of [flagged, await getCurrent(db, { now: NOV_26 })]) {
+    assert.equal(res.body.reflection.concern, true);
+    assert.equal(res.body.reflection.highlights, undefined);
+    assert.equal(res.body.reflection.goals, undefined);
+    assert.deepEqual(res.body.compassSuggestions, []);
+  }
+  assert.deepEqual(db.suggestions.filter((s) => s.status === 'pending'), []);
+});

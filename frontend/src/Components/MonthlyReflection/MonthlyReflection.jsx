@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLocale } from '../../Context/LocaleContext.jsx';
 import CompassReview from '../CompassReview/CompassReview.jsx';
@@ -210,8 +210,42 @@ const FullReflection = ({ body }) => {
   );
 };
 
+/** Socrates: a centred pull-quote, distinct from every list on the page. */
+const Socrates = ({ question, onWrite }) => {
+  const { t } = useLocale();
+  const labelId = useId();
+  return (
+    <section className="monthly-reflection__socrates" aria-labelledby={labelId}>
+      <img
+        src="/images/socrates.webp"
+        alt=""
+        className="monthly-reflection__socrates-avatar"
+      />
+      <p className="monthly-reflection__kicker" id={labelId}>
+        {t('monthlyReflection.socratesKicker')}
+      </p>
+      <p className="monthly-reflection__socrates-question">{question}</p>
+      {onWrite && (
+        <button
+          type="button"
+          className="monthly-reflection__socrates-write"
+          onClick={() => onWrite(question)}
+        >
+          {t('monthlyReflection.writeAbout')}
+        </button>
+      )}
+    </section>
+  );
+};
+
 /** The scroll page beneath the story: the same Monthly Reflection, all at once. */
-const MonthlyReflection = ({ month, reflection, compassSuggestions = [], onSuggestionSettled }) => {
+const MonthlyReflection = ({
+  month,
+  reflection,
+  compassSuggestions = [],
+  onSuggestionSettled,
+  onWrite,
+}) => {
   const { t } = useLocale();
   const highlights = reflection.highlights ?? [];
   const goals = reflection.goals ?? [];
@@ -237,6 +271,12 @@ const MonthlyReflection = ({ month, reflection, compassSuggestions = [], onSugge
         <>
           <Divider />
           <Goals goals={goals} />
+        </>
+      )}
+      {reflection.socraticQuestion && (
+        <>
+          <Divider />
+          <Socrates question={reflection.socraticQuestion} onWrite={onWrite} />
         </>
       )}
       <div id={COMPASS_SUGGESTIONS_ID} className="monthly-reflection__compass">

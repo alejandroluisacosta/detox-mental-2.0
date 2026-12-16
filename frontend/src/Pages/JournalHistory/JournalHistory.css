@@ -207,6 +207,17 @@
   margin-bottom: 0px;
 }
 
+.journal-history__prompt {
+  margin: 0 0 8px;
+  padding-left: 10px;
+  border-left: 2px solid var(--dark-brown);
+  font-style: italic;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--dark-brown);
+  opacity: 0.75;
+}
+
 .journal-history__excerpt {
   margin: 0;
   line-height: 1.5;
