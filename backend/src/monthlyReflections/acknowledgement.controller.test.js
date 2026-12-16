@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  getCurrentMonthlyReflection,
   getMonthlyReflectionAcknowledgement,
   postMonthlyReflectionAcknowledgement,
 } from './monthlyReflections.controller.js';
@@ -64,6 +65,20 @@ test("one user's acknowledgement never acknowledges another user", async () => {
   const db = memoryCompassDb();
   await call(postMonthlyReflectionAcknowledgement, db, USER_A);
   const other = await call(getMonthlyReflectionAcknowledgement, db, USER_B);
+  assert.equal(other.body.acknowledged, false);
+});
+
+test('GET current carries the acknowledgement state of the requesting user only', async () => {
+  const db = memoryCompassDb();
+
+  const before = await call(getCurrentMonthlyReflection, db, USER_A);
+  assert.equal(before.statusCode, 200);
+  assert.equal(before.body.acknowledged, false);
+
+  await call(postMonthlyReflectionAcknowledgement, db, USER_A);
+  const after = await call(getCurrentMonthlyReflection, db, USER_A);
+  const other = await call(getCurrentMonthlyReflection, db, USER_B);
+  assert.equal(after.body.acknowledged, true);
   assert.equal(other.body.acknowledged, false);
 });
 

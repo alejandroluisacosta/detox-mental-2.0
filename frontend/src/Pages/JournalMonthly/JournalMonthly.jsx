@@ -25,11 +25,13 @@ const reflectionStatusOf = (current, generation) => {
   return 'none';
 };
 
-// If the acknowledgement state can't be read, ask again rather than skip it.
-const loadAcknowledged = () =>
-  apiFetch(ACK_PATH)
-    .then(async (response) => (response.ok ? (await response.json()).acknowledged === true : false))
-    .catch(() => false);
+// The current reflection is optional for the page: without it the story still
+// shows the facts. Its acknowledgement state then reads as false, so the user is
+// asked again rather than skipping the not-therapy notice.
+const loadCurrent = () =>
+  apiFetch(CURRENT_PATH)
+    .then(async (response) => (response.ok ? response.json() : null))
+    .catch(() => null);
 
 const JournalMonthly = () => {
   const { user, status: authStatus } = useAuth();
@@ -39,8 +41,6 @@ const JournalMonthly = () => {
   const [acknowledged, setAcknowledged] = useState(false);
   const [ackState, setAckState] = useState({ open: false, pending: false, failed: false });
   const [current, setCurrent] = useState(null);
-  // The story waits for the current reflection, so a flagged one never flashes it.
-  const [currentSettled, setCurrentSettled] = useState(false);
   const [generation, setGeneration] = useState({ status: 'idle', message: null });
   // Suggestions the user accepted or dismissed on the page, so the story counts only the rest.
   const [settledSuggestions, setSettledSuggestions] = useState(() => new Set());
@@ -54,15 +54,18 @@ const JournalMonthly = () => {
     if (!user) return undefined;
     let cancelled = false;
     setState({ status: 'loading', data: null });
+    // The story waits for the current reflection, so a flagged one never flashes it.
     Promise.all([
       apiFetch(FACTS_PATH).then(async (response) => {
         if (!response.ok) throw new Error('facts request failed');
         return response.json();
       }),
-      loadAcknowledged(),
+      loadCurrent(),
     ])
-      .then(([data, isAcknowledged]) => {
+      .then(([data, currentData]) => {
         if (cancelled) return;
+        const isAcknowledged = currentData?.acknowledged === true;
+        setCurrent(currentData);
         setState({ status: 'ready', data });
         setAcknowledged(isAcknowledged);
         if (data.facts.count.entryCount > 0) {
@@ -72,16 +75,6 @@ const JournalMonthly = () => {
       })
       .catch(() => {
         if (!cancelled) setState({ status: 'error', data: null });
-      });
-    apiFetch(CURRENT_PATH)
-      .then(async (response) => {
-        if (!response.ok) throw new Error('current request failed');
-        const data = await response.json();
-        if (!cancelled) setCurrent(data);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setCurrentSettled(true);
       });
     return () => {
       cancelled = true;
@@ -241,7 +234,7 @@ const JournalMonthly = () => {
         />
       )}
 
-      {storyOpen && data && currentSettled && !concern && (
+      {storyOpen && data && !concern && (
         <MonthlyStory
           month={data.month}
           facts={data.facts}

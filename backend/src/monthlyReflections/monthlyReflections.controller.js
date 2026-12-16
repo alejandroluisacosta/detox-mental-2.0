@@ -192,12 +192,17 @@ export const getCurrentMonthlyReflection = async (req, res) => {
   const userId = req.user.id;
   try {
     const open = getOpenReflectionMonth(new Date());
-    const [stored, entryCount] = await Promise.all([
+    const [stored, entryCount, acknowledgedAt] = await Promise.all([
       getMonthlyReflectionForUser(userId, open.month, db),
       countJournalEntriesInRange(userId, open.periodStart, open.periodEnd, db),
+      getAcknowledgedAt(userId, db),
     ]);
     const parts = await loadReflectionParts(userId, stored, db);
-    return res.status(200).json(currentPayload({ open, stored, entryCount, ...parts }));
+    return res.status(200).json({
+      ...currentPayload({ open, stored, entryCount, ...parts }),
+      // Whether the not-therapy notice was acknowledged, so the page needs no second request.
+      acknowledged: acknowledgedAt !== null,
+    });
   } catch (err) {
     console.error('[monthly-reflections GET current]', err);
     return res.status(500).json({

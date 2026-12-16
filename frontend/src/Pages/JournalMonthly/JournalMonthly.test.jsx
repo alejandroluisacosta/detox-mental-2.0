@@ -121,8 +121,9 @@ const reflection = (overrides = {}) => ({
 const json = (payload, ok = true, status = ok ? 200 : 500) => ({ ok, status, json: async () => payload });
 
 /**
- * Routes requests the way the backend does: facts, the current reflection,
- * its generation, and the per-user acknowledgement that a POST sets.
+ * Routes requests the way the backend does: facts, the current reflection
+ * (which carries the acknowledgement state), its generation, and the
+ * per-user acknowledgement that a POST sets.
  * `generate` answers the POST: a payload, or a function returning a promise
  * the test controls.
  */
@@ -143,8 +144,7 @@ const routeApi = ({
     if (path === CURRENT_PATH && method === 'POST') {
       return typeof generate === 'function' ? generate() : json(generate, true, 201);
     }
-    if (path === CURRENT_PATH) return json(current);
-    if (path === ACK_PATH && method === 'GET') return json({ acknowledged: serverAcknowledged });
+    if (path === CURRENT_PATH) return json({ ...current, acknowledged: serverAcknowledged });
     if (path === ACK_PATH && method === 'POST') {
       if (acknowledgeFails) return json({ message: 'down' }, false);
       serverAcknowledged = true;
