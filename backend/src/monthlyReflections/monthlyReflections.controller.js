@@ -3,7 +3,11 @@ import { countJournalEntriesInRange } from '../journalSummaries/journalSummaries
 import { journalMessage } from '../i18n/journalMessages.js';
 import { localeFromRequest } from '../i18n/locale.js';
 import { buildMonthFacts } from './monthFacts.js';
-import { listEntryTimesInRange } from './monthlyReflections.service.js';
+import {
+  acknowledgeNotTherapy,
+  getAcknowledgedAt,
+  listEntryTimesInRange,
+} from './monthlyReflections.service.js';
 import { getOpenReflectionMonth } from './reflectionMonth.js';
 
 const dbFor = (req) => req.db ?? pool;
@@ -31,6 +35,35 @@ export const getCurrentMonthlyReflectionFacts = async (req, res) => {
     console.error('[monthly-reflections GET facts]', err);
     return res.status(500).json({
       message: journalMessage(localeFromRequest(req), 'monthlyReflectionLoadFailed'),
+    });
+  }
+};
+
+const acknowledgementBody = (acknowledgedAt) => ({
+  acknowledged: acknowledgedAt !== null,
+  acknowledgedAt: acknowledgedAt ? acknowledgedAt.toISOString() : null,
+});
+
+export const getMonthlyReflectionAcknowledgement = async (req, res) => {
+  try {
+    const acknowledgedAt = await getAcknowledgedAt(req.user.id, dbFor(req));
+    return res.status(200).json(acknowledgementBody(acknowledgedAt));
+  } catch (err) {
+    console.error('[monthly-reflections GET acknowledgement]', err);
+    return res.status(500).json({
+      message: journalMessage(localeFromRequest(req), 'monthlyReflectionLoadFailed'),
+    });
+  }
+};
+
+export const postMonthlyReflectionAcknowledgement = async (req, res) => {
+  try {
+    const acknowledgedAt = await acknowledgeNotTherapy(req.user.id, dbFor(req));
+    return res.status(200).json(acknowledgementBody(acknowledgedAt));
+  } catch (err) {
+    console.error('[monthly-reflections POST acknowledgement]', err);
+    return res.status(500).json({
+      message: journalMessage(localeFromRequest(req), 'monthlyReflectionAcknowledgeFailed'),
     });
   }
 };

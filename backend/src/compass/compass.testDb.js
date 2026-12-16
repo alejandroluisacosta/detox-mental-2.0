@@ -5,7 +5,8 @@ import crypto from 'node:crypto';
  * summary controller touches). It enforces what Postgres enforces for these
  * queries: user_id scoping, the per-kind cap in the conditional INSERT, CHECK
  * constraints, ON DELETE CASCADE from items to suggestions, the dismissed_at
- * window, UUID syntax, and transaction rollback.
+ * window, UUID syntax, transaction rollback, and the one-row-per-user
+ * primary key on monthly_reflection_acknowledgements.
  */
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,6 +36,7 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
     summaries: [],
     entries: [],
     attempts: [],
+    acknowledgements: [],
   };
   let snapshot = null;
   const statements = [];
@@ -324,6 +326,23 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
         created_at: clock(),
       });
       return { rows: [clone(row)] };
+    }
+
+    // ---- monthly_reflection_acknowledgements ----
+    if (/^SELECT acknowledged_at FROM monthly_reflection_acknowledgements WHERE user_id = \$1$/.test(text)) {
+      const [userId] = params;
+      assertUuid(userId);
+      const row = state.acknowledgements.find((a) => a.user_id === userId);
+      return { rows: row ? [clone(row)] : [] };
+    }
+    if (/^INSERT INTO monthly_reflection_acknowledgements \(user_id\) VALUES \(\$1\) ON CONFLICT \(user_id\) DO NOTHING$/.test(text)) {
+      const [userId] = params;
+      assertUuid(userId);
+      if (userId === null || userId === undefined) throw pgError('23502', 'null value in column "user_id"');
+      // user_id is the primary key: a second insert for the same user is a no-op.
+      if (state.acknowledgements.some((a) => a.user_id === userId)) return { rows: [] };
+      state.acknowledgements.push({ user_id: userId, acknowledged_at: clock() });
+      return { rows: [] };
     }
 
     throw new Error(`memoryCompassDb: unexpected query: ${text}`);
