@@ -11,6 +11,9 @@ import {
 import { postCurrentJournalSummary } from '../journalSummaries/journalSummaries.controller.js';
 import { memoryCompassDb } from '../compass/compass.testDb.js';
 
+// Run as a server in Madrid would: a DATE must not shift by the local offset.
+process.env.TZ = 'Europe/Madrid';
+
 const USER_A = 'a0000000-0000-4000-8000-00000000000a';
 const USER_B = 'b0000000-0000-4000-8000-00000000000b';
 

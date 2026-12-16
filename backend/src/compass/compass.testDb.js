@@ -460,15 +460,16 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
         user_id: userId,
         position,
         entry_id: entryId,
-        // node-postgres returns DATE columns as Date objects.
-        entry_date: new Date(`${entryDate}T00:00:00Z`),
+        // node-postgres would turn a raw DATE into a Date at local midnight;
+        // the service reads it back through to_char as 'YYYY-MM-DD' text.
+        entry_date: entryDate,
         quote,
         reason,
         why,
       });
       return { rows: [] };
     }
-    if (/^SELECT entry_id, entry_date, quote, reason, why FROM monthly_reflection_highlights WHERE user_id = \$1 AND reflection_id = \$2 ORDER BY position ASC$/.test(text)) {
+    if (/^SELECT entry_id, to_char\(entry_date, 'YYYY-MM-DD'\) AS entry_date, quote, reason, why FROM monthly_reflection_highlights WHERE user_id = \$1 AND reflection_id = \$2 ORDER BY position ASC$/.test(text)) {
       const [userId, reflectionId] = params;
       return {
         rows: state.highlights

@@ -127,13 +127,10 @@ export const upsertMonthlyReflection = async ({
   return rows[0] ? mapReflectionRow(rows[0]) : null;
 };
 
-const toDateString = (value) =>
-  value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
-
 /** The reflection's Highlighted Entries in order; `entryId` is null once the entry is gone. */
 export const listReflectionHighlights = async (userId, reflectionId, db = pool) => {
   const { rows } = await db.query(
-    `SELECT entry_id, entry_date, quote, reason, why
+    `SELECT entry_id, to_char(entry_date, 'YYYY-MM-DD') AS entry_date, quote, reason, why
      FROM monthly_reflection_highlights
      WHERE user_id = $1 AND reflection_id = $2
      ORDER BY position ASC`,
@@ -141,7 +138,7 @@ export const listReflectionHighlights = async (userId, reflectionId, db = pool) 
   );
   return rows.map((row) => ({
     entryId: row.entry_id ?? null,
-    date: toDateString(row.entry_date),
+    date: row.entry_date,
     quote: row.quote,
     reason: row.reason,
     why: row.why,
