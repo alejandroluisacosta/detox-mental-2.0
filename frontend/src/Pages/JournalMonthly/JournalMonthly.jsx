@@ -6,6 +6,7 @@ import MonthlyReflection from '../../Components/MonthlyReflection/MonthlyReflect
 import MonthlyStory from '../../Components/MonthlyStory/MonthlyStory.jsx';
 import Navigation from '../../Components/Navigation/Navigation.jsx';
 import ReflectionsToggle from '../../Components/ReflectionsToggle/ReflectionsToggle.jsx';
+import WriteComposer from '../../Components/WriteComposer/WriteComposer.jsx';
 import { useAuth } from '../../Context/AuthContext.jsx';
 import { useLocale } from '../../Context/LocaleContext.jsx';
 import { apiFetch } from '../../api/client.js';
@@ -38,6 +39,8 @@ const JournalMonthly = () => {
   const [ackState, setAckState] = useState({ open: false, pending: false, failed: false });
   const [current, setCurrent] = useState(null);
   const [generation, setGeneration] = useState({ status: 'idle', message: null });
+  // The question the Write composer is answering, or null when it is closed.
+  const [composerQuestion, setComposerQuestion] = useState(null);
   // Generating spends quota: start it at most once per visit, even if effects re-run.
   const generationStarted = useRef(false);
 
@@ -98,6 +101,8 @@ const JournalMonthly = () => {
   }, [shouldGenerate]);
 
   const closeStory = useCallback(() => setStoryOpen(false), []);
+  const openComposer = useCallback((question) => setComposerQuestion(question), []);
+  const closeComposer = useCallback(() => setComposerQuestion(null), []);
 
   const openStory = () => {
     if (acknowledged) setStoryOpen(true);
@@ -184,7 +189,9 @@ const JournalMonthly = () => {
           </p>
         )}
 
-        {data && reflection && <MonthlyReflection month={data.month} reflection={reflection} />}
+        {data && reflection && (
+          <MonthlyReflection month={data.month} reflection={reflection} onWrite={openComposer} />
+        )}
       </main>
 
       {ackState.open && (
@@ -203,6 +210,17 @@ const JournalMonthly = () => {
           reflectionStatus={reflectionStatusOf(current, generation)}
           onClose={closeStory}
           onOpenPage={reflection ? closeStory : undefined}
+          onWrite={openComposer}
+          paused={composerQuestion !== null}
+        />
+      )}
+
+      {composerQuestion !== null && (
+        <WriteComposer
+          question={composerQuestion}
+          closeLabel={storyOpen ? t('writeComposer.backToStory') : undefined}
+          onClose={closeComposer}
+          onSaved={closeComposer}
         />
       )}
     </div>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useLocale } from '../../Context/LocaleContext.jsx';
 import NotTherapyNotice from '../NotTherapyNotice/NotTherapyNotice.jsx';
 import { monthWeeks, shortMonthName, weekOfDay } from '../../utils/reflectionMonth.js';
@@ -150,8 +150,36 @@ const FullReflection = ({ body }) => {
   );
 };
 
+/** Socrates: a centred pull-quote, distinct from every list on the page. */
+const Socrates = ({ question, onWrite }) => {
+  const { t } = useLocale();
+  const labelId = useId();
+  return (
+    <section className="monthly-reflection__socrates" aria-labelledby={labelId}>
+      <img
+        src="/images/socrates.webp"
+        alt=""
+        className="monthly-reflection__socrates-avatar"
+      />
+      <p className="monthly-reflection__kicker" id={labelId}>
+        {t('monthlyReflection.socratesKicker')}
+      </p>
+      <p className="monthly-reflection__socrates-question">{question}</p>
+      {onWrite && (
+        <button
+          type="button"
+          className="monthly-reflection__socrates-write"
+          onClick={() => onWrite(question)}
+        >
+          {t('monthlyReflection.writeAbout')}
+        </button>
+      )}
+    </section>
+  );
+};
+
 /** The scroll page beneath the story: the same Monthly Reflection, all at once. */
-const MonthlyReflection = ({ month, reflection }) => (
+const MonthlyReflection = ({ month, reflection, onWrite }) => (
   <div className="monthly-reflection">
     <Hero reflection={reflection} />
     {reflection.patterns.length > 0 && (
@@ -163,6 +191,12 @@ const MonthlyReflection = ({ month, reflection }) => (
     <Divider />
     <Timeline month={month} reflection={reflection} />
     <FullReflection body={reflection.body} />
+    {reflection.socraticQuestion && (
+      <>
+        <Divider />
+        <Socrates question={reflection.socraticQuestion} onWrite={onWrite} />
+      </>
+    )}
     <NotTherapyNotice />
   </div>
 );
