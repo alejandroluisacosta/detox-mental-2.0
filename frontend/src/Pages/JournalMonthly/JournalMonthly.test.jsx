@@ -249,6 +249,18 @@ describe('JournalMonthly', () => {
     expect(within(story()).getByText('A mirror of what you wrote this month.')).toBeTruthy();
   });
 
+  test('a diagonal swipe that moves more than 12px vertically does not navigate; a flat one does', async () => {
+    respondWith(factsPayload());
+    renderMonthly();
+    await screen.findByRole('dialog');
+
+    swipe(300, 250, { fromY: 400, toY: 430 });
+    expect(within(story()).getByText('A mirror of what you wrote this month.')).toBeTruthy();
+
+    swipe(300, 250, { fromY: 400, toY: 405 });
+    expect(within(story()).getByText('times you sat down to write')).toBeTruthy();
+  });
+
   test('arrow keys and space navigate; the end slide replays from the cover', async () => {
     respondWith(factsPayload());
     renderMonthly();

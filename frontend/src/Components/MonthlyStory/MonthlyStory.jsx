@@ -557,7 +557,7 @@ const MonthlyStory = ({
     if (!start) return;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
-    if (Math.abs(dx) > SWIPE_MIN_PX && Math.abs(dx) > Math.abs(dy)) {
+    if (Math.abs(dx) > SWIPE_MIN_PX && Math.abs(dy) <= VERTICAL_DRAG_PX) {
       go(dx < 0 ? 1 : -1);
       return;
     }
