@@ -320,6 +320,16 @@ export const es = {
   'monthlyAcknowledgement.failed': 'No se pudo guardar. Inténtalo de nuevo.',
   'notTherapy.notice': 'Detox Mental es una herramienta de autorreflexión. No es terapia ni la sustituye.',
 
+  'monthlyConcern.title': 'Este mes ha sido muy difícil',
+  'monthlyConcern.body': 'Lo que has escrito este mes habla de mucho dolor. Hoy no hay nada que analizar ni nada en lo que tengas que trabajar. No tienes que pasar por esto a solas.',
+  'monthlyConcern.resourcesLead': 'Si necesitas hablar con alguien ahora, puedes llamar a:',
+  'monthlyConcern.resource1.label': '024',
+  'monthlyConcern.resource1.href': 'tel:024',
+  'monthlyConcern.resource1.detail': 'Línea de atención a la conducta suicida. Gratuita, 24 horas, confidencial.',
+  'monthlyConcern.resource2.label': '112',
+  'monthlyConcern.resource2.href': 'tel:112',
+  'monthlyConcern.resource2.detail': 'Emergencias, si estás en peligro ahora.',
+
   'summary.write': 'Escribir',
   'summary.history': 'Historial',
   'summary.loading': 'Cargando…',

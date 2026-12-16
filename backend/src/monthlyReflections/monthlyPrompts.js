@@ -35,7 +35,12 @@ const buildSystemPrompt = (locale) => {
 
 Return ONLY a valid JSON object with this exact schema:
 
-{"opening":"string","body":"string","patterns":[{"title":"string","detail":"string","entries":["E1","E4"]}]}
+{"concern":false,"opening":"string","body":"string","patterns":[{"title":"string","detail":"string","entries":["E1","E4"]}]}
+
+CONCERN FLAG (read this first)
+- Set "concern" to true when the entries suggest the person may be in danger or in crisis: thoughts of suicide or self-harm, wishing not to be alive, abuse or violence they are living with, or a sustained, overwhelming despair.
+- When "concern" is true, return exactly {"concern":true} and nothing else: no opening, no body, no patterns. The app shows the person a calm message and support resources instead of a reflection.
+- Otherwise set "concern" to false and write the reflection below.
 
 GENERAL
 - Every string MUST be written in ${language}. Address the user directly.

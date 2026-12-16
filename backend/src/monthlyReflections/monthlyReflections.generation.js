@@ -8,6 +8,19 @@ import { parseMonthlyReflectionOutput } from './parseMonthlyReflectionOutput.js'
 const MAX_REFLECTION_TOKENS = 2800;
 
 /**
+ * What a flagged month stores: the Concern Flag and nothing else. This is the
+ * single place the write path drops the analysis; every content key call 1
+ * can produce must be listed here empty.
+ */
+const concernOnly = (modelId) => ({
+  concern: true,
+  opening: '',
+  body: '',
+  patterns: [],
+  modelId,
+});
+
+/**
  * Model call 1. Resolves pattern entry labels to the month's entry IDs.
  * `complete` replaces the model call (tests); it resolves to the raw text.
  * Throws with `code` 'summary_timeout', 'missing_hf_token' or 'invalid_model_output'.
@@ -26,8 +39,10 @@ export const generateMonthlyReflectionContent = async ({
   if (!parsed.ok) {
     throw Object.assign(new Error(parsed.error), { code: 'invalid_model_output' });
   }
+  if (parsed.value.concern) return concernOnly(modelId);
   const { opening, body, patterns } = parsed.value;
   return {
+    concern: false,
     opening,
     body,
     patterns: patterns.map(({ title, detail, entryIndexes }) => ({

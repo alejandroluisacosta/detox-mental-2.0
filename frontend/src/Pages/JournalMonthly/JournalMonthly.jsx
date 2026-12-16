@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
 import MonthlyAcknowledgement from '../../Components/MonthlyAcknowledgement/MonthlyAcknowledgement.jsx';
+import MonthlyConcern from '../../Components/MonthlyConcern/MonthlyConcern.jsx';
 import MonthlyReflection from '../../Components/MonthlyReflection/MonthlyReflection.jsx';
 import MonthlyStory from '../../Components/MonthlyStory/MonthlyStory.jsx';
 import Navigation from '../../Components/Navigation/Navigation.jsx';
@@ -37,6 +38,8 @@ const JournalMonthly = () => {
   const [acknowledged, setAcknowledged] = useState(false);
   const [ackState, setAckState] = useState({ open: false, pending: false, failed: false });
   const [current, setCurrent] = useState(null);
+  // The story waits for the current reflection, so a flagged one never flashes it.
+  const [currentSettled, setCurrentSettled] = useState(false);
   const [generation, setGeneration] = useState({ status: 'idle', message: null });
   // Generating spends quota: start it at most once per visit, even if effects re-run.
   const generationStarted = useRef(false);
@@ -70,7 +73,10 @@ const JournalMonthly = () => {
         const data = await response.json();
         if (!cancelled) setCurrent(data);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setCurrentSettled(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -121,6 +127,8 @@ const JournalMonthly = () => {
   const month = data ? monthName(data.month, locale) : '';
   const hasEntries = data?.facts.count.entryCount > 0;
   const reflection = current?.reflection ?? null;
+  // Concern Flag: no story and no analysis, only the calm screen.
+  const concern = reflection?.concern === true;
   // A reflection that can be generated but hasn't been is waiting to be opened.
   const monthlyNew = Boolean(current && !reflection && current.availability?.canGenerate);
 
@@ -158,7 +166,9 @@ const JournalMonthly = () => {
           </div>
         )}
 
-        {state.status === 'ready' && hasEntries && (
+        {concern && <MonthlyConcern />}
+
+        {state.status === 'ready' && hasEntries && !concern && (
           <button
             type="button"
             className="journal-monthly__replay"
@@ -184,7 +194,7 @@ const JournalMonthly = () => {
           </p>
         )}
 
-        {data && reflection && <MonthlyReflection month={data.month} reflection={reflection} />}
+        {data && reflection && !concern && <MonthlyReflection month={data.month} reflection={reflection} />}
       </main>
 
       {ackState.open && (
@@ -195,7 +205,7 @@ const JournalMonthly = () => {
         />
       )}
 
-      {storyOpen && data && (
+      {storyOpen && data && currentSettled && !concern && (
         <MonthlyStory
           month={data.month}
           facts={data.facts}
