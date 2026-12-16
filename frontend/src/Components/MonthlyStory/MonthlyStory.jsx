@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '../../Context/LocaleContext.jsx';
 import { lockBodyScroll } from '../../utils/bodyScrollLock.js';
-import { BCP47_BY_LOCALE } from '../../utils/locale.js';
+import { BCP47_BY_LOCALE, formatLocaleDate } from '../../utils/locale.js';
 import { daysInMonth, leadingBlankDays, monthName } from '../../utils/reflectionMonth.js';
 import './MonthlyStory.css';
 
@@ -82,6 +82,126 @@ const Count = ({ month, count }) => {
   );
 };
 
+const PARTS_OF_DAY = ['morning', 'afternoon', 'night', 'lateNight'];
+
+/** Long weekday name for an ISO weekday (1 = Monday). */
+const weekdayName = (weekday, locale) =>
+  formatLocaleDate(new Date(Date.UTC(2024, 0, weekday)), locale, {
+    weekday: 'long',
+    timeZone: 'UTC',
+  });
+
+const Words = ({ words }) => {
+  const { t, locale } = useLocale();
+  const { total, bookPages, readMinutes, longestEntry } = words;
+  const lead = [
+    t('monthlyStory.wordsLead'),
+    bookPages > 0 && t(`monthlyStory.bookPages.${plural(bookPages)}`, { count: formatCount(bookPages, locale) }),
+  ].filter(Boolean).join(' ');
+  return (
+    <div className="monthly-story__slide monthly-story__words">
+      <p className="monthly-story__kicker">{t('monthlyStory.wordsKicker')}</p>
+      <p className="monthly-story__words-total">{formatCount(total, locale)}</p>
+      <p className="monthly-story__lead">{lead}</p>
+      <div className="monthly-story__pages" aria-hidden="true"><i /><i /><i /></div>
+      <span className="monthly-story__grow" />
+      <div className="monthly-story__words-detail">
+        <p>
+          {t(`monthlyStory.longest.${plural(longestEntry.words)}`, {
+            date: formatLocaleDate(`${longestEntry.date}T12:00:00Z`, locale, {
+              day: 'numeric',
+              month: 'long',
+              timeZone: 'UTC',
+            }),
+            count: formatCount(longestEntry.words, locale),
+          })}
+        </p>
+        <p>
+          {t(`monthlyStory.readMinutes.${plural(readMinutes)}`, { count: formatCount(readMinutes, locale) })}
+        </p>
+      </div>
+    </div>
+  );
+};
+
+const Rhythm = ({ rhythm, entryCount }) => {
+  const { t, locale } = useLocale();
+  const { partsOfDay, dominantPart, usualTime, topWeekday, weekendCount } = rhythm;
+  const max = Math.max(1, ...Object.values(partsOfDay));
+  return (
+    <div className="monthly-story__slide monthly-story__rhythm">
+      <span className="monthly-story__moon" aria-hidden="true" />
+      <p className="monthly-story__kicker">{t('monthlyStory.rhythmKicker')}</p>
+      <h2 className="monthly-story__rhythm-title">{t(`monthlyStory.rhythmTitle.${dominantPart}`)}</h2>
+      <p className="monthly-story__rhythm-sub">
+        {t('monthlyStory.rhythmSub', {
+          count: partsOfDay[dominantPart],
+          total: entryCount,
+          time: usualTime,
+        })}
+      </p>
+      <span className="monthly-story__grow" />
+      <div className="monthly-story__daybars" aria-label={t('monthlyStory.partsOfDayLabel')}>
+        {PARTS_OF_DAY.map((part) => (
+          <div
+            key={part}
+            className={`monthly-story__daybar${part === dominantPart ? ' monthly-story__daybar--top' : ''}`}
+          >
+            <em>{partsOfDay[part]}</em>
+            <i style={{ height: `${(partsOfDay[part] / max) * 100}%` }} />
+            <span>{t(`monthlyStory.partOfDay.${part}`)}</span>
+          </div>
+        ))}
+      </div>
+      <div className="monthly-story__chips">
+        <span>
+          {t(`monthlyStory.topWeekday.${plural(topWeekday.count)}`, {
+            weekday: capitalize(weekdayName(topWeekday.weekday, locale)),
+            count: topWeekday.count,
+          })}
+        </span>
+        <span>{t('monthlyStory.weekend', { count: weekendCount })}</span>
+      </div>
+    </div>
+  );
+};
+
+const Topics = ({ topics, repeatedWord }) => {
+  const { t, topicLabel } = useLocale();
+  const max = topics?.perTopic[0].count;
+  return (
+    <div className="monthly-story__slide monthly-story__topics">
+      <p className="monthly-story__kicker">
+        {t(topics ? 'monthlyStory.topicsKicker' : 'monthlyStory.wordKicker')}
+      </p>
+      {topics && (
+        <h2 className="monthly-story__topics-title">{topicLabel(topics.topicOfMonth)}</h2>
+      )}
+      {topics && (
+        <div className="monthly-story__topic-bars" aria-label={t('monthlyStory.topicsLabel')}>
+          {topics.perTopic.map(({ topic, count }, i) => (
+            <div
+              key={topic}
+              className={`monthly-story__topic-bar${i ? ' monthly-story__topic-bar--dim' : ''}`}
+            >
+              <span>{topicLabel(topic)}</span>
+              <i style={{ width: `${(count / max) * 100}%` }} />
+              <b>{count}</b>
+            </div>
+          ))}
+        </div>
+      )}
+      <span className="monthly-story__grow" />
+      {repeatedWord && (
+        <div className="monthly-story__word">
+          <p>{t('monthlyStory.repeatedWord')}</p>
+          <strong>{`«${repeatedWord}»`}</strong>
+        </div>
+      )}
+    </div>
+  );
+};
+
 const End = ({ month, onReplay }) => {
   const { t, locale } = useLocale();
   return (
@@ -116,6 +236,15 @@ const MonthlyStory = ({ month, facts, onClose }) => {
     () => [
       { key: 'cover', render: () => <Cover month={month} /> },
       facts.count && { key: 'count', render: () => <Count month={month} count={facts.count} /> },
+      facts.words && { key: 'words', light: true, render: () => <Words words={facts.words} /> },
+      facts.rhythm && {
+        key: 'rhythm',
+        render: () => <Rhythm rhythm={facts.rhythm} entryCount={facts.count.entryCount} />,
+      },
+      (facts.topics || facts.repeatedWord) && {
+        key: 'topics',
+        render: () => <Topics topics={facts.topics} repeatedWord={facts.repeatedWord} />,
+      },
       { key: 'end', render: () => <End month={month} onReplay={() => setIndex(0)} /> },
     ].filter(Boolean),
     [month, facts],

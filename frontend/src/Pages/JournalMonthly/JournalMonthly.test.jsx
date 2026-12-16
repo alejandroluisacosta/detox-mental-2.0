@@ -50,6 +50,35 @@ const factsPayload = (count = {}) => ({
   },
 });
 
+const fullFacts = () => {
+  const payload = factsPayload();
+  payload.facts = {
+    ...payload.facts,
+    words: {
+      total: 12345,
+      bookPages: 31,
+      readMinutes: 54,
+      longestEntry: { date: '2026-11-05', words: 1520 },
+    },
+    rhythm: {
+      partsOfDay: { morning: 1, afternoon: 2, night: 3, lateNight: 0 },
+      dominantPart: 'night',
+      usualTime: '23:40',
+      topWeekday: { weekday: 1, count: 2 },
+      weekendCount: 1,
+    },
+    topics: {
+      topicOfMonth: 'work',
+      perTopic: [
+        { topic: 'work', count: 4 },
+        { topic: 'Running', count: 1 },
+      ],
+    },
+    repeatedWord: 'lluvia',
+  };
+  return payload;
+};
+
 const respondWith = (payload) =>
   apiFetch.mockResolvedValue({ ok: true, json: async () => payload });
 
@@ -230,6 +259,90 @@ describe('JournalMonthly', () => {
     renderMonthly();
     expect(await screen.findByText("You haven't written in November yet.")).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('after the count come the words, rhythm and topics slides, then the end', async () => {
+    respondWith(fullFacts());
+    renderMonthly();
+    await screen.findByRole('dialog');
+
+    key('ArrowRight');
+    key('ArrowRight');
+    expect(within(story()).getByText('12,345')).toBeTruthy();
+    expect(within(story()).getByText('words. About 31 book pages.')).toBeTruthy();
+    expect(within(story()).getByText('Your longest entry was on November 5: 1,520 words.')).toBeTruthy();
+    expect(within(story()).getByText('Reading your whole month would take 54 minutes.')).toBeTruthy();
+
+    key('ArrowRight');
+    expect(within(story()).getByRole('heading', { name: 'You write at night' })).toBeTruthy();
+    expect(within(story()).getByText('3 of 6 entries, usually around 23:40.')).toBeTruthy();
+    const bars = within(story()).getByLabelText('Entries by part of the day');
+    expect([...bars.children].map((bar) => bar.textContent)).toEqual([
+      '1Morning', '2Afternoon', '3Night', '0Early hours',
+    ]);
+    expect(within(story()).getByText('Monday is your day: 2 entries')).toBeTruthy();
+    expect(within(story()).getByText('1 on the weekend')).toBeTruthy();
+
+    key('ArrowRight');
+    expect(within(story()).getByRole('heading', { name: 'Work' })).toBeTruthy();
+    const topicBars = within(story()).getByLabelText('Entries by topic');
+    expect([...topicBars.children].map((bar) => bar.textContent)).toEqual(['Work4', 'Running1']);
+    expect(within(story()).getByText('«lluvia»')).toBeTruthy();
+
+    key('ArrowRight');
+    expect(within(story()).getByText('This was your November')).toBeTruthy();
+  });
+
+  test('shows the words, rhythm and topics slides in Spanish', async () => {
+    respondWith(fullFacts());
+    renderMonthly('es');
+    await screen.findByRole('dialog');
+
+    key('ArrowRight');
+    key('ArrowRight');
+    expect(within(story()).getByText('12.345')).toBeTruthy();
+    expect(within(story()).getByText('palabras. Unas 31 páginas de libro.')).toBeTruthy();
+    expect(within(story()).getByText('Tu entrada más larga fue la del 5 de noviembre: 1.520 palabras.')).toBeTruthy();
+
+    key('ArrowRight');
+    expect(within(story()).getByRole('heading', { name: 'Escribes de noche' })).toBeTruthy();
+    expect(within(story()).getByText('Lunes, tu día: 2 entradas')).toBeTruthy();
+    expect(within(story()).getByText('Madrugada')).toBeTruthy();
+
+    key('ArrowRight');
+    expect(within(story()).getByRole('heading', { name: 'Trabajo' })).toBeTruthy();
+    expect(within(story()).getByText('La palabra que más repetiste:')).toBeTruthy();
+  });
+
+  test('skips the slides whose facts are missing', async () => {
+    const payload = fullFacts();
+    delete payload.facts.rhythm;
+    delete payload.facts.topics;
+    delete payload.facts.repeatedWord;
+    respondWith(payload);
+    renderMonthly();
+    await screen.findByRole('dialog');
+
+    key('ArrowRight');
+    key('ArrowRight');
+    expect(within(story()).getByText('12,345')).toBeTruthy();
+    key('ArrowRight');
+    expect(within(story()).getByText('This was your November')).toBeTruthy();
+  });
+
+  test('without topic tags the topics slide still shows the repeated word', async () => {
+    const payload = fullFacts();
+    delete payload.facts.topics;
+    respondWith(payload);
+    renderMonthly();
+    await screen.findByRole('dialog');
+
+    key('ArrowRight');
+    key('ArrowRight');
+    key('ArrowRight');
+    key('ArrowRight');
+    expect(within(story()).getByText('«lluvia»')).toBeTruthy();
+    expect(within(story()).queryByLabelText('Entries by topic')).toBeNull();
   });
 
   test('shows an error when the facts cannot be loaded', async () => {

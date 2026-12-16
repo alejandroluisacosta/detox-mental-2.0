@@ -5,6 +5,8 @@
     --monthly-story-paper: #f4f2f0;
     --monthly-story-clay: #b8603e;
     --monthly-story-serif: Georgia, 'Times New Roman', serif;
+    --monthly-story-night: #2b2433;
+    --monthly-story-moon: #f1d9a7;
 
     position: fixed;
     inset: 0;
@@ -276,6 +278,186 @@
     background: rgba(46, 31, 20, 0.25);
     font-size: 0.82rem;
     font-weight: 700;
+}
+
+/* Words */
+.monthly-story__words {
+    background: var(--monthly-story-paper);
+    color: var(--monthly-story-espresso);
+}
+
+.monthly-story__words-total {
+    margin-top: 22px;
+    font-size: 4.2rem;
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    color: var(--monthly-story-clay);
+}
+
+.monthly-story__pages {
+    width: 160px;
+    height: 170px;
+    margin: 30px auto 0;
+}
+
+.monthly-story__pages i {
+    position: absolute;
+    width: 104px;
+    height: 140px;
+    border-radius: 6px;
+    background: #fff;
+    border: 1.5px solid var(--monthly-story-sand);
+    box-shadow: 0 2px 8px rgba(46, 31, 20, 0.08);
+}
+
+.monthly-story__pages i::after {
+    content: '';
+    position: absolute;
+    inset: 18px 14px;
+    background: repeating-linear-gradient(to bottom, var(--monthly-story-sand) 0 2px, transparent 2px 12px);
+}
+
+.monthly-story__pages i:nth-child(1) { left: 0; top: 14px; transform: rotate(-8deg); }
+.monthly-story__pages i:nth-child(2) { left: 28px; top: 6px; transform: rotate(3deg); }
+.monthly-story__pages i:nth-child(3) { left: 54px; top: 12px; transform: rotate(10deg); }
+
+.monthly-story__words-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 14px;
+    border-top: 1.5px dashed var(--monthly-story-sand);
+    font-size: 0.92rem;
+    line-height: 1.5;
+}
+
+/* Rhythm */
+.monthly-story__rhythm {
+    background: var(--monthly-story-night);
+    color: #e9e4f0;
+}
+
+.monthly-story__slide > .monthly-story__moon {
+    position: absolute;
+    top: 90px;
+    right: 30px;
+    width: 90px;
+    height: 90px;
+    border-radius: 50%;
+    box-shadow: -18px 8px 0 0 var(--monthly-story-moon);
+}
+
+.monthly-story__rhythm-title {
+    margin-top: 86px;
+    font-size: 2.9rem;
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+}
+
+.monthly-story__rhythm-sub {
+    margin-top: 12px;
+    font-size: 1rem;
+    line-height: 1.45;
+}
+
+.monthly-story__daybars {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    height: 140px;
+}
+
+.monthly-story__daybar {
+    flex: 1;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.monthly-story__daybar i {
+    width: 100%;
+    min-height: 3px;
+    border-radius: 8px 8px 3px 3px;
+    background: rgba(233, 228, 240, 0.25);
+}
+
+.monthly-story__daybar--top i { background: var(--monthly-story-moon); }
+.monthly-story__daybar em { font-style: normal; font-size: 0.78rem; font-weight: 800; }
+.monthly-story__daybar span { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; opacity: 0.8; }
+
+.monthly-story__chips {
+    margin-top: 24px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.monthly-story__chips span {
+    padding: 7px 12px;
+    border-radius: 999px;
+    border: 1.5px solid rgba(233, 228, 240, 0.35);
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+/* Topics */
+.monthly-story__topics {
+    background: var(--monthly-story-clay);
+    color: #fff7ef;
+}
+
+.monthly-story__topics-title {
+    margin-top: 16px;
+    font-size: 3.6rem;
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    overflow-wrap: anywhere;
+}
+
+.monthly-story__topic-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 34px;
+}
+
+.monthly-story__topic-bar {
+    display: grid;
+    grid-template-columns: 96px 1fr 28px;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.88rem;
+    font-weight: 700;
+}
+
+.monthly-story__topic-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.monthly-story__topic-bar i { height: 18px; border-radius: 999px; background: #fff7ef; }
+.monthly-story__topic-bar--dim i { opacity: 0.45; }
+.monthly-story__topic-bar b { text-align: right; font-variant-numeric: tabular-nums; }
+
+.monthly-story__word {
+    padding: 16px 18px;
+    border-radius: 18px;
+    background: rgba(46, 31, 20, 0.22);
+    font-size: 0.88rem;
+    line-height: 1.45;
+}
+
+.monthly-story__word strong {
+    display: block;
+    margin-top: 2px;
+    font-family: var(--monthly-story-serif);
+    font-style: italic;
+    font-size: 2rem;
+    font-weight: 400;
+    overflow-wrap: anywhere;
 }
 
 /* End */
