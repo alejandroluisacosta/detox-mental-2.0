@@ -52,6 +52,7 @@ GENERAL
 - Never invent facts, events, intentions or emotions the journal does not support.
 - Never diagnose, never use clinical language, never give advice or motivational speeches.
 - Calibrate every claim to the strength of the evidence.
+- An entry marked "answers the question" was written in reply to that question; read its text as the user's answer.
 
 OPENING
 - One short paragraph (2–4 sentences) that names the most important thing about the month.
@@ -103,6 +104,7 @@ const formatEntry = (entry, index, text) => {
     `### ${entryLabel(index)}`,
     `date: ${zonedDateString(new Date(entry.createdAt))}`,
     `topics: ${topics}`,
+    ...(entry.prompt ? [`answers the question: ${entry.prompt}`] : []),
     'text:',
     text,
   ].join('\n');

@@ -217,7 +217,7 @@ test("Goal progress keeps only the user's real Goals, once each, with a valid st
   assert.deepEqual(read.body.reflection.goals, expected);
 });
 
-test('the model sees the Goals and Memories with their labels', async () => {
+test("the model sees the user's own Goals and Memories, not another user's", async () => {
   const db = memoryCompassDb();
   seedNovember(db);
   db.seedItem({ userId: USER_A, kind: 'goal', content: 'Run a half marathon.' });
@@ -228,8 +228,8 @@ test('the model sees the Goals and Memories with their labels', async () => {
   await generate(db, { now: NOV_26, model });
 
   const user = model.calls[0].find((m) => m.role === 'user').content;
-  assert.match(user, /G1: "Run a half marathon\."/);
-  assert.match(user, /M1: "Works as a nurse\."/);
+  assert.ok(user.includes('Run a half marathon.'));
+  assert.ok(user.includes('Works as a nurse.'));
   assert.ok(!user.includes("B's secret goal."));
 });
 

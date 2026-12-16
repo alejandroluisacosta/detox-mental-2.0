@@ -43,7 +43,7 @@ export const listJournalEntriesInRange = async (
   db = pool,
 ) => {
   const { rows } = await db.query(
-    `SELECT id, content, topics, created_at
+    `SELECT id, content, topics, prompt, created_at
      FROM journal_entries
      WHERE user_id = $1
        AND created_at >= $2
@@ -55,6 +55,7 @@ export const listJournalEntriesInRange = async (
     id: row.id,
     content: row.content,
     topics: row.topics ?? [],
+    prompt: row.prompt ?? null,
     createdAt: row.created_at,
   }));
 };

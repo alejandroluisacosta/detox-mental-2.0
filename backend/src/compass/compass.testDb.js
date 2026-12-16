@@ -248,13 +248,16 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
     }
 
     // ---- journal summary tables (summary controller) ----
-    if (/^SELECT id, content, topics, created_at FROM journal_entries WHERE user_id = \$1 AND created_at >= \$2 AND created_at < \$3/.test(text)) {
+    const rangeSelect = /^SELECT (id, content, topics(?:, prompt)?, created_at) FROM journal_entries WHERE user_id = \$1 AND created_at >= \$2 AND created_at < \$3/.exec(text);
+    if (rangeSelect) {
       const [userId, start, end] = params;
+      // Return only the selected columns, as Postgres would.
+      const columns = rangeSelect[1].split(', ');
       return {
         rows: state.entries
           .filter((e) => e.user_id === userId && e.created_at >= start && e.created_at < end)
           .sort((a, b) => a.created_at - b.created_at)
-          .map(clone),
+          .map((e) => Object.fromEntries(columns.map((column) => [column, clone(e[column])]))),
       };
     }
     if (/^SELECT created_at, content, topics FROM journal_entries WHERE user_id = \$1 AND created_at >= \$2 AND created_at < \$3 ORDER BY created_at ASC$/.test(text)) {
@@ -580,8 +583,8 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
       state.suggestions.push(row);
       return row;
     },
-    seedEntry({ userId, content, createdAt, topics = [] }) {
-      const row = { id: crypto.randomUUID(), user_id: userId, content, topics, created_at: createdAt };
+    seedEntry({ userId, content, createdAt, topics = [], prompt = null }) {
+      const row = { id: crypto.randomUUID(), user_id: userId, content, topics, prompt, created_at: createdAt };
       state.entries.push(row);
       return row;
     },

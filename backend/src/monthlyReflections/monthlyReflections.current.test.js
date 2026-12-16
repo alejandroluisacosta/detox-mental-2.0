@@ -71,8 +71,8 @@ const generate = (db, options) => send(postCurrentMonthlyReflection, { db, ...op
 
 afterEach(() => mock.timers.reset());
 
-const seed = (db, isoInstant, { userId = USER_A, content = 'An entry.', topics = [] } = {}) =>
-  db.seedEntry({ userId, content, topics, createdAt: new Date(isoInstant) });
+const seed = (db, isoInstant, { userId = USER_A, content = 'An entry.', topics = [], prompt = null } = {}) =>
+  db.seedEntry({ userId, content, topics, prompt, createdAt: new Date(isoInstant) });
 
 // Madrid is UTC+1 in November and December.
 const NOV_26 = '2026-11-26T12:00:00Z';
@@ -173,7 +173,7 @@ test('a deleted entry leaves the stored pattern and its counts intact', async ()
   assert.deepEqual(read.body.reflection.patterns[0].entryPositions, [0, 1]);
 });
 
-test('the model gets every entry of the month labelled E1, E2… in date order, with the locale', async () => {
+test('the model gets every entry of the month labelled E1, E2… in date order', async () => {
   const db = memoryCompassDb();
   seed(db, '2026-10-31T22:30:00Z', { content: 'October entry, not this month.' });
   seed(db, '2026-11-20T09:00:00Z', { content: 'Third by date.' });
@@ -194,7 +194,37 @@ test('the model gets every entry of the month labelled E1, E2… in date order, 
   assert.ok(sent.indexOf('First by date.') < second && second < sent.indexOf('Second by date.'));
   assert.ok(sent.indexOf('Second by date.') < third && third < sent.indexOf('Third by date.'));
   assert.ok(!sent.includes('E4'));
-  assert.match(model.calls[0].find((m) => m.role === 'system').content, /Spanish/);
+});
+
+test('the locale picks the instructions the model gets: Spanish and English users get different ones', async () => {
+  const systemPromptFor = async (locale) => {
+    const db = memoryCompassDb();
+    seedNovember(db);
+    const model = fakeModel(reflectionJson());
+    await generate(db, { now: NOV_26, model, locale });
+    return model.calls[0].find((m) => m.role === 'system').content;
+  };
+
+  assert.notEqual(await systemPromptFor('es'), await systemPromptFor('en'));
+});
+
+test('an entry that answered a question reaches the model with that question, inside its own entry', async () => {
+  const db = memoryCompassDb();
+  seed(db, '2026-11-02T09:00:00Z', { content: 'Free writing.' });
+  seed(db, '2026-11-09T09:00:00Z', {
+    content: 'I would paint.',
+    prompt: 'What would you do if nobody watched?',
+  });
+  seed(db, '2026-11-20T09:00:00Z', { content: 'A quiet Sunday.' });
+  const model = fakeModel(reflectionJson());
+
+  await generate(db, { now: NOV_26, model });
+
+  const sent = model.calls[0].find((m) => m.role === 'user').content;
+  const question = sent.indexOf('What would you do if nobody watched?');
+  assert.ok(question > sent.indexOf('### E2'), 'the question sits in E2');
+  assert.ok(question < sent.indexOf('### E3'), 'the question sits in E2, not E3');
+  assert.equal(sent.split('What would you do if nobody watched?').length - 1, 1);
 });
 
 test('a long month is trimmed evenly: every entry keeps a share and the input stays near 40,000 characters', async () => {
