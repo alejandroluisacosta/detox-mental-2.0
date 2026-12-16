@@ -1,3 +1,7 @@
+import {
+  buildCompassPromptSection,
+  buildCompassSuggestionRules,
+} from '../journalSummaries/prompts.js';
 import { zonedDateString } from '../journalSummaries/summaryWeek.js';
 
 /** About how much entry text one Monthly Reflection reads. */
@@ -35,7 +39,7 @@ const buildSystemPrompt = (locale) => {
 
 Return ONLY a valid JSON object with this exact schema:
 
-{"opening":"string","body":"string","patterns":[{"title":"string","detail":"string","entries":["E1","E4"]}]}
+{"opening":"string","body":"string","patterns":[{"title":"string","detail":"string","entries":["E1","E4"]}],"crisisEntries":["E7"],"highlights":[{"entry":"E4","quote":"string","reason":"pattern","why":"string"}],"goals":[{"goal":"G1","status":"advanced","line":"string","evidence":"string"}]}
 
 GENERAL
 - Every string MUST be written in ${language}. Address the user directly.
@@ -57,9 +61,32 @@ PATTERNS (Recurring Patterns)
 - A pattern must appear in at least 2 different entries. Never build a pattern from a single entry.
 - 0 patterns is a fine answer.
 
+CRISIS ENTRIES
+- crisisEntries: the labels of entries that show acute distress, such as hopelessness, self-harm or not wanting to go on. Usually an empty list.
+
+HIGHLIGHTED ENTRIES
+- Between 0 and 3 highlights: entries worth rereading.
+- entry: the label of one entry that exists in the input. One highlight per entry.
+- quote: a short passage copied word for word from that entry (at most about 30 words).
+- reason: "pattern" when the entry belongs to one of the patterns above, "standout" otherwise.
+- why: one sentence on why it stood out.
+- Never highlight an entry listed in crisisEntries, nor any passage about acute pain or self-harm.
+
+GOALS
+- When the user message lists Compass goals (G1, G2…), give one progress item per goal: goal is its label.
+- status: "advanced" only when the month's entries show a step towards the goal; otherwise "no_news".
+- line: one sentence on what the month shows about the goal. evidence: an optional short quote copied from an entry, or null.
+- Use only goal labels that exist in the input. With no goals listed, return an empty list.
+
 SPARSE MONTHS
 - When the month has few entries (fewer than 5) or they are short, say less: a shorter body (about 120–250 words), at most one pattern, and only if it truly repeats. Do not generalise about the whole month from a few entries.`;
 };
+
+const compassSystemRules = (locale) => `COMPASS
+
+The user keeps a short list called Compass: memories (stable facts about their life right now) and goals (where they want to go), labelled G1… and M1…. Treat them as background that may be outdated, not as evidence about this month. Do not repeat them back to the user.
+
+${buildCompassSuggestionRules(locale)}`;
 
 const formatEntry = (entry, index, text) => {
   const topics = entry.topics?.length ? entry.topics.join(', ') : 'untagged';
@@ -72,18 +99,28 @@ const formatEntry = (entry, index, text) => {
   ].join('\n');
 };
 
-/** Call 1 messages: every entry of `month`, labelled E1, E2… in date order. */
-export const buildMonthlyReflectionMessages = ({ entries, month, locale = 'en' }) => {
+/**
+ * Call 1 messages: every entry of `month`, labelled E1, E2… in date order,
+ * plus the user's Compass (labelled Goals and Memories) when given.
+ */
+export const buildMonthlyReflectionMessages = ({ entries, month, locale = 'en', compass }) => {
   const texts = trimEvenly(entries.map((entry) => entry.content ?? ''));
+  const compassSection = buildCompassPromptSection(compass);
   const user = [
     `Month: ${month} (Europe/Madrid).`,
     `Number of entries: ${entries.length}.`,
     '',
+    ...(compassSection ? [compassSection, ''] : []),
     'Journal entries, oldest first:',
     entries.map((entry, i) => formatEntry(entry, i, texts[i])).join('\n\n'),
   ].join('\n');
   return [
-    { role: 'system', content: buildSystemPrompt(locale) },
+    {
+      role: 'system',
+      content: compass
+        ? `${buildSystemPrompt(locale)}\n\n${compassSystemRules(locale)}`
+        : buildSystemPrompt(locale),
+    },
     { role: 'user', content: user },
   ];
 };

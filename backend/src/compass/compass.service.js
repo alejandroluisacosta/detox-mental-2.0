@@ -1,4 +1,5 @@
 import pool from '../db/db.js';
+import { withTransaction } from '../db/transaction.js';
 import { COMPASS_DISMISS_COOLDOWN_DAYS } from './parseCompassItem.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -28,25 +29,6 @@ const mapSuggestion = (row) => ({
   content: row.content ?? null,
   createdAt: toIso(row.created_at),
 });
-
-/**
- * Run `fn` inside a transaction on one client. A db without `connect`
- * (a single client) runs the statements on itself.
- */
-const withTransaction = async (db, fn) => {
-  const client = typeof db.connect === 'function' ? await db.connect() : db;
-  try {
-    await client.query('BEGIN');
-    const result = await fn(client);
-    await client.query(result?.rollback ? 'ROLLBACK' : 'COMMIT');
-    return result;
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    if (client !== db) client.release?.();
-  }
-};
 
 export const listCompassItems = async (userId, db = pool) => {
   const { rows } = await db.query(
@@ -118,6 +100,21 @@ export const listPendingSuggestionsForSummary = async (
   return rows.map(mapSuggestion);
 };
 
+export const listPendingSuggestionsForMonthlyReflection = async (
+  userId,
+  monthlyReflectionId,
+  db = pool,
+) => {
+  const { rows } = await db.query(
+    `SELECT ${SUGGESTION_COLUMNS}
+     FROM compass_suggestions
+     WHERE user_id = $1 AND monthly_reflection_id = $2 AND status = 'pending'
+     ORDER BY created_at ASC, id ASC`,
+    [userId, monthlyReflectionId],
+  );
+  return rows.map(mapSuggestion);
+};
+
 /** Pending suggestions of the summary for `weekStart` only; older weeks are ignored. */
 export const countPendingSuggestionsForWeek = async (
   userId,
@@ -159,18 +156,23 @@ export const listRecentlyDismissedSuggestions = async (
 };
 
 /**
- * Replace the user's unreviewed suggestions with the new summary's set.
- * Pending rows of older weeks go too: they are never shown again.
- * Dismissed rows stay (they drive the cooldown); ones past it are pruned.
+ * Replace the user's unreviewed suggestions from the same source (weekly
+ * summaries when `summaryId` is given, Monthly Reflections when
+ * `monthlyReflectionId` is) with the new set. Pending rows of older weeks or
+ * months go too: they are never shown again. The other source's pending rows
+ * stay. Dismissed rows stay (they drive the cooldown); ones past it are pruned.
  */
 export const replacePendingSuggestions = async (
-  { userId, summaryId, suggestions, now = new Date() },
+  { userId, summaryId = null, monthlyReflectionId = null, suggestions, now = new Date() },
   db = pool,
 ) =>
   withTransaction(db, async (client) => {
     await client.query(
-      `DELETE FROM compass_suggestions
-       WHERE user_id = $1 AND status = 'pending'`,
+      monthlyReflectionId
+        ? `DELETE FROM compass_suggestions
+           WHERE user_id = $1 AND status = 'pending' AND monthly_reflection_id IS NOT NULL`
+        : `DELETE FROM compass_suggestions
+           WHERE user_id = $1 AND status = 'pending' AND summary_id IS NOT NULL`,
       [userId],
     );
     await client.query(
@@ -183,12 +185,14 @@ export const replacePendingSuggestions = async (
     for (const suggestion of suggestions) {
       const { rows } = await client.query(
         `INSERT INTO compass_suggestions
-           (user_id, summary_id, action, kind, target_item_id, target_content, content)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+           (user_id, summary_id, monthly_reflection_id, action, kind, target_item_id,
+            target_content, content)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING ${SUGGESTION_COLUMNS}`,
         [
           userId,
           summaryId,
+          monthlyReflectionId,
           suggestion.action,
           suggestion.kind,
           suggestion.targetItemId ?? null,

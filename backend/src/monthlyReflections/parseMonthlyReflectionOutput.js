@@ -33,13 +33,68 @@ const parsePattern = (pattern, entryCount) => {
   return { title, detail, entryIndexes: indexes };
 };
 
+/** At most this many Highlighted Entries per reflection. */
+export const MAX_HIGHLIGHTS = 3;
+
+const HIGHLIGHT_REASONS = ['pattern', 'standout'];
+const GOAL_STATUSES = ['advanced', 'no_news'];
+
+/** Entries the model flagged as crisis entries: never highlighted. */
+const crisisIndexes = (labels, entryCount) =>
+  new Set(
+    (Array.isArray(labels) ? labels : [])
+      .map((label) => entryIndexFromLabel(label, entryCount))
+      .filter((index) => index !== null),
+  );
+
+/**
+ * Up to MAX_HIGHLIGHTS highlights on real, distinct, non-crisis entries.
+ * Anything malformed is dropped, never thrown.
+ */
+const parseHighlights = (raw, entryCount, crisis) => {
+  if (!Array.isArray(raw)) return [];
+  const used = new Set();
+  const highlights = [];
+  for (const item of raw) {
+    if (highlights.length >= MAX_HIGHLIGHTS) break;
+    if (!item || typeof item !== 'object') continue;
+    const entryIndex = entryIndexFromLabel(item.entry, entryCount);
+    const quote = asNonEmptyString(item.quote);
+    const why = asNonEmptyString(item.why);
+    if (entryIndex === null || crisis.has(entryIndex) || used.has(entryIndex)) continue;
+    if (!quote || !why || !HIGHLIGHT_REASONS.includes(item.reason)) continue;
+    used.add(entryIndex);
+    highlights.push({ entryIndex, quote, reason: item.reason, why });
+  }
+  return highlights;
+};
+
+/** Progress for Goals the user really has (`goalLabels`, e.g. G1…G3), once each. */
+const parseGoals = (raw, goalLabels) => {
+  if (!Array.isArray(raw)) return [];
+  const known = new Set([...goalLabels].map((label) => label.toUpperCase()));
+  const seen = new Set();
+  const goals = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || typeof item.goal !== 'string') continue;
+    const label = item.goal.trim().toUpperCase();
+    const line = asNonEmptyString(item.line);
+    if (!known.has(label) || seen.has(label)) continue;
+    if (!line || !GOAL_STATUSES.includes(item.status)) continue;
+    seen.add(label);
+    goals.push({ label, status: item.status, line, evidence: asNonEmptyString(item.evidence) });
+  }
+  return goals;
+};
+
 /**
  * Validate call 1's JSON against the month's `entryCount` entries (E1…En).
  * Unknown entry labels are dropped, and so is a pattern left with fewer than
- * two entries. Keys a later slice reads (highlights, goals…) are ignored here.
+ * two entries. Highlights must point at a real entry the model did not list
+ * in `crisisEntries`; Goal progress must name one of `goalLabels`.
  * @returns {{ ok: true, value } | { ok: false, error: string }}
  */
-export const parseMonthlyReflectionOutput = (raw, entryCount) => {
+export const parseMonthlyReflectionOutput = (raw, entryCount, { goalLabels = [] } = {}) => {
   const parsed = extractJsonObject(raw);
   if (!parsed || typeof parsed !== 'object') return { ok: false, error: 'invalid_json' };
 
@@ -51,5 +106,9 @@ export const parseMonthlyReflectionOutput = (raw, entryCount) => {
     ? parsed.patterns.map((p) => parsePattern(p, entryCount)).filter(Boolean)
     : [];
 
-  return { ok: true, value: { opening, body, patterns } };
+  const crisis = crisisIndexes(parsed.crisisEntries, entryCount);
+  const highlights = parseHighlights(parsed.highlights, entryCount, crisis);
+  const goals = parseGoals(parsed.goals, goalLabels);
+
+  return { ok: true, value: { opening, body, patterns, highlights, goals } };
 };

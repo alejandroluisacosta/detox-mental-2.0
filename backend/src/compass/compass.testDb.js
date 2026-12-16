@@ -6,8 +6,10 @@ import crypto from 'node:crypto';
  * queries: user_id scoping, the per-kind cap in the conditional INSERT, CHECK
  * constraints, ON DELETE CASCADE from items to suggestions, the dismissed_at
  * window, UUID syntax, ORDER BY on entry lists, the unique (user, month)
- * monthly reflection with its conditional upsert, transaction rollback, and
- * the one-row-per-user primary key on monthly_reflection_acknowledgements.
+ * monthly reflection with its conditional upsert, transaction rollback, the
+ * one-row-per-user primary key on monthly_reflection_acknowledgements, the
+ * one-source rule on compass_suggestions (weekly summary xor Monthly
+ * Reflection), and ON DELETE SET NULL from journal entries to highlights.
  */
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -38,6 +40,7 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
     entries: [],
     attempts: [],
     monthlyReflections: [],
+    highlights: [],
     acknowledgements: [],
   };
   let snapshot = null;
@@ -161,12 +164,22 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
           .map(clone),
       };
     }
-    if (/^DELETE FROM compass_suggestions WHERE user_id = \$1 AND status = 'pending'$/.test(text)) {
+    if (/^DELETE FROM compass_suggestions WHERE user_id = \$1 AND status = 'pending' AND (summary_id|monthly_reflection_id) IS NOT NULL$/.test(text)) {
       const [userId] = params;
+      const column = text.includes('monthly_reflection_id') ? 'monthly_reflection_id' : 'summary_id';
       state.suggestions = state.suggestions.filter(
-        (s) => !(s.user_id === userId && s.status === 'pending'),
+        (s) => !(s.user_id === userId && s.status === 'pending' && s[column] !== null),
       );
       return { rows: [] };
+    }
+    if (/^SELECT id, summary_id, action, kind, target_item_id, target_content, content, status, created_at FROM compass_suggestions WHERE user_id = \$1 AND monthly_reflection_id = \$2 AND status = 'pending'/.test(text)) {
+      const [userId, reflectionId] = params;
+      return {
+        rows: state.suggestions
+          .filter((s) => s.user_id === userId && s.monthly_reflection_id === reflectionId && s.status === 'pending')
+          .sort((a, b) => a.created_at - b.created_at || a.seq - b.seq)
+          .map(clone),
+      };
     }
     if (/^DELETE FROM compass_suggestions WHERE user_id = \$1 AND status = 'dismissed' AND dismissed_at < \$2$/.test(text)) {
       const [userId, before] = params;
@@ -182,15 +195,24 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
       );
       return { rows: [] };
     }
-    if (/^INSERT INTO compass_suggestions \(user_id, summary_id, action, kind, target_item_id, target_content, content\) VALUES/.test(text)) {
-      const [userId, summaryId, action, kind, targetItemId, targetContent, content] = params;
+    if (/^INSERT INTO compass_suggestions \(user_id, summary_id, monthly_reflection_id, action, kind, target_item_id, target_content, content\) VALUES/.test(text)) {
+      const [userId, summaryId, monthlyReflectionId, action, kind, targetItemId, targetContent, content] = params;
       if (!['add', 'update', 'remove'].includes(action)) throw pgError('23514', 'action check');
       if (!['memory', 'goal'].includes(kind)) throw pgError('23514', 'kind check');
       if ((action === 'add') !== (targetItemId === null)) throw pgError('23514', 'target check');
       if ((action === 'remove') !== (content === null)) throw pgError('23514', 'content check');
       checkContent(content, { nullable: true });
-      if (!state.summaries.some((w) => w.id === summaryId)) {
+      if ((summaryId === null) === (monthlyReflectionId === null)) {
+        throw pgError('23514', 'violates check constraint compass_suggestions_one_source');
+      }
+      if (summaryId !== null && !state.summaries.some((w) => w.id === summaryId)) {
         throw pgError('23503', 'summary_id foreign key');
+      }
+      if (
+        monthlyReflectionId !== null
+        && !state.monthlyReflections.some((r) => r.id === monthlyReflectionId)
+      ) {
+        throw pgError('23503', 'monthly_reflection_id foreign key');
       }
       if (targetItemId && !state.items.some((i) => i.id === targetItemId)) {
         throw pgError('23503', 'target_item_id foreign key');
@@ -199,6 +221,7 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
         id: crypto.randomUUID(),
         user_id: userId,
         summary_id: summaryId,
+        monthly_reflection_id: monthlyReflectionId,
         action,
         kind,
         target_item_id: targetItemId,
@@ -373,11 +396,72 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
         user_id: userId,
         month,
         ...fields,
+        goals: [],
         generation_count: 1,
         created_at: clock(),
       };
       state.monthlyReflections.push(row);
       return { rows: [clone(row)] };
+    }
+
+    if (/^UPDATE monthly_reflections SET goals = \$3::jsonb WHERE id = \$2 AND user_id = \$1 RETURNING/.test(text)) {
+      const [userId, reflectionId, goals] = params;
+      const parsed = JSON.parse(goals);
+      if (!Array.isArray(parsed)) throw pgError('23514', 'violates check constraint goals_is_array');
+      const row = state.monthlyReflections.find((r) => r.id === reflectionId && r.user_id === userId);
+      if (!row) return { rows: [] };
+      row.goals = parsed;
+      return { rows: [clone(row)] };
+    }
+
+    // ---- monthly_reflection_highlights ----
+    if (/^DELETE FROM monthly_reflection_highlights WHERE user_id = \$1 AND reflection_id = \$2$/.test(text)) {
+      const [userId, reflectionId] = params;
+      state.highlights = state.highlights.filter(
+        (h) => !(h.user_id === userId && h.reflection_id === reflectionId),
+      );
+      return { rows: [] };
+    }
+    if (/^INSERT INTO monthly_reflection_highlights \(reflection_id, user_id, position, entry_id, entry_date, quote, reason, why\) VALUES/.test(text)) {
+      const [reflectionId, userId, position, entryId, entryDate, quote, reason, why] = params;
+      assertUuid(entryId);
+      if (!state.monthlyReflections.some((r) => r.id === reflectionId)) {
+        throw pgError('23503', 'reflection_id foreign key');
+      }
+      if (entryId !== null && !state.entries.some((e) => e.id === entryId)) {
+        throw pgError('23503', 'entry_id foreign key');
+      }
+      if (!['pattern', 'standout'].includes(reason)) throw pgError('23514', 'reason check');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(entryDate)) throw pgError('22007', 'invalid date');
+      for (const value of [quote, why]) {
+        if (typeof value !== 'string' || value.trim().length === 0) {
+          throw pgError('23514', 'violates check constraint not_empty');
+        }
+      }
+      if (state.highlights.some((h) => h.reflection_id === reflectionId && h.position === position)) {
+        throw pgError('23505', 'monthly_reflection_highlights_position_unique');
+      }
+      state.highlights.push({
+        reflection_id: reflectionId,
+        user_id: userId,
+        position,
+        entry_id: entryId,
+        // node-postgres returns DATE columns as Date objects.
+        entry_date: new Date(`${entryDate}T00:00:00Z`),
+        quote,
+        reason,
+        why,
+      });
+      return { rows: [] };
+    }
+    if (/^SELECT entry_id, entry_date, quote, reason, why FROM monthly_reflection_highlights WHERE user_id = \$1 AND reflection_id = \$2 ORDER BY position ASC$/.test(text)) {
+      const [userId, reflectionId] = params;
+      return {
+        rows: state.highlights
+          .filter((h) => h.user_id === userId && h.reflection_id === reflectionId)
+          .sort((a, b) => a.position - b.position)
+          .map(clone),
+      };
     }
 
     // ---- monthly_reflection_acknowledgements ----
@@ -467,6 +551,7 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
         id: crypto.randomUUID(),
         user_id: userId,
         summary_id: summaryId,
+        monthly_reflection_id: null,
         action,
         kind,
         target_item_id: targetItemId,
@@ -487,6 +572,10 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
     },
     deleteEntry(entryId) {
       state.entries = state.entries.filter((e) => e.id !== entryId);
+      // ON DELETE SET NULL on monthly_reflection_highlights.entry_id
+      state.highlights.forEach((h) => {
+        if (h.entry_id === entryId) h.entry_id = null;
+      });
     },
   };
   return db;

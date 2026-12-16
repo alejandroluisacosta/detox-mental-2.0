@@ -1,4 +1,5 @@
 import pool from '../db/db.js';
+import { withTransaction } from '../db/transaction.js';
 
 /**
  * A user's entries in [periodStart, periodEnd), oldest first, for computing
@@ -44,7 +45,7 @@ export const acknowledgeNotTherapy = async (userId, db = pool) => {
 };
 
 const REFLECTION_COLUMNS = `id, user_id, month, locale, generation_count, opening, body,
-  entries, patterns, model_id, created_at, updated_at`;
+  entries, patterns, goals, model_id, created_at, updated_at`;
 
 const mapReflectionRow = (row) => ({
   id: row.id,
@@ -55,6 +56,7 @@ const mapReflectionRow = (row) => ({
   body: row.body,
   entries: row.entries ?? [],
   patterns: row.patterns ?? [],
+  goals: row.goals ?? [],
   modelId: row.model_id,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
@@ -115,3 +117,69 @@ export const upsertMonthlyReflection = async ({
   );
   return rows[0] ? mapReflectionRow(rows[0]) : null;
 };
+
+const toDateString = (value) =>
+  value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
+
+/** The reflection's Highlighted Entries in order; `entryId` is null once the entry is gone. */
+export const listReflectionHighlights = async (userId, reflectionId, db = pool) => {
+  const { rows } = await db.query(
+    `SELECT entry_id, entry_date, quote, reason, why
+     FROM monthly_reflection_highlights
+     WHERE user_id = $1 AND reflection_id = $2
+     ORDER BY position ASC`,
+    [userId, reflectionId],
+  );
+  return rows.map((row) => ({
+    entryId: row.entry_id ?? null,
+    date: toDateString(row.entry_date),
+    quote: row.quote,
+    reason: row.reason,
+    why: row.why,
+  }));
+};
+
+/**
+ * Store a generated reflection with its highlights and Goal progress in one
+ * transaction, replacing the month's previous ones. Returns null (and stores
+ * nothing) when the month's quota is spent.
+ */
+export const saveGeneratedMonthlyReflection = async (
+  { highlights = [], goals = [], ...reflection },
+  db = pool,
+) =>
+  withTransaction(db, async (client) => {
+    const stored = await upsertMonthlyReflection(reflection, client);
+    if (!stored) return { stored: null, rollback: true };
+
+    await client.query(
+      `DELETE FROM monthly_reflection_highlights
+       WHERE user_id = $1 AND reflection_id = $2`,
+      [reflection.userId, stored.id],
+    );
+    for (const [position, highlight] of highlights.entries()) {
+      await client.query(
+        `INSERT INTO monthly_reflection_highlights
+           (reflection_id, user_id, position, entry_id, entry_date, quote, reason, why)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          stored.id,
+          reflection.userId,
+          position,
+          highlight.entryId,
+          highlight.entryDate,
+          highlight.quote,
+          highlight.reason,
+          highlight.why,
+        ],
+      );
+    }
+    const { rows } = await client.query(
+      `UPDATE monthly_reflections
+       SET goals = $3::jsonb
+       WHERE id = $2 AND user_id = $1
+       RETURNING ${REFLECTION_COLUMNS}`,
+      [reflection.userId, stored.id, JSON.stringify(goals)],
+    );
+    return { stored: mapReflectionRow(rows[0]) };
+  }).then((result) => result.stored);
