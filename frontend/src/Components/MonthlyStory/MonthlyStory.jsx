@@ -8,6 +8,10 @@ import './MonthlyStory.css';
 const SWIPE_MIN_PX = 40;
 const VERTICAL_DRAG_PX = 12;
 const BACK_ZONE = 0.3;
+/** Inside the scrolling letter, only taps on the outer edges navigate. */
+const LETTER_EDGE = 0.15;
+/** How long the bridge lingers once the reflection arrives. */
+const BRIDGE_ADVANCE_MS = 900;
 
 const capitalize = (text) => text.charAt(0).toLocaleUpperCase() + text.slice(1);
 const plural = (count) => (count === 1 ? 'one' : 'other');
@@ -82,7 +86,75 @@ const Count = ({ month, count }) => {
   );
 };
 
-const End = ({ month, onReplay }) => {
+const Bridge = ({ status }) => {
+  const { t } = useLocale();
+  const lead = {
+    pending: 'monthlyStory.bridgeWaiting',
+    ready: 'monthlyStory.bridgeReady',
+    failed: 'monthlyStory.bridgeFailed',
+  }[status];
+  return (
+    <div className="monthly-story__slide monthly-story__bridge">
+      <div className="monthly-story__rings" aria-hidden="true"><i /><i /><i /></div>
+      <h2 className="monthly-story__bridge-title">{t('monthlyStory.bridgeTitle')}</h2>
+      <p className="monthly-story__bridge-lead">{t(lead)}</p>
+      <div
+        className={`monthly-story__dots${status === 'pending' ? ' monthly-story__dots--wait' : ''}`}
+        aria-hidden="true"
+      >
+        <i /><i /><i />
+      </div>
+    </div>
+  );
+};
+
+const Pattern = ({ pattern, index, total, entryCount }) => {
+  const { t } = useLocale();
+  const on = new Set(pattern.entryPositions);
+  const countLabel = t('monthlyStory.patternEntries', { count: pattern.entryCount, total: entryCount });
+  return (
+    <div className="monthly-story__slide monthly-story__pattern">
+      <p className="monthly-story__kicker">{t('monthlyStory.patternKicker')}</p>
+      <p className="monthly-story__pattern-index">
+        {t('monthlyStory.patternIndex', { index: index + 1, total })}
+      </p>
+      <h2 className="monthly-story__pattern-title">{pattern.title}</h2>
+      <p className="monthly-story__pattern-detail">{pattern.detail}</p>
+      <span className="monthly-story__grow" />
+      <div className="monthly-story__strip">
+        <div
+          className="monthly-story__strip-row"
+          style={{ gridTemplateColumns: `repeat(${entryCount}, 1fr)` }}
+          aria-label={countLabel}
+        >
+          {Array.from({ length: entryCount }, (_, i) => (
+            <i key={i} className={on.has(i) ? 'monthly-story__strip-dot--on' : undefined} />
+          ))}
+        </div>
+        <span aria-hidden="true">{countLabel}</span>
+      </div>
+    </div>
+  );
+};
+
+/** The full reflection as a letter: the one slide that scrolls. */
+const Letter = ({ reflection }) => {
+  const { t } = useLocale();
+  const paragraphs = [reflection.opening, ...reflection.body.split(/\n\s*\n/)];
+  return (
+    <div className="monthly-story__slide monthly-story__letter">
+      <p className="monthly-story__kicker">{t('monthlyStory.letterKicker')}</p>
+      <div className="monthly-story__letter-body">
+        {paragraphs.map((paragraph, i) => (
+          <p key={i}>{paragraph}</p>
+        ))}
+      </div>
+      <p className="monthly-story__letter-hint">{t('monthlyStory.letterHint')}</p>
+    </div>
+  );
+};
+
+const End = ({ month, onReplay, onOpenPage }) => {
   const { t, locale } = useLocale();
   return (
     <div className="monthly-story__slide monthly-story__end">
@@ -95,7 +167,16 @@ const End = ({ month, onReplay }) => {
       </h2>
       <span className="monthly-story__grow" />
       <div className="monthly-story__end-actions">
-        <button type="button" className="monthly-story__button" onClick={onReplay}>
+        {onOpenPage && (
+          <button type="button" className="monthly-story__button" onClick={onOpenPage}>
+            {t('monthlyStory.openPage')}
+          </button>
+        )}
+        <button
+          type="button"
+          className="monthly-story__button monthly-story__button--ghost"
+          onClick={onReplay}
+        >
           {t('monthlyStory.replay')}
         </button>
       </div>
@@ -106,25 +187,85 @@ const End = ({ month, onReplay }) => {
 /**
  * Tap-and-swipe story for one month. Slides are built as a list so slides
  * without data can be left out.
+ *
+ * `reflectionStatus` is 'none' when no reflection is coming (no bridge),
+ * 'pending' while it is being written (the bridge holds the story), then
+ * 'ready' with `reflection`, or 'failed'.
  */
-const MonthlyStory = ({ month, facts, onClose }) => {
+const MonthlyStory = ({
+  month,
+  facts,
+  reflection = null,
+  reflectionStatus = 'none',
+  onClose,
+  onOpenPage,
+}) => {
   const { t, locale } = useLocale();
   const [index, setIndex] = useState(0);
   const pointer = useRef(null);
+  const waitedOnBridge = useRef(false);
 
-  const slides = useMemo(
-    () => [
+  const slides = useMemo(() => {
+    const ready = reflectionStatus === 'ready' && reflection;
+    const patterns = ready ? reflection.patterns : [];
+    return [
       { key: 'cover', render: () => <Cover month={month} /> },
       facts.count && { key: 'count', render: () => <Count month={month} count={facts.count} /> },
-      { key: 'end', render: () => <End month={month} onReplay={() => setIndex(0)} /> },
-    ].filter(Boolean),
-    [month, facts],
-  );
+      reflectionStatus !== 'none' && {
+        key: 'bridge',
+        light: true,
+        gate: reflectionStatus === 'pending',
+        render: () => <Bridge status={reflectionStatus} />,
+      },
+      ...patterns.map((pattern, i) => ({
+        key: `pattern-${i}`,
+        light: true,
+        render: () => (
+          <Pattern
+            pattern={pattern}
+            index={i}
+            total={patterns.length}
+            entryCount={reflection.entryCount}
+          />
+        ),
+      })),
+      ready && {
+        key: 'letter',
+        light: true,
+        letter: true,
+        render: () => <Letter reflection={reflection} />,
+      },
+      {
+        key: 'end',
+        render: () => <End month={month} onReplay={() => setIndex(0)} onOpenPage={onOpenPage} />,
+      },
+    ].filter(Boolean);
+  }, [month, facts, reflection, reflectionStatus, onOpenPage]);
 
   const go = useCallback(
-    (delta) => setIndex((i) => Math.min(slides.length - 1, Math.max(0, i + delta))),
-    [slides.length],
+    (delta) => setIndex((i) => {
+      // The bridge holds the story until the reflection exists.
+      if (delta > 0 && slides[i]?.gate) return i;
+      return Math.min(slides.length - 1, Math.max(0, i + delta));
+    }),
+    [slides],
   );
+
+  // Once the reflection arrives while the user waits on the bridge, move on by itself.
+  const onBridge = slides[index]?.key === 'bridge';
+  useEffect(() => {
+    if (!onBridge) {
+      waitedOnBridge.current = false;
+      return undefined;
+    }
+    if (reflectionStatus === 'pending') {
+      waitedOnBridge.current = true;
+      return undefined;
+    }
+    if (reflectionStatus !== 'ready' || !waitedOnBridge.current) return undefined;
+    const id = setTimeout(() => go(1), BRIDGE_ADVANCE_MS);
+    return () => clearTimeout(id);
+  }, [onBridge, reflectionStatus, go]);
 
   useEffect(() => {
     const onKey = (event) => {
@@ -165,10 +306,14 @@ const MonthlyStory = ({ month, facts, onClose }) => {
     // A vertical drag is reading, not a tap.
     if (Math.abs(dy) > VERTICAL_DRAG_PX) return;
     const { left, width } = event.currentTarget.getBoundingClientRect();
-    go(event.clientX - left < width * BACK_ZONE ? -1 : 1);
+    const x = event.clientX - left;
+    // A tap while reading the letter does nothing; only its outer edges navigate.
+    const inLetter = event.target.closest?.('.monthly-story__letter-body');
+    if (inLetter && x > width * LETTER_EDGE && x < width * (1 - LETTER_EDGE)) return;
+    go(x < width * BACK_ZONE ? -1 : 1);
   };
 
-  const slide = slides[index];
+  const slide = slides[Math.min(index, slides.length - 1)];
 
   return (
     <div

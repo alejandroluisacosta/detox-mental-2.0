@@ -7,8 +7,11 @@ const VIEWS = [
   { key: 'monthly', to: '/journal/summary/monthly', labelKey: 'reflections.monthly' },
 ];
 
-/** Switches the Reflections page between the Weekly and Monthly Reflection. */
-const ReflectionsToggle = ({ current }) => {
+/**
+ * Switches the Reflections page between the Weekly and Monthly Reflection.
+ * `monthlyNew` marks Mensual with a "Nueva" dot.
+ */
+const ReflectionsToggle = ({ current, monthlyNew = false }) => {
   const { t } = useLocale();
   return (
     <nav className="reflections-toggle" aria-label={t('reflections.periodLabel')}>
@@ -20,6 +23,11 @@ const ReflectionsToggle = ({ current }) => {
           aria-current={view.key === current ? 'page' : undefined}
         >
           {t(view.labelKey)}
+          {view.key === 'monthly' && monthlyNew && (
+            <span className="reflections-toggle__new">
+              <span className="reflections-toggle__new-label">{t('reflections.new')}</span>
+            </span>
+          )}
         </Link>
       ))}
     </nav>

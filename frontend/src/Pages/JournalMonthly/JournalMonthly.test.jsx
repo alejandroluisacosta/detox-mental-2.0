@@ -50,8 +50,56 @@ const factsPayload = (count = {}) => ({
   },
 });
 
-const respondWith = (payload) =>
-  apiFetch.mockResolvedValue({ ok: true, json: async () => payload });
+const FACTS_PATH = '/auth/me/monthly-reflections/current/facts';
+const CURRENT_PATH = '/auth/me/monthly-reflections/current';
+
+const currentPayload = (overrides = {}) => ({
+  month: '2026-11',
+  timezone: 'Europe/Madrid',
+  availability: { canGenerate: false, reason: 'not_enough_entries' },
+  quota: { limit: 2, used: 0, remaining: 2 },
+  entryCount: 6,
+  minEntries: 2,
+  reflection: null,
+  ...overrides,
+});
+
+const reflection = (overrides = {}) => ({
+  month: '2026-11',
+  locale: 'en',
+  opening: 'You wrote six times, and kept coming back to work.',
+  body: 'The first weeks were about the new project.\n\nThe last ones were about rest.',
+  entryCount: 6,
+  entryDays: [1, 3, 3, 7, 20, 30],
+  topics: [{ topic: 'work', count: 4 }, { topic: 'reflection', count: 1 }],
+  patterns: [
+    { title: 'Bracing for the worst', detail: 'Before meetings you prepare for disaster.', entryCount: 3, entryPositions: [0, 1, 3] },
+    { title: 'Rest has to be earned', detail: 'Weekends come with guilt.', entryCount: 2, entryPositions: [4, 5] },
+  ],
+  generatedAt: '2026-11-26T12:00:00.000Z',
+  ...overrides,
+});
+
+const json = (payload, { ok = true, status = ok ? 200 : 500 } = {}) =>
+  Promise.resolve({ ok, status, json: async () => payload });
+
+/**
+ * Routes the facts, current and generate requests. `generate` answers the
+ * POST: a payload, or a function returning a promise the test controls.
+ */
+const routeApi = ({ facts = factsPayload(), current = currentPayload(), generate } = {}) =>
+  apiFetch.mockImplementation((path, options = {}) => {
+    if (path === FACTS_PATH) return json(facts);
+    if (path === CURRENT_PATH && options.method === 'POST') {
+      return typeof generate === 'function' ? generate() : json(generate, { status: 201 });
+    }
+    if (path === CURRENT_PATH) return json(current);
+    return Promise.reject(new Error(`unexpected request ${path}`));
+  });
+
+const respondWith = (facts) => routeApi({ facts });
+const generatePosts = () =>
+  apiFetch.mock.calls.filter(([path, options]) => path === CURRENT_PATH && options?.method === 'POST');
 
 const renderMonthly = (locale = 'en') => {
   writeStoredLocale(locale);
@@ -102,7 +150,7 @@ describe('JournalMonthly', () => {
     respondWith(factsPayload());
     renderMonthly();
     await screen.findByRole('dialog', { name: 'Your November' });
-    expect(apiFetch).toHaveBeenCalledWith('/auth/me/monthly-reflections/current/facts');
+    expect(apiFetch).toHaveBeenCalledWith(FACTS_PATH);
     expect(within(story()).getByText('A mirror of what you wrote this month.')).toBeTruthy();
   });
 
@@ -237,5 +285,210 @@ describe('JournalMonthly', () => {
     renderMonthly();
     expect(await screen.findByText('Could not load your monthly reflection.')).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+describe('JournalMonthly reflection', () => {
+  beforeEach(() => {
+    apiFetch.mockReset();
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+  });
+
+  afterEach(() => cleanup());
+
+  const available = { availability: { canGenerate: true, reason: null } };
+
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  };
+
+  const generated = (overrides) =>
+    currentPayload({
+      availability: { canGenerate: true, reason: null },
+      quota: { limit: 2, used: 1, remaining: 1 },
+      reflection: reflection(overrides),
+    });
+
+  const BRIDGE = 'Now, what lies between the lines';
+
+  test('opening Monthly starts the generation and shows the fact slides straight away', async () => {
+    const pending = deferred();
+    routeApi({ current: currentPayload(available), generate: () => pending.promise });
+    renderMonthly();
+
+    await screen.findByRole('dialog', { name: 'Your November' });
+    await waitFor(() => expect(generatePosts()).toHaveLength(1));
+    tap(300);
+    expect(within(story()).getByText('times you sat down to write')).toBeTruthy();
+  });
+
+  test('the bridge holds the story until the reflection is ready, then moves on by itself', async () => {
+    const pending = deferred();
+    routeApi({ current: currentPayload(available), generate: () => pending.promise });
+    renderMonthly();
+    await screen.findByRole('dialog');
+
+    key('ArrowRight');
+    key('ArrowRight');
+    expect(within(story()).getByText(BRIDGE)).toBeTruthy();
+    key('ArrowRight');
+    tap(300);
+    expect(within(story()).getByText(BRIDGE)).toBeTruthy();
+
+    pending.resolve({ ok: true, status: 201, json: async () => generated() });
+
+    expect(await within(story()).findByText('Bracing for the worst', {}, { timeout: 2000 })).toBeTruthy();
+  });
+
+  test('pattern slides show their index, detail, a dot per entry and the server count', async () => {
+    routeApi({ current: generated() });
+    renderMonthly();
+    await screen.findByRole('dialog');
+
+    key('ArrowRight');
+    key('ArrowRight');
+    expect(within(story()).getByText(BRIDGE)).toBeTruthy();
+    key('ArrowRight');
+
+    expect(within(story()).getByText('Bracing for the worst')).toBeTruthy();
+    expect(within(story()).getByText('Before meetings you prepare for disaster.')).toBeTruthy();
+    expect(within(story()).getByText('1 of 2')).toBeTruthy();
+    expect(within(story()).getByText('In 3 of your 6 entries')).toBeTruthy();
+    const strip = within(story()).getByLabelText('In 3 of your 6 entries');
+    const dots = [...strip.querySelectorAll('i')].map((dot) => dot.className.includes('--on'));
+    expect(dots).toEqual([true, true, false, true, false, false]);
+
+    key('ArrowRight');
+    expect(within(story()).getByText('Rest has to be earned')).toBeTruthy();
+    expect(within(story()).getByText('2 of 2')).toBeTruthy();
+  });
+
+  test('a stored reflection is shown without generating again', async () => {
+    routeApi({ current: generated() });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    await screen.findByText('You have 1 of 2 left this month');
+    expect(generatePosts()).toHaveLength(0);
+  });
+
+  test('the letter scrolls: a tap in the middle stays, the outer edge moves on', async () => {
+    routeApi({ current: generated() });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    for (let i = 0; i < 5; i += 1) key('ArrowRight');
+
+    const opening = within(story()).getByText('You wrote six times, and kept coming back to work.');
+    expect(within(story()).getByText('The last ones were about rest.')).toBeTruthy();
+
+    fireEvent.pointerDown(opening, { clientX: 200, clientY: 400 });
+    fireEvent.pointerUp(opening, { clientX: 200, clientY: 400 });
+    expect(within(story()).getByText('The last ones were about rest.')).toBeTruthy();
+
+    fireEvent.pointerDown(opening, { clientX: 380, clientY: 400 });
+    fireEvent.pointerUp(opening, { clientX: 380, clientY: 400 });
+    expect(within(story()).getByText('This was your November')).toBeTruthy();
+  });
+
+  test('a horizontal swipe on the letter moves on', async () => {
+    routeApi({ current: generated() });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    for (let i = 0; i < 5; i += 1) key('ArrowRight');
+    const opening = within(story()).getByText('You wrote six times, and kept coming back to work.');
+
+    fireEvent.pointerDown(opening, { clientX: 300, clientY: 400 });
+    fireEvent.pointerUp(opening, { clientX: 150, clientY: 400 });
+
+    expect(within(story()).getByText('This was your November')).toBeTruthy();
+  });
+
+  test('the end slide opens the page, which holds the same reflection', async () => {
+    routeApi({ current: generated() });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    for (let i = 0; i < 6; i += 1) key('ArrowRight');
+
+    fireEvent.click(within(story()).getByRole('button', { name: 'See everything on one page' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const patterns = screen.getByRole('list', { name: 'Recurring patterns' });
+    expect(within(patterns).getByText('Bracing for the worst')).toBeTruthy();
+    expect(within(patterns).getByText('3 of 6 entries')).toBeTruthy();
+    expect(screen.getByText('You wrote six times, and kept coming back to work.')).toBeTruthy();
+    expect(screen.getByText('6 entries in 3 weeks')).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Topics of the month' }).textContent).toContain('Work');
+
+    const timeline = screen.getByRole('list', { name: 'Your month, week by week' });
+    const weeks = within(timeline).getAllByRole('listitem').map((week) => week.textContent);
+    expect(weeks[0]).toContain('4 entries');
+    expect(weeks[0]).toContain('Bracing for the worst');
+    expect(weeks[1]).toContain('No entries');
+    expect(weeks[3]).toContain('Rest has to be earned');
+
+    expect(screen.queryByText('The last ones were about rest.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Read the full reflection' }));
+    expect(screen.getByText('The last ones were about rest.')).toBeTruthy();
+  });
+
+  test('the replay button plays the story again from the cover', async () => {
+    routeApi({ current: generated() });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    for (let i = 0; i < 3; i += 1) key('ArrowRight');
+    fireEvent.click(within(story()).getByRole('button', { name: 'Close' }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Watch your November as a story/ }));
+
+    expect(within(story()).getByText('A mirror of what you wrote this month.')).toBeTruthy();
+  });
+
+  test('shows the quota line and a New dot on Monthly while a reflection waits to be opened', async () => {
+    routeApi({ current: currentPayload(available), generate: () => new Promise(() => {}) });
+    renderMonthly('es');
+    await screen.findByRole('dialog');
+    const toggle = screen.getByRole('navigation', { name: 'Periodo de la reflexión' });
+    expect(within(toggle).getByRole('link', { name: /Mensual/ }).textContent).toContain('Nueva');
+    expect(screen.getByText('Te quedan 2 de 2 este mes')).toBeTruthy();
+  });
+
+  test('once generated, the quota line counts it and the dot is gone', async () => {
+    routeApi({ current: currentPayload(available), generate: generated() });
+    renderMonthly();
+    expect(await screen.findByText('You have 1 of 2 left this month')).toBeTruthy();
+    const toggle = screen.getByRole('navigation', { name: 'Reflection period' });
+    expect(within(toggle).getByRole('link', { name: /Monthly/ }).textContent).not.toContain('New');
+  });
+
+  test('with fewer than 2 entries nothing is generated and the page says why', async () => {
+    routeApi({
+      facts: factsPayload({ entryCount: 1, daysWritten: [9] }),
+      current: currentPayload({ entryCount: 1 }),
+    });
+    renderMonthly();
+    expect(await screen.findByText('Your monthly reflection needs at least 2 entries this month.')).toBeTruthy();
+    expect(generatePosts()).toHaveLength(0);
+    key('ArrowRight');
+    key('ArrowRight');
+    expect(within(story()).getByText('This was your November')).toBeTruthy();
+  });
+
+  test('when the generation fails the bridge lets the story finish and the page shows the error', async () => {
+    routeApi({
+      current: currentPayload(available),
+      generate: () => json({ message: 'Your monthly reflection took too long to write.' }, { ok: false, status: 504 }),
+    });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    key('ArrowRight');
+    key('ArrowRight');
+    expect(await within(story()).findByText('Your reflection could not be written this time.')).toBeTruthy();
+    key('ArrowRight');
+    expect(within(story()).getByText('This was your November')).toBeTruthy();
+    key('Escape');
+    expect(screen.getByText('Your monthly reflection took too long to write.')).toBeTruthy();
   });
 });

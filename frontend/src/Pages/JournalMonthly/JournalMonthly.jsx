@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
+import MonthlyReflection from '../../Components/MonthlyReflection/MonthlyReflection.jsx';
 import MonthlyStory from '../../Components/MonthlyStory/MonthlyStory.jsx';
 import Navigation from '../../Components/Navigation/Navigation.jsx';
 import ReflectionsToggle from '../../Components/ReflectionsToggle/ReflectionsToggle.jsx';
@@ -11,21 +12,37 @@ import { monthName } from '../../utils/reflectionMonth.js';
 import './JournalMonthly.css';
 
 const FACTS_PATH = '/auth/me/monthly-reflections/current/facts';
+const CURRENT_PATH = '/auth/me/monthly-reflections/current';
+
+const getJson = async (path) => {
+  const response = await apiFetch(path);
+  if (!response.ok) throw new Error(`${path} failed`);
+  return response.json();
+};
+
+/** 'none' | 'pending' | 'ready' | 'failed', as the story's bridge reads it. */
+const reflectionStatusOf = (current, generation) => {
+  if (current?.reflection) return 'ready';
+  if (generation.status === 'pending' || generation.status === 'failed') return generation.status;
+  return 'none';
+};
 
 const JournalMonthly = () => {
   const { user, status: authStatus } = useAuth();
   const { t, locale } = useLocale();
   const [state, setState] = useState({ status: 'idle', data: null });
+  const [current, setCurrent] = useState(null);
+  const [generation, setGeneration] = useState({ status: 'idle', message: null });
   const [storyOpen, setStoryOpen] = useState(false);
+  // Generating spends quota: start it at most once per visit, even if effects re-run.
+  const generationStarted = useRef(false);
 
   useEffect(() => {
     if (!user) return undefined;
     let cancelled = false;
     setState({ status: 'loading', data: null });
-    apiFetch(FACTS_PATH)
-      .then(async (response) => {
-        if (!response.ok) throw new Error('facts request failed');
-        const data = await response.json();
+    getJson(FACTS_PATH)
+      .then((data) => {
         if (cancelled) return;
         setState({ status: 'ready', data });
         setStoryOpen(data.facts.count.entryCount > 0);
@@ -33,16 +50,42 @@ const JournalMonthly = () => {
       .catch(() => {
         if (!cancelled) setState({ status: 'error', data: null });
       });
+    getJson(CURRENT_PATH)
+      .then((data) => {
+        if (!cancelled) setCurrent(data);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [user]);
+
+  // Opening Mensual with quota and entries starts the reflection; the fact slides cover the wait.
+  const shouldGenerate = Boolean(current && !current.reflection && current.availability?.canGenerate);
+  useEffect(() => {
+    if (!shouldGenerate || generationStarted.current) return;
+    generationStarted.current = true;
+    setGeneration({ status: 'pending', message: null });
+    apiFetch(CURRENT_PATH, { method: 'POST' })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || '');
+        setCurrent(data);
+        setGeneration({ status: 'done', message: null });
+      })
+      .catch((err) => {
+        setGeneration({ status: 'failed', message: err.message || null });
+      });
+  }, [shouldGenerate]);
 
   const closeStory = useCallback(() => setStoryOpen(false), []);
 
   const data = state.data;
   const month = data ? monthName(data.month, locale) : '';
   const hasEntries = data?.facts.count.entryCount > 0;
+  const reflection = current?.reflection ?? null;
+  // A reflection that can be generated but hasn't been is waiting to be opened.
+  const monthlyNew = Boolean(current && !reflection && current.availability?.canGenerate);
 
   return (
     <div className="journal-page journal-page--monthly">
@@ -50,7 +93,12 @@ const JournalMonthly = () => {
       <main className="journal-page__main journal-monthly__main">
         <header className="journal-monthly__header">
           <h1 className="journal-monthly__title">{t('reflections.title')}</h1>
-          <ReflectionsToggle current="monthly" />
+          <ReflectionsToggle current="monthly" monthlyNew={monthlyNew} />
+          {current?.quota && (
+            <p className="journal-monthly__quota">
+              {t('monthly.quota', { remaining: current.quota.remaining, limit: current.quota.limit })}
+            </p>
+          )}
         </header>
 
         {authStatus === 'ready' && !user && (
@@ -82,10 +130,35 @@ const JournalMonthly = () => {
             {t('monthly.replay', { month })}
           </button>
         )}
+
+        {hasEntries && current?.availability?.reason === 'not_enough_entries' && !reflection && (
+          <p className="journal-monthly__notice">
+            {t('monthly.needEntries', { minEntries: current.minEntries })}
+          </p>
+        )}
+
+        {generation.status === 'pending' && (
+          <LoadingStatus>{t('monthly.generating')}</LoadingStatus>
+        )}
+
+        {generation.status === 'failed' && !reflection && (
+          <p className="journal-monthly__notice">
+            {generation.message || t('monthly.generateFailed')}
+          </p>
+        )}
+
+        {data && reflection && <MonthlyReflection month={data.month} reflection={reflection} />}
       </main>
 
       {storyOpen && data && (
-        <MonthlyStory month={data.month} facts={data.facts} onClose={closeStory} />
+        <MonthlyStory
+          month={data.month}
+          facts={data.facts}
+          reflection={reflection}
+          reflectionStatus={reflectionStatusOf(current, generation)}
+          onClose={closeStory}
+          onOpenPage={reflection ? closeStory : undefined}
+        />
       )}
     </div>
   );

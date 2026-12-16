@@ -131,6 +131,26 @@ const JournalSummary = () => {
     }
   }, [demoMode, status, t, user]);
 
+  // The Mensual toggle gets a "Nueva" dot while a Monthly Reflection waits to be generated.
+  const [monthlyNew, setMonthlyNew] = useState(false);
+  useEffect(() => {
+    if (demoMode || status !== 'ready' || !user) {
+      setMonthlyNew(false);
+      return undefined;
+    }
+    let cancelled = false;
+    Promise.resolve(apiFetch('/auth/me/monthly-reflections/current'))
+      .then(async (res) => {
+        if (!res?.ok) return;
+        const data = await res.json();
+        if (!cancelled) setMonthlyNew(Boolean(!data?.reflection && data?.availability?.canGenerate));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [demoMode, status, user]);
+
   useEffect(() => {
     loadCurrent();
   }, [loadCurrent]);
@@ -512,7 +532,7 @@ const JournalSummary = () => {
             <h1 className="journal-summary__title">{t('reflections.title')}</h1>
             <DemoModeToggle />
           </div>
-          <ReflectionsToggle current="weekly" />
+          <ReflectionsToggle current="weekly" monthlyNew={monthlyNew} />
           <div className="journal-summary__header-actions">
             {!hasQueuedComments && (
               <Link

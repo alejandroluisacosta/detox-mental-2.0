@@ -96,6 +96,42 @@ describe('JournalSummary page states', () => {
     );
   });
 
+  test('marks Monthly with a New dot when a monthly reflection waits to be generated', async () => {
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+    const monthly = (reflection) => ({
+      month: '2026-07',
+      availability: { canGenerate: true, reason: null },
+      quota: { limit: 2, used: 0, remaining: 2 },
+      reflection,
+    });
+    const route = (monthlyPayload) =>
+      apiFetch.mockImplementation((path) =>
+        Promise.resolve({
+          ok: true,
+          json: async () =>
+            path === '/auth/me/monthly-reflections/current'
+              ? monthlyPayload
+              : { weekStart: '2026-07-23', weekEnd: '2026-07-29', quota: quota(0), entryCount: 0, minEntries: 2, summary: null },
+        }),
+      );
+
+    route(monthly(null));
+    renderSummary();
+    const toggle = screen.getByRole('navigation', { name: 'Reflection period' });
+    await waitFor(() =>
+      expect(within(toggle).getByRole('link', { name: /Monthly/ }).textContent).toContain('New'),
+    );
+    cleanup();
+
+    route(monthly({ opening: 'Already opened.' }));
+    renderSummary();
+    await waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith('/auth/me/monthly-reflections/current'),
+    );
+    const again = screen.getByRole('navigation', { name: 'Reflection period' });
+    expect(within(again).getByRole('link', { name: /Monthly/ }).textContent).not.toContain('New');
+  });
+
   test('offers guests a free first-entry preview', () => {
     window.localStorage.removeItem(FIRST_REFLECTION_STORAGE_KEY);
     mockUseAuth.mockReturnValue({ user: null, status: 'ready' });

@@ -22,3 +22,19 @@ export const leadingBlankDays = (month) => {
   const { year, monthNumber } = parseMonth(month);
   return (new Date(Date.UTC(year, monthNumber - 1, 1)).getUTCDay() + 6) % 7;
 };
+
+/** Short month name for a `YYYY-MM` month ("nov", "Nov"). */
+export const shortMonthName = (month, locale) => {
+  const { year, monthNumber } = parseMonth(month);
+  const date = new Date(Date.UTC(year, monthNumber - 1, 15));
+  return formatLocaleDate(date, locale, { month: 'short', timeZone: 'UTC' }) ?? '';
+};
+
+/** The month in four stretches of days: 1–7, 8–14, 15–21 and 22 to the end. */
+export const monthWeeks = (month) => {
+  const last = daysInMonth(month);
+  return [[1, 7], [8, 14], [15, 21], [22, last]].map(([from, to]) => ({ from, to }));
+};
+
+/** Index into `monthWeeks` for a day of the month. */
+export const weekOfDay = (day) => Math.min(3, Math.floor((day - 1) / 7));

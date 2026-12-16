@@ -4,6 +4,7 @@
     --monthly-story-sand: #d6beae;
     --monthly-story-paper: #f4f2f0;
     --monthly-story-clay: #b8603e;
+    --monthly-story-cream: #fbf6ee;
     --monthly-story-serif: Georgia, 'Times New Roman', serif;
 
     position: fixed;
@@ -299,4 +300,186 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+}
+
+.monthly-story button.monthly-story__button--ghost {
+    background: transparent;
+    border: 1.5px solid rgba(244, 242, 240, 0.6);
+    color: var(--monthly-story-paper);
+}
+
+/* Bridge */
+.monthly-story__bridge {
+    align-items: center;
+    justify-content: center;
+    background: var(--monthly-story-sand);
+    color: var(--monthly-story-espresso);
+}
+
+.monthly-story__bridge :where(h2, p) {
+    text-align: center;
+}
+
+.monthly-story__rings {
+    width: 160px;
+    height: 160px;
+    margin-bottom: 34px;
+}
+
+.monthly-story__rings i {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 2px solid var(--monthly-story-accent);
+    opacity: 0.6;
+}
+
+.monthly-story__rings i:nth-child(2) { inset: 24px; opacity: 0.8; }
+.monthly-story__rings i:nth-child(3) { inset: 50px; background: var(--monthly-story-accent); opacity: 1; }
+
+.monthly-story__bridge-title {
+    font-size: 2.1rem;
+    font-weight: 900;
+    line-height: 1.05;
+    text-wrap: balance;
+}
+
+.monthly-story__bridge-lead {
+    max-width: 26ch;
+    margin-top: 14px;
+    font-size: 1rem;
+    line-height: 1.45;
+}
+
+.monthly-story__dots {
+    display: flex;
+    gap: 7px;
+    margin-top: 24px;
+}
+
+.monthly-story__dots i {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--monthly-story-accent);
+}
+
+.monthly-story__dots i:nth-child(2) { opacity: 0.6; }
+.monthly-story__dots i:nth-child(3) { opacity: 0.3; }
+
+.monthly-story__dots--wait i {
+    opacity: 1;
+    animation: monthly-story-pulse 1.2s ease-in-out infinite;
+}
+
+.monthly-story__dots--wait i:nth-child(2) { animation-delay: 0.2s; }
+.monthly-story__dots--wait i:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes monthly-story-pulse {
+    0%, 100% { opacity: 0.25; transform: scale(0.85); }
+    50% { opacity: 1; transform: scale(1.1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .monthly-story__dots--wait i {
+        animation: none;
+    }
+}
+
+/* Recurring Pattern */
+.monthly-story__pattern {
+    background: var(--monthly-story-paper);
+    color: var(--monthly-story-espresso);
+}
+
+.monthly-story__pattern-index {
+    margin-top: 26px;
+    font-size: 1.4rem;
+    font-weight: 900;
+    color: var(--monthly-story-accent);
+}
+
+.monthly-story__pattern-title {
+    margin-top: 18px;
+    font-size: 2rem;
+    font-weight: 900;
+    line-height: 1.08;
+    text-wrap: balance;
+}
+
+.monthly-story__pattern-detail {
+    margin-top: 14px;
+    font-size: 1rem;
+    line-height: 1.55;
+}
+
+.monthly-story__strip {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.monthly-story__strip-row {
+    display: grid;
+    gap: 5px;
+}
+
+.monthly-story__strip-row i {
+    aspect-ratio: 1;
+    max-width: 22px;
+    border-radius: 50%;
+    border: 1.5px solid var(--monthly-story-sand);
+}
+
+.monthly-story__strip-row i.monthly-story__strip-dot--on {
+    background: var(--monthly-story-clay);
+    border-color: var(--monthly-story-clay);
+}
+
+.monthly-story__strip span {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--monthly-story-accent);
+}
+
+/* The full reflection, as a scrolling letter */
+.monthly-story__letter {
+    background: var(--monthly-story-cream);
+    color: var(--monthly-story-espresso);
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+}
+
+.monthly-story__letter-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-top: 18px;
+    padding: 4px 2px 24px 0;
+    font-family: var(--monthly-story-serif);
+    font-size: 1.12rem;
+    line-height: 1.6;
+    user-select: text;
+    -webkit-user-select: text;
+    mask-image: linear-gradient(to bottom, #000 88%, transparent);
+}
+
+.monthly-story__letter-body p:first-child {
+    font-size: 1.3rem;
+    line-height: 1.5;
+    color: var(--monthly-story-accent);
+}
+
+.monthly-story__letter-hint {
+    padding-top: 10px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #8a7b70;
+}
+
+.monthly-story .monthly-story__letter-hint {
+    text-align: center;
 }
