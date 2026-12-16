@@ -1,10 +1,23 @@
 import pool from '../db/db.js';
-import { countJournalEntriesInRange } from '../journalSummaries/journalSummaries.service.js';
+import {
+  countJournalEntriesInRange,
+  listJournalEntriesInRange,
+} from '../journalSummaries/journalSummaries.service.js';
+import { getZonedParts } from '../journalSummaries/summaryWeek.js';
 import { journalMessage } from '../i18n/journalMessages.js';
 import { localeFromRequest } from '../i18n/locale.js';
 import { buildMonthFacts } from './monthFacts.js';
-import { listEntryTimesInRange } from './monthlyReflections.service.js';
-import { getOpenReflectionMonth } from './reflectionMonth.js';
+import { generateMonthlyReflectionContent } from './monthlyReflections.generation.js';
+import {
+  getMonthlyReflectionForUser,
+  listEntryTimesInRange,
+  upsertMonthlyReflection,
+} from './monthlyReflections.service.js';
+import {
+  getOpenReflectionMonth,
+  MIN_ENTRIES_FOR_MONTHLY_REFLECTION,
+  MONTHLY_REFLECTION_GENERATIONS,
+} from './reflectionMonth.js';
 
 const dbFor = (req) => req.db ?? pool;
 
@@ -31,6 +44,190 @@ export const getCurrentMonthlyReflectionFacts = async (req, res) => {
     console.error('[monthly-reflections GET facts]', err);
     return res.status(500).json({
       message: journalMessage(localeFromRequest(req), 'monthlyReflectionLoadFailed'),
+    });
+  }
+};
+
+const MAX_REFLECTION_TOPICS = 5;
+
+const buildQuota = (used) => ({
+  limit: MONTHLY_REFLECTION_GENERATIONS,
+  used,
+  remaining: Math.max(MONTHLY_REFLECTION_GENERATIONS - used, 0),
+});
+
+const availabilityFor = (used, entryCount) => {
+  if (used >= MONTHLY_REFLECTION_GENERATIONS) {
+    return { canGenerate: false, reason: 'quota_exhausted' };
+  }
+  if (entryCount < MIN_ENTRIES_FOR_MONTHLY_REFLECTION) {
+    return { canGenerate: false, reason: 'not_enough_entries' };
+  }
+  return { canGenerate: true, reason: null };
+};
+
+/** Topic tags of the month's entries, most used first. */
+const topicCounts = (entries) => {
+  const counts = new Map();
+  for (const entry of entries) {
+    for (const topic of entry.topics ?? []) counts.set(topic, (counts.get(topic) ?? 0) + 1);
+  }
+  return [...counts]
+    .map(([topic, count]) => ({ topic, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, MAX_REFLECTION_TOPICS);
+};
+
+/**
+ * What the client sees of a stored reflection. Pattern entries become
+ * positions in the month's entry list (one dot per entry), and "N of M"
+ * is counted here, never taken from the model.
+ */
+const toReflectionPayload = (stored) => {
+  if (!stored) return null;
+  const position = new Map(stored.entries.map((entry, i) => [entry.id, i]));
+  return {
+    month: stored.month,
+    locale: stored.locale,
+    opening: stored.opening,
+    body: stored.body,
+    entryCount: stored.entries.length,
+    entryDays: stored.entries.map((entry) => entry.day),
+    topics: topicCounts(stored.entries),
+    patterns: stored.patterns.map((pattern) => {
+      const entryPositions = pattern.entryIds
+        .map((id) => position.get(id))
+        .filter((i) => i !== undefined)
+        .sort((a, b) => a - b);
+      return {
+        title: pattern.title,
+        detail: pattern.detail,
+        entryCount: entryPositions.length,
+        entryPositions,
+      };
+    }),
+    generatedAt: stored.updatedAt,
+  };
+};
+
+const currentPayload = ({ open, stored, entryCount }) => {
+  const used = stored?.generationCount ?? 0;
+  return {
+    month: open.month,
+    timezone: open.timezone,
+    availability: availabilityFor(used, entryCount),
+    quota: buildQuota(used),
+    entryCount,
+    minEntries: MIN_ENTRIES_FOR_MONTHLY_REFLECTION,
+    reflection: toReflectionPayload(stored),
+  };
+};
+
+export const getCurrentMonthlyReflection = async (req, res) => {
+  const db = dbFor(req);
+  const userId = req.user.id;
+  try {
+    const open = getOpenReflectionMonth(new Date());
+    const [stored, entryCount] = await Promise.all([
+      getMonthlyReflectionForUser(userId, open.month, db),
+      countJournalEntriesInRange(userId, open.periodStart, open.periodEnd, db),
+    ]);
+    return res.status(200).json(currentPayload({ open, stored, entryCount }));
+  } catch (err) {
+    console.error('[monthly-reflections GET current]', err);
+    return res.status(500).json({
+      message: journalMessage(localeFromRequest(req), 'monthlyReflectionLoadFailed'),
+    });
+  }
+};
+
+const sendGenerationFailure = (res, locale, err) => {
+  if (err.code === 'missing_hf_token') {
+    return res.status(503).json({ message: journalMessage(locale, 'summaryServiceUnconfigured') });
+  }
+  if (err.code === 'summary_timeout') {
+    return res.status(504).json({
+      code: 'monthly_reflection_timeout',
+      message: journalMessage(locale, 'monthlyReflectionTimeout'),
+    });
+  }
+  return res.status(502).json({
+    code: 'monthly_reflection_failed',
+    message: journalMessage(locale, 'monthlyReflectionGenerateFailed'),
+  });
+};
+
+const quotaExhausted = (res, locale) =>
+  res.status(429).json({
+    code: 'monthly_reflection_quota_exhausted',
+    message: journalMessage(locale, 'monthlyReflectionQuotaExhausted'),
+  });
+
+/** Model call 1 for the open month: checks quota and entries, then stores the reflection. */
+export const postCurrentMonthlyReflection = async (req, res) => {
+  const db = dbFor(req);
+  const userId = req.user.id;
+  const locale = localeFromRequest(req);
+  try {
+    const open = getOpenReflectionMonth(new Date());
+    const existing = await getMonthlyReflectionForUser(userId, open.month, db);
+    if ((existing?.generationCount ?? 0) >= MONTHLY_REFLECTION_GENERATIONS) {
+      return quotaExhausted(res, locale);
+    }
+
+    const entries = await listJournalEntriesInRange(userId, open.periodStart, open.periodEnd, db);
+    if (entries.length < MIN_ENTRIES_FOR_MONTHLY_REFLECTION) {
+      return res.status(422).json({
+        code: 'monthly_reflection_need_entries',
+        message: journalMessage(locale, 'monthlyReflectionNeedEntries', {
+          minEntries: MIN_ENTRIES_FOR_MONTHLY_REFLECTION,
+        }),
+        entryCount: entries.length,
+        minEntries: MIN_ENTRIES_FOR_MONTHLY_REFLECTION,
+      });
+    }
+
+    const abort = new AbortController();
+    const onClose = () => abort.abort();
+    req.on('close', onClose);
+    let generated;
+    try {
+      generated = await generateMonthlyReflectionContent({
+        entries,
+        month: open.month,
+        locale,
+        signal: abort.signal,
+        complete: req.reflectionCompletion,
+      });
+    } catch (genErr) {
+      console.error('[monthly-reflections POST generate]', genErr);
+      return sendGenerationFailure(res, locale, genErr);
+    } finally {
+      req.removeListener('close', onClose);
+    }
+
+    const stored = await upsertMonthlyReflection({
+      userId,
+      month: open.month,
+      locale,
+      opening: generated.opening,
+      body: generated.body,
+      entries: entries.map((entry) => ({
+        id: entry.id,
+        day: getZonedParts(new Date(entry.createdAt), open.timezone).day,
+        topics: entry.topics,
+      })),
+      patterns: generated.patterns,
+      limit: MONTHLY_REFLECTION_GENERATIONS,
+      modelId: generated.modelId,
+    }, db);
+    if (!stored) return quotaExhausted(res, locale);
+
+    return res.status(201).json(currentPayload({ open, stored, entryCount: entries.length }));
+  } catch (err) {
+    console.error('[monthly-reflections POST current]', err);
+    return res.status(500).json({
+      message: journalMessage(locale, 'monthlyReflectionCreateFailed'),
     });
   }
 };

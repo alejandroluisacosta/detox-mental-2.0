@@ -37,3 +37,9 @@ export const getOpenReflectionMonth = (now = new Date(), timeZone = SUMMARY_TIME
     timezone: timeZone,
   };
 };
+
+/** Generating a Monthly Reflection needs at least this many entries in the month. */
+export const MIN_ENTRIES_FOR_MONTHLY_REFLECTION = 2;
+
+/** Generations allowed per user per month. Reading a stored reflection is free. */
+export const MONTHLY_REFLECTION_GENERATIONS = 2;

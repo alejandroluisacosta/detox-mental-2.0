@@ -27,7 +27,7 @@ const combinedSignal = (signal) => {
 };
 
 /** Default model call: Hugging Face chat completion, returning the raw text. */
-const huggingFaceCompletion = async ({ messages, maxTokens, signal, modelId }) => {
+export const huggingFaceCompletion = async ({ messages, maxTokens, signal, modelId }) => {
   if (!process.env.HF_TOKEN) {
     const err = new Error('missing_hf_token');
     err.code = 'missing_hf_token';

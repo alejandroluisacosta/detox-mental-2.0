@@ -13,3 +13,76 @@ export const listEntryTimesInRange = async (userId, periodStart, periodEnd, db =
   );
   return rows.map((row) => new Date(row.created_at));
 };
+
+const REFLECTION_COLUMNS = `id, user_id, month, locale, generation_count, opening, body,
+  entries, patterns, model_id, created_at, updated_at`;
+
+const mapReflectionRow = (row) => ({
+  id: row.id,
+  month: row.month,
+  locale: row.locale,
+  generationCount: row.generation_count,
+  opening: row.opening,
+  body: row.body,
+  entries: row.entries ?? [],
+  patterns: row.patterns ?? [],
+  modelId: row.model_id,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
+
+/** The user's stored Monthly Reflection for `month` (YYYY-MM), or null. */
+export const getMonthlyReflectionForUser = async (userId, month, db = pool) => {
+  const { rows } = await db.query(
+    `SELECT ${REFLECTION_COLUMNS}
+     FROM monthly_reflections
+     WHERE user_id = $1 AND month = $2`,
+    [userId, month],
+  );
+  return rows[0] ? mapReflectionRow(rows[0]) : null;
+};
+
+/**
+ * Store a generated reflection, replacing the month's previous one and
+ * counting the generation. Returns null when the month's quota is spent.
+ */
+export const upsertMonthlyReflection = async ({
+  userId,
+  month,
+  locale,
+  opening,
+  body,
+  entries,
+  patterns,
+  limit,
+  modelId,
+}, db = pool) => {
+  const { rows } = await db.query(
+    `INSERT INTO monthly_reflections (
+       user_id, month, locale, opening, body, entries, patterns, model_id
+     ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $9)
+     ON CONFLICT (user_id, month) DO UPDATE SET
+       locale = EXCLUDED.locale,
+       opening = EXCLUDED.opening,
+       body = EXCLUDED.body,
+       entries = EXCLUDED.entries,
+       patterns = EXCLUDED.patterns,
+       model_id = EXCLUDED.model_id,
+       generation_count = monthly_reflections.generation_count + 1,
+       updated_at = NOW()
+     WHERE monthly_reflections.generation_count < $8
+     RETURNING ${REFLECTION_COLUMNS}`,
+    [
+      userId,
+      month,
+      locale,
+      opening,
+      body,
+      JSON.stringify(entries),
+      JSON.stringify(patterns),
+      limit,
+      modelId,
+    ],
+  );
+  return rows[0] ? mapReflectionRow(rows[0]) : null;
+};

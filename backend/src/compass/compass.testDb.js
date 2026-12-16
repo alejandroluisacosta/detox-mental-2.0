@@ -1,11 +1,12 @@
 import crypto from 'node:crypto';
 
 /**
- * In-memory stand-in for the Compass tables (and the journal summary tables the
- * summary controller touches). It enforces what Postgres enforces for these
+ * In-memory stand-in for the Compass tables (and the journal summary and
+ * monthly reflection tables their controllers touch). It enforces what Postgres enforces for these
  * queries: user_id scoping, the per-kind cap in the conditional INSERT, CHECK
  * constraints, ON DELETE CASCADE from items to suggestions, the dismissed_at
- * window, UUID syntax, and transaction rollback.
+ * window, UUID syntax, ORDER BY on entry lists, the unique (user, month)
+ * monthly reflection with its conditional upsert, and transaction rollback.
  */
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,6 +36,7 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
     summaries: [],
     entries: [],
     attempts: [],
+    monthlyReflections: [],
   };
   let snapshot = null;
   const statements = [];
@@ -226,6 +228,7 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
       return {
         rows: state.entries
           .filter((e) => e.user_id === userId && e.created_at >= start && e.created_at < end)
+          .sort((a, b) => a.created_at - b.created_at)
           .map(clone),
       };
     }
@@ -326,6 +329,55 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
       return { rows: [clone(row)] };
     }
 
+    // ---- monthly_reflections ----
+    if (/^SELECT .* FROM monthly_reflections WHERE user_id = \$1 AND month = \$2$/.test(text)) {
+      const [userId, month] = params;
+      const row = state.monthlyReflections.find((r) => r.user_id === userId && r.month === month);
+      return { rows: row ? [clone(row)] : [] };
+    }
+    if (/^INSERT INTO monthly_reflections .* ON CONFLICT \(user_id, month\) DO UPDATE .* WHERE monthly_reflections.generation_count < \$8 RETURNING/.test(text)) {
+      const [userId, month, locale, opening, body, entries, patterns, limit, modelId] = params;
+      if (!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month)) throw pgError('23514', 'month format');
+      for (const value of [opening, body]) {
+        if (typeof value !== 'string' || value.trim().length === 0) {
+          throw pgError('23514', 'violates check constraint not_empty');
+        }
+      }
+      // JSONB parameters arrive as JSON text, as node-postgres sends them.
+      const parsedEntries = JSON.parse(entries);
+      const parsedPatterns = JSON.parse(patterns);
+      if (!Array.isArray(parsedEntries) || !Array.isArray(parsedPatterns)) {
+        throw pgError('23514', 'violates check constraint is_array');
+      }
+      const fields = {
+        locale,
+        opening,
+        body,
+        entries: parsedEntries,
+        patterns: parsedPatterns,
+        model_id: modelId,
+        updated_at: clock(),
+      };
+      const existing = state.monthlyReflections.find(
+        (r) => r.user_id === userId && r.month === month,
+      );
+      if (existing) {
+        if (existing.generation_count >= limit) return { rows: [] };
+        Object.assign(existing, fields, { generation_count: existing.generation_count + 1 });
+        return { rows: [clone(existing)] };
+      }
+      const row = {
+        id: crypto.randomUUID(),
+        user_id: userId,
+        month,
+        ...fields,
+        generation_count: 1,
+        created_at: clock(),
+      };
+      state.monthlyReflections.push(row);
+      return { rows: [clone(row)] };
+    }
+
     throw new Error(`memoryCompassDb: unexpected query: ${text}`);
   };
 
@@ -413,6 +465,9 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
       const row = { id: crypto.randomUUID(), user_id: userId, content, topics, created_at: createdAt };
       state.entries.push(row);
       return row;
+    },
+    deleteEntry(entryId) {
+      state.entries = state.entries.filter((e) => e.id !== entryId);
     },
   };
   return db;

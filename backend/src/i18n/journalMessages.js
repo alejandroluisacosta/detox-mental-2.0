@@ -35,6 +35,14 @@ const messages = {
     invalidImage: 'The file does not appear to be a valid image.',
     summaryLoadFailed: 'Error loading the summary.',
     monthlyReflectionLoadFailed: 'Error loading your monthly reflection.',
+    monthlyReflectionNeedEntries:
+      'You need at least {minEntries} entries this month for your monthly reflection.',
+    monthlyReflectionQuotaExhausted:
+      'You have used both monthly reflections for this month.',
+    monthlyReflectionTimeout: 'Your monthly reflection took too long to write.',
+    monthlyReflectionGenerateFailed:
+      'Could not write your monthly reflection. Try again in a few moments.',
+    monthlyReflectionCreateFailed: 'Error creating your monthly reflection.',
     needEntries:
       'You need at least {minEntries} entries in the last 7 days to create the summary.',
     summaryServiceUnconfigured: 'The summary service is not configured.',
@@ -110,6 +118,14 @@ const messages = {
     invalidImage: 'El archivo no parece ser una imagen válida.',
     summaryLoadFailed: 'Error al cargar el resumen.',
     monthlyReflectionLoadFailed: 'Error al cargar tu reflexión mensual.',
+    monthlyReflectionNeedEntries:
+      'Necesitas al menos {minEntries} entradas este mes para tu reflexión mensual.',
+    monthlyReflectionQuotaExhausted:
+      'Ya has usado las dos reflexiones mensuales de este mes.',
+    monthlyReflectionTimeout: 'Tu reflexión mensual tardó demasiado en escribirse.',
+    monthlyReflectionGenerateFailed:
+      'No se pudo escribir tu reflexión mensual. Inténtalo de nuevo en unos momentos.',
+    monthlyReflectionCreateFailed: 'Error al crear tu reflexión mensual.',
     needEntries:
       'Necesitas al menos {minEntries} entradas en los últimos 7 días para crear el resumen.',
     summaryServiceUnconfigured: 'El servicio de resumen no está configurado.',
