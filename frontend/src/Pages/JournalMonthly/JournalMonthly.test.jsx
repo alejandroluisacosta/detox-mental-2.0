@@ -79,8 +79,31 @@ const fullFacts = () => {
   return payload;
 };
 
-const respondWith = (payload) =>
-  apiFetch.mockResolvedValue({ ok: true, json: async () => payload });
+const FACTS_PATH = '/auth/me/monthly-reflections/current/facts';
+const ACK_PATH = '/auth/me/monthly-reflections/acknowledgement';
+
+const json = (payload, ok = true) => ({ ok, json: async () => payload });
+
+// Routes requests the way the backend does: facts, and the per-user
+// acknowledgement that a POST sets.
+const respondWith = (payload, { acknowledged = true, acknowledgeFails = false } = {}) => {
+  let serverAcknowledged = acknowledged;
+  apiFetch.mockImplementation(async (path, options = {}) => {
+    if (path === FACTS_PATH) return json(payload);
+    if (path === ACK_PATH && (options.method ?? 'GET') === 'GET') {
+      return json({ acknowledged: serverAcknowledged });
+    }
+    if (path === ACK_PATH && options.method === 'POST') {
+      if (acknowledgeFails) return json({ message: 'down' }, false);
+      serverAcknowledged = true;
+      return json({ acknowledged: true });
+    }
+    throw new Error(`unexpected request ${options.method ?? 'GET'} ${path}`);
+  });
+};
+
+const ackRequests = () =>
+  apiFetch.mock.calls.filter(([path, options]) => path === ACK_PATH && options?.method === 'POST');
 
 const renderMonthly = (locale = 'en') => {
   writeStoredLocale(locale);
@@ -131,7 +154,7 @@ describe('JournalMonthly', () => {
     respondWith(factsPayload());
     renderMonthly();
     await screen.findByRole('dialog', { name: 'Your November' });
-    expect(apiFetch).toHaveBeenCalledWith('/auth/me/monthly-reflections/current/facts');
+    expect(apiFetch).toHaveBeenCalledWith(FACTS_PATH);
     expect(within(story()).getByText('A mirror of what you wrote this month.')).toBeTruthy();
   });
 
@@ -343,6 +366,72 @@ describe('JournalMonthly', () => {
     key('ArrowRight');
     expect(within(story()).getByText('«lluvia»')).toBeTruthy();
     expect(within(story()).queryByLabelText('Entries by topic')).toBeNull();
+  });
+
+  test('before the first story, asks for the not-therapy acknowledgement and saves it on the server', async () => {
+    respondWith(factsPayload(), { acknowledged: false });
+    renderMonthly();
+    const notice = await screen.findByRole('dialog', { name: 'Before your first monthly reflection' });
+    expect(screen.queryByRole('dialog', { name: 'Your November' })).toBeNull();
+
+    fireEvent.click(within(notice).getByRole('button', { name: 'Got it' }));
+
+    await screen.findByRole('dialog', { name: 'Your November' });
+    expect(screen.queryByRole('dialog', { name: 'Before your first monthly reflection' })).toBeNull();
+    expect(ackRequests()).toHaveLength(1);
+  });
+
+  test('shows the acknowledgement in Spanish with an "Entendido" button', async () => {
+    respondWith(factsPayload(), { acknowledged: false });
+    renderMonthly('es');
+    const notice = await screen.findByRole('dialog', { name: 'Antes de tu primera reflexión mensual' });
+    expect(within(notice).getByText(/024/)).toBeTruthy();
+    fireEvent.click(within(notice).getByRole('button', { name: 'Entendido' }));
+    await screen.findByRole('dialog', { name: 'Tu noviembre' });
+  });
+
+  test('once acknowledged, the story opens directly and nothing is sent', async () => {
+    respondWith(factsPayload(), { acknowledged: true });
+    renderMonthly();
+    await screen.findByRole('dialog', { name: 'Your November' });
+    expect(screen.queryByRole('dialog', { name: 'Before your first monthly reflection' })).toBeNull();
+    expect(ackRequests()).toHaveLength(0);
+  });
+
+  test('if saving the acknowledgement fails, the story stays closed and the user can retry', async () => {
+    respondWith(factsPayload(), { acknowledged: false, acknowledgeFails: true });
+    renderMonthly();
+    const notice = await screen.findByRole('dialog', { name: 'Before your first monthly reflection' });
+    fireEvent.click(within(notice).getByRole('button', { name: 'Got it' }));
+
+    expect(await within(notice).findByText('Could not save. Try again.')).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Your November' })).toBeNull();
+    expect(within(notice).getByRole('button', { name: 'Got it' })).toBeTruthy();
+  });
+
+  test('replaying before acknowledging still asks for the acknowledgement first', async () => {
+    respondWith(factsPayload(), { acknowledged: false });
+    renderMonthly();
+    await screen.findByRole('dialog', { name: 'Before your first monthly reflection' });
+    fireEvent.click(screen.getByRole('button', { name: /Watch your November as a story/ }));
+    expect(screen.queryByRole('dialog', { name: 'Your November' })).toBeNull();
+  });
+
+  test('with no entries there is no acknowledgement either', async () => {
+    respondWith(factsPayload({ entryCount: 0, daysWritten: [], previousMonthCount: 0, longestGap: 0 }), { acknowledged: false });
+    renderMonthly();
+    expect(await screen.findByText("You haven't written in November yet.")).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('the end slide carries the not-therapy notice', async () => {
+    respondWith(factsPayload());
+    renderMonthly('es');
+    await screen.findByRole('dialog');
+    key('ArrowRight');
+    key('ArrowRight');
+    expect(within(story()).getByText('Así fue tu noviembre')).toBeTruthy();
+    expect(within(story()).getByText(/No es terapia ni la sustituye/)).toBeTruthy();
   });
 
   test('shows an error when the facts cannot be loaded', async () => {

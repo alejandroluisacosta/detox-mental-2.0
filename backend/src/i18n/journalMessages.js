@@ -35,6 +35,7 @@ const messages = {
     invalidImage: 'The file does not appear to be a valid image.',
     summaryLoadFailed: 'Error loading the summary.',
     monthlyReflectionLoadFailed: 'Error loading your monthly reflection.',
+    monthlyReflectionAcknowledgeFailed: 'Could not save your acknowledgement. Try again.',
     needEntries:
       'You need at least {minEntries} entries in the last 7 days to create the summary.',
     summaryServiceUnconfigured: 'The summary service is not configured.',
@@ -110,6 +111,7 @@ const messages = {
     invalidImage: 'El archivo no parece ser una imagen válida.',
     summaryLoadFailed: 'Error al cargar el resumen.',
     monthlyReflectionLoadFailed: 'Error al cargar tu reflexión mensual.',
+    monthlyReflectionAcknowledgeFailed: 'No se pudo guardar tu confirmación. Inténtalo de nuevo.',
     needEntries:
       'Necesitas al menos {minEntries} entradas en los últimos 7 días para crear el resumen.',
     summaryServiceUnconfigured: 'El servicio de resumen no está configurado.',

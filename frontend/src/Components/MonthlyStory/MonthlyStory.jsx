@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '../../Context/LocaleContext.jsx';
+import NotTherapyNotice from '../NotTherapyNotice/NotTherapyNotice.jsx';
 import { lockBodyScroll } from '../../utils/bodyScrollLock.js';
 import { BCP47_BY_LOCALE, formatLocaleDate } from '../../utils/locale.js';
 import { daysInMonth, leadingBlankDays, monthName } from '../../utils/reflectionMonth.js';
@@ -219,6 +220,7 @@ const End = ({ month, onReplay }) => {
           {t('monthlyStory.replay')}
         </button>
       </div>
+      <NotTherapyNotice tone="light" />
     </div>
   );
 };
