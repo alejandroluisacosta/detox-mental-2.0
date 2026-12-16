@@ -1,3 +1,4 @@
+import { entryHash } from './entryLink.js';
 import { formatLocaleDate } from './locale.js';
 
 const parseMonth = (month) => {
@@ -44,7 +45,7 @@ export const formatDayMonth = (date, locale) =>
   formatLocaleDate(`${date}T12:00:00Z`, locale, { day: 'numeric', month: 'long', timeZone: 'UTC' }) ?? '';
 
 /** Where "Read the full entry" goes: that entry in the journal history. */
-export const entryHref = (entryId) => `/journal/history#entry-${encodeURIComponent(entryId)}`;
+export const entryHref = (entryId) => `/journal/history${entryHash(entryId)}`;
 
 /** Anchor of the Monthly Reflection's Compass suggestions; the story's end slide scrolls to it. */
 export const COMPASS_SUGGESTIONS_ID = 'monthly-compass-suggestions';

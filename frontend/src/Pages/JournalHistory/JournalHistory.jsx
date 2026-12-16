@@ -12,6 +12,7 @@ import { formatLocaleDate } from '../../utils/locale.js';
 import JournalConfirmModal from '../../Components/JournalConfirmModal/JournalConfirmModal.jsx';
 import JournalTopicsModal from '../../Components/JournalTopicsModal/JournalTopicsModal.jsx';
 import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
+import { entryAnchorId, entryIdFromHash } from '../../utils/entryLink.js';
 import './JournalHistory.css';
 
 const EXCERPT_WORD_COUNT = 40;
@@ -34,19 +35,7 @@ const getExcerpt = (content) => {
   return `${words.slice(0, EXCERPT_WORD_COUNT).join(' ')}…`;
 };
 
-/** `#entry-<id>` (from a reflection's "Read the full entry") names one entry. */
-const ENTRY_HASH_PREFIX = '#entry-';
-const linkedEntryId = () => {
-  const { hash } = window.location;
-  if (!hash.startsWith(ENTRY_HASH_PREFIX)) return null;
-  try {
-    return decodeURIComponent(hash.slice(ENTRY_HASH_PREFIX.length)) || null;
-  } catch {
-    return null;
-  }
-};
-
-const entryAnchorId = (entryId) => `entry-${entryId}`;
+const linkedEntryId = () => entryIdFromHash(window.location.hash);
 
 const JournalHistory = () => {
   const { user, status } = useAuth();
