@@ -11,6 +11,7 @@ import { useAuth } from '../../Context/AuthContext.jsx';
 import { useDemoMode } from '../../Context/DemoModeContext.jsx';
 import { useLocale } from '../../Context/LocaleContext.jsx';
 import { apiFetch } from '../../api/client.js';
+import { fetchCurrentMonthlyReflection } from '../../api/monthlyReflections.js';
 import { getDemoSummaryPayload } from '../../data/demoJournal.js';
 import { emitToast } from '../../lib/toastBus.js';
 import JournalSummaryLoadingScreen from '../../Components/JournalSummaryLoadingScreen/JournalSummaryLoadingScreen.jsx';
@@ -139,10 +140,8 @@ const JournalSummary = () => {
       return undefined;
     }
     let cancelled = false;
-    Promise.resolve(apiFetch('/auth/me/monthly-reflections/current'))
-      .then(async (res) => {
-        if (!res?.ok) return;
-        const data = await res.json();
+    fetchCurrentMonthlyReflection()
+      .then((data) => {
         if (!cancelled) setMonthlyNew(Boolean(!data?.reflection && data?.availability?.canGenerate));
       })
       .catch(() => {});

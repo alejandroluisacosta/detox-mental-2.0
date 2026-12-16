@@ -10,13 +10,14 @@ import ReflectionsToggle from '../../Components/ReflectionsToggle/ReflectionsTog
 import WriteComposer from '../../Components/WriteComposer/WriteComposer.jsx';
 import { useAuth } from '../../Context/AuthContext.jsx';
 import { useLocale } from '../../Context/LocaleContext.jsx';
-import { apiFetch } from '../../api/client.js';
+import {
+  acknowledgeNotTherapy,
+  fetchCurrentMonthlyReflection,
+  fetchMonthlyFacts,
+  generateMonthlyReflection,
+} from '../../api/monthlyReflections.js';
 import { COMPASS_SUGGESTIONS_ID, monthName } from '../../utils/reflectionMonth.js';
 import './JournalMonthly.css';
-
-const FACTS_PATH = '/auth/me/monthly-reflections/current/facts';
-const ACK_PATH = '/auth/me/monthly-reflections/acknowledgement';
-const CURRENT_PATH = '/auth/me/monthly-reflections/current';
 
 /** 'none' | 'pending' | 'ready' | 'failed', as the story's bridge reads it. */
 const reflectionStatusOf = (current, generation) => {
@@ -28,10 +29,7 @@ const reflectionStatusOf = (current, generation) => {
 // The current reflection is optional for the page: without it the story still
 // shows the facts. Its acknowledgement state then reads as false, so the user is
 // asked again rather than skipping the not-therapy notice.
-const loadCurrent = () =>
-  apiFetch(CURRENT_PATH)
-    .then(async (response) => (response.ok ? response.json() : null))
-    .catch(() => null);
+const loadCurrent = () => fetchCurrentMonthlyReflection().catch(() => null);
 
 const JournalMonthly = () => {
   const { user, status: authStatus } = useAuth();
@@ -56,10 +54,7 @@ const JournalMonthly = () => {
     setState({ status: 'loading', data: null });
     // The story waits for the current reflection, so a flagged one never flashes it.
     Promise.all([
-      apiFetch(FACTS_PATH).then(async (response) => {
-        if (!response.ok) throw new Error('facts request failed');
-        return response.json();
-      }),
+      fetchMonthlyFacts(),
       loadCurrent(),
     ])
       .then(([data, currentData]) => {
@@ -90,10 +85,8 @@ const JournalMonthly = () => {
     if (!shouldGenerate || generationStarted.current) return;
     generationStarted.current = true;
     setGeneration({ status: 'pending', message: null });
-    apiFetch(CURRENT_PATH, { method: 'POST' })
-      .then(async (response) => {
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.message || '');
+    generateMonthlyReflection()
+      .then((data) => {
         setCurrent(data);
         setGeneration({ status: 'done', message: null });
       })
@@ -130,8 +123,7 @@ const JournalMonthly = () => {
   const acknowledge = async () => {
     setAckState({ open: true, pending: true, failed: false });
     try {
-      const response = await apiFetch(ACK_PATH, { method: 'POST' });
-      if (!response.ok) throw new Error('acknowledgement request failed');
+      await acknowledgeNotTherapy();
       setAcknowledged(true);
       setAckState({ open: false, pending: false, failed: false });
       setStoryOpen(true);
