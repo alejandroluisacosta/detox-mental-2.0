@@ -74,8 +74,8 @@ const PendingCard = ({ suggestion, busy, onAccept, onEdit, onDismiss, t }) => {
   );
 };
 
-/** "For your Compass": the summary's suggestions, each pending, accepted, or dismissed. */
-const CompassSuggestions = ({ suggestions, busyId, onAccept, onEdit, onDismiss }) => {
+/** "For your Compass": a reflection's suggestions, each pending, accepted, or dismissed. */
+const CompassSuggestions = ({ suggestions, lead, busyId, onAccept, onEdit, onDismiss }) => {
   const { t } = useLocale();
   if (!Array.isArray(suggestions) || suggestions.length === 0) return null;
 
@@ -86,7 +86,7 @@ const CompassSuggestions = ({ suggestions, busyId, onAccept, onEdit, onDismiss }
           <CompassIcon className="compass-suggestions__icon" />
           {t('summary.compassHeading')}
         </h2>
-        <p className="compass-suggestions__lead">{t('summary.compassLead')}</p>
+        <p className="compass-suggestions__lead">{lead ?? t('summary.compassLead')}</p>
       </div>
       <ul className="compass-suggestions__list">
         {suggestions.map((suggestion) => (

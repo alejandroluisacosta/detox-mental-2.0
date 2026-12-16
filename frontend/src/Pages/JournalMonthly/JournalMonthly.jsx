@@ -9,7 +9,7 @@ import ReflectionsToggle from '../../Components/ReflectionsToggle/ReflectionsTog
 import { useAuth } from '../../Context/AuthContext.jsx';
 import { useLocale } from '../../Context/LocaleContext.jsx';
 import { apiFetch } from '../../api/client.js';
-import { monthName } from '../../utils/reflectionMonth.js';
+import { COMPASS_SUGGESTIONS_ID, monthName } from '../../utils/reflectionMonth.js';
 import './JournalMonthly.css';
 
 const FACTS_PATH = '/auth/me/monthly-reflections/current/facts';
@@ -38,6 +38,9 @@ const JournalMonthly = () => {
   const [ackState, setAckState] = useState({ open: false, pending: false, failed: false });
   const [current, setCurrent] = useState(null);
   const [generation, setGeneration] = useState({ status: 'idle', message: null });
+  // Suggestions the user accepted or dismissed on the page, so the story counts only the rest.
+  const [settledSuggestions, setSettledSuggestions] = useState(() => new Set());
+  const [scrollToSuggestions, setScrollToSuggestions] = useState(false);
   // Generating spends quota: start it at most once per visit, even if effects re-run.
   const generationStarted = useRef(false);
 
@@ -99,6 +102,22 @@ const JournalMonthly = () => {
 
   const closeStory = useCallback(() => setStoryOpen(false), []);
 
+  const reviewSuggestions = useCallback(() => {
+    setStoryOpen(false);
+    setScrollToSuggestions(true);
+  }, []);
+
+  // Scroll once the story has closed and released the page.
+  useEffect(() => {
+    if (!scrollToSuggestions || storyOpen) return;
+    setScrollToSuggestions(false);
+    document.getElementById(COMPASS_SUGGESTIONS_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [scrollToSuggestions, storyOpen]);
+
+  const settleSuggestion = useCallback((suggestion) => {
+    setSettledSuggestions((prev) => new Set(prev).add(suggestion.id));
+  }, []);
+
   const openStory = () => {
     if (acknowledged) setStoryOpen(true);
     else setAckState({ open: true, pending: false, failed: false });
@@ -121,6 +140,10 @@ const JournalMonthly = () => {
   const month = data ? monthName(data.month, locale) : '';
   const hasEntries = data?.facts.count.entryCount > 0;
   const reflection = current?.reflection ?? null;
+  const compassSuggestions = current?.compassSuggestions ?? [];
+  const pendingSuggestionCount = compassSuggestions.filter(
+    (suggestion) => !settledSuggestions.has(suggestion.id),
+  ).length;
   // A reflection that can be generated but hasn't been is waiting to be opened.
   const monthlyNew = Boolean(current && !reflection && current.availability?.canGenerate);
 
@@ -184,7 +207,14 @@ const JournalMonthly = () => {
           </p>
         )}
 
-        {data && reflection && <MonthlyReflection month={data.month} reflection={reflection} />}
+        {data && reflection && (
+          <MonthlyReflection
+            month={data.month}
+            reflection={reflection}
+            compassSuggestions={compassSuggestions}
+            onSuggestionSettled={settleSuggestion}
+          />
+        )}
       </main>
 
       {ackState.open && (
@@ -203,6 +233,8 @@ const JournalMonthly = () => {
           reflectionStatus={reflectionStatusOf(current, generation)}
           onClose={closeStory}
           onOpenPage={reflection ? closeStory : undefined}
+          suggestionCount={reflection ? pendingSuggestionCount : 0}
+          onReviewSuggestions={reviewSuggestions}
         />
       )}
     </div>
