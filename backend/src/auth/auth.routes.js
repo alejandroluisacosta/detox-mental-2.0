@@ -41,6 +41,8 @@ import {
   getCurrentMonthlyReflection,
   getCurrentMonthlyReflectionFacts,
   postCurrentMonthlyReflection,
+  getMonthlyReflectionAcknowledgement,
+  postMonthlyReflectionAcknowledgement,
 } from '../monthlyReflections/monthlyReflections.controller.js';
 import { requireAuth } from './auth.middleware.js';
 
@@ -104,6 +106,16 @@ router.get(
   '/me/monthly-reflections/current/facts',
   requireAuth,
   getCurrentMonthlyReflectionFacts,
+);
+router.get(
+  '/me/monthly-reflections/acknowledgement',
+  requireAuth,
+  getMonthlyReflectionAcknowledgement,
+);
+router.post(
+  '/me/monthly-reflections/acknowledgement',
+  requireAuth,
+  postMonthlyReflectionAcknowledgement,
 );
 router.get('/me/compass', requireAuth, getCompass);
 router.post('/me/compass/items', requireAuth, postCompassItem);

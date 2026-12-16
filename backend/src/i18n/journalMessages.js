@@ -43,6 +43,7 @@ const messages = {
     monthlyReflectionGenerateFailed:
       'Could not write your monthly reflection. Try again in a few moments.',
     monthlyReflectionCreateFailed: 'Error creating your monthly reflection.',
+    monthlyReflectionAcknowledgeFailed: 'Could not save your acknowledgement. Try again.',
     needEntries:
       'You need at least {minEntries} entries in the last 7 days to create the summary.',
     summaryServiceUnconfigured: 'The summary service is not configured.',
@@ -126,6 +127,7 @@ const messages = {
     monthlyReflectionGenerateFailed:
       'No se pudo escribir tu reflexión mensual. Inténtalo de nuevo en unos momentos.',
     monthlyReflectionCreateFailed: 'Error al crear tu reflexión mensual.',
+    monthlyReflectionAcknowledgeFailed: 'No se pudo guardar tu confirmación. Inténtalo de nuevo.',
     needEntries:
       'Necesitas al menos {minEntries} entradas en los últimos 7 días para crear el resumen.',
     summaryServiceUnconfigured: 'El servicio de resumen no está configurado.',

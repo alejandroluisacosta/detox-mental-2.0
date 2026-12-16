@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
+import MonthlyAcknowledgement from '../../Components/MonthlyAcknowledgement/MonthlyAcknowledgement.jsx';
 import MonthlyReflection from '../../Components/MonthlyReflection/MonthlyReflection.jsx';
 import MonthlyStory from '../../Components/MonthlyStory/MonthlyStory.jsx';
 import Navigation from '../../Components/Navigation/Navigation.jsx';
@@ -12,13 +13,8 @@ import { monthName } from '../../utils/reflectionMonth.js';
 import './JournalMonthly.css';
 
 const FACTS_PATH = '/auth/me/monthly-reflections/current/facts';
+const ACK_PATH = '/auth/me/monthly-reflections/acknowledgement';
 const CURRENT_PATH = '/auth/me/monthly-reflections/current';
-
-const getJson = async (path) => {
-  const response = await apiFetch(path);
-  if (!response.ok) throw new Error(`${path} failed`);
-  return response.json();
-};
 
 /** 'none' | 'pending' | 'ready' | 'failed', as the story's bridge reads it. */
 const reflectionStatusOf = (current, generation) => {
@@ -27,13 +23,21 @@ const reflectionStatusOf = (current, generation) => {
   return 'none';
 };
 
+// If the acknowledgement state can't be read, ask again rather than skip it.
+const loadAcknowledged = () =>
+  apiFetch(ACK_PATH)
+    .then(async (response) => (response.ok ? (await response.json()).acknowledged === true : false))
+    .catch(() => false);
+
 const JournalMonthly = () => {
   const { user, status: authStatus } = useAuth();
   const { t, locale } = useLocale();
   const [state, setState] = useState({ status: 'idle', data: null });
+  const [storyOpen, setStoryOpen] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [ackState, setAckState] = useState({ open: false, pending: false, failed: false });
   const [current, setCurrent] = useState(null);
   const [generation, setGeneration] = useState({ status: 'idle', message: null });
-  const [storyOpen, setStoryOpen] = useState(false);
   // Generating spends quota: start it at most once per visit, even if effects re-run.
   const generationStarted = useRef(false);
 
@@ -41,17 +45,29 @@ const JournalMonthly = () => {
     if (!user) return undefined;
     let cancelled = false;
     setState({ status: 'loading', data: null });
-    getJson(FACTS_PATH)
-      .then((data) => {
+    Promise.all([
+      apiFetch(FACTS_PATH).then(async (response) => {
+        if (!response.ok) throw new Error('facts request failed');
+        return response.json();
+      }),
+      loadAcknowledged(),
+    ])
+      .then(([data, isAcknowledged]) => {
         if (cancelled) return;
         setState({ status: 'ready', data });
-        setStoryOpen(data.facts.count.entryCount > 0);
+        setAcknowledged(isAcknowledged);
+        if (data.facts.count.entryCount > 0) {
+          if (isAcknowledged) setStoryOpen(true);
+          else setAckState({ open: true, pending: false, failed: false });
+        }
       })
       .catch(() => {
         if (!cancelled) setState({ status: 'error', data: null });
       });
-    getJson(CURRENT_PATH)
-      .then((data) => {
+    apiFetch(CURRENT_PATH)
+      .then(async (response) => {
+        if (!response.ok) throw new Error('current request failed');
+        const data = await response.json();
         if (!cancelled) setCurrent(data);
       })
       .catch(() => {});
@@ -60,8 +76,11 @@ const JournalMonthly = () => {
     };
   }, [user]);
 
-  // Opening Mensual with quota and entries starts the reflection; the fact slides cover the wait.
-  const shouldGenerate = Boolean(current && !current.reflection && current.availability?.canGenerate);
+  // Once the not-therapy notice is acknowledged, opening Mensual with quota and
+  // entries starts the reflection; the fact slides cover the wait.
+  const shouldGenerate = Boolean(
+    acknowledged && current && !current.reflection && current.availability?.canGenerate,
+  );
   useEffect(() => {
     if (!shouldGenerate || generationStarted.current) return;
     generationStarted.current = true;
@@ -79,6 +98,24 @@ const JournalMonthly = () => {
   }, [shouldGenerate]);
 
   const closeStory = useCallback(() => setStoryOpen(false), []);
+
+  const openStory = () => {
+    if (acknowledged) setStoryOpen(true);
+    else setAckState({ open: true, pending: false, failed: false });
+  };
+
+  const acknowledge = async () => {
+    setAckState({ open: true, pending: true, failed: false });
+    try {
+      const response = await apiFetch(ACK_PATH, { method: 'POST' });
+      if (!response.ok) throw new Error('acknowledgement request failed');
+      setAcknowledged(true);
+      setAckState({ open: false, pending: false, failed: false });
+      setStoryOpen(true);
+    } catch {
+      setAckState({ open: true, pending: false, failed: true });
+    }
+  };
 
   const data = state.data;
   const month = data ? monthName(data.month, locale) : '';
@@ -125,7 +162,7 @@ const JournalMonthly = () => {
           <button
             type="button"
             className="journal-monthly__replay"
-            onClick={() => setStoryOpen(true)}
+            onClick={openStory}
           >
             {t('monthly.replay', { month })}
           </button>
@@ -149,6 +186,14 @@ const JournalMonthly = () => {
 
         {data && reflection && <MonthlyReflection month={data.month} reflection={reflection} />}
       </main>
+
+      {ackState.open && (
+        <MonthlyAcknowledgement
+          onAcknowledge={acknowledge}
+          pending={ackState.pending}
+          failed={ackState.failed}
+        />
+      )}
 
       {storyOpen && data && (
         <MonthlyStory

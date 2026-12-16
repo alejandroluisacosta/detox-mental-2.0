@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useLocale } from '../../Context/LocaleContext.jsx';
+import NotTherapyNotice from '../NotTherapyNotice/NotTherapyNotice.jsx';
 import { monthWeeks, shortMonthName, weekOfDay } from '../../utils/reflectionMonth.js';
 import './MonthlyReflection.css';
 
@@ -162,6 +163,7 @@ const MonthlyReflection = ({ month, reflection }) => (
     <Divider />
     <Timeline month={month} reflection={reflection} />
     <FullReflection body={reflection.body} />
+    <NotTherapyNotice />
   </div>
 );
 
