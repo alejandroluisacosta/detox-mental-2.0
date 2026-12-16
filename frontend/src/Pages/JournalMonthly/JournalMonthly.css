@@ -46,6 +46,17 @@ button.journal-monthly__replay {
   text-align: left;
 }
 
+button.journal-monthly__regenerate {
+  align-self: flex-start;
+  padding: 10px 16px;
+  border: 1.5px solid var(--dark-brown);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dark-brown);
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
 .journal-monthly__quota {
   margin: 0;
   font-size: 0.88rem;

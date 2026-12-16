@@ -81,19 +81,33 @@ const JournalMonthly = () => {
   const shouldGenerate = Boolean(
     acknowledged && current && !current.reflection && current.availability?.canGenerate,
   );
-  useEffect(() => {
-    if (!shouldGenerate || generationStarted.current) return;
-    generationStarted.current = true;
+  // Resolves to whether a new reflection was stored.
+  const runGeneration = useCallback(() => {
     setGeneration({ status: 'pending', message: null });
-    generateMonthlyReflection()
+    return generateMonthlyReflection()
       .then((data) => {
         setCurrent(data);
         setGeneration({ status: 'done', message: null });
+        return true;
       })
       .catch((err) => {
         setGeneration({ status: 'failed', message: err.message || null });
+        return false;
       });
-  }, [shouldGenerate]);
+  }, []);
+
+  useEffect(() => {
+    if (!shouldGenerate || generationStarted.current) return;
+    generationStarted.current = true;
+    runGeneration();
+  }, [shouldGenerate, runGeneration]);
+
+  // Spends the month's remaining generation, then replays the story with the new reflection.
+  const regenerate = () => {
+    runGeneration().then((stored) => {
+      if (stored) setStoryOpen(true);
+    });
+  };
 
   const closeStory = useCallback(() => setStoryOpen(false), []);
   const openComposer = useCallback((question) => setComposerQuestion(question), []);
@@ -144,6 +158,10 @@ const JournalMonthly = () => {
   const concern = reflection?.concern === true;
   // A reflection that can be generated but hasn't been is waiting to be opened.
   const monthlyNew = Boolean(current && !reflection && current.availability?.canGenerate);
+  const remaining = current?.quota?.remaining ?? 0;
+  const canRegenerate = Boolean(
+    reflection && !concern && remaining > 0 && generation.status !== 'pending',
+  );
 
   return (
     <div className="journal-page journal-page--monthly">
@@ -191,6 +209,16 @@ const JournalMonthly = () => {
           </button>
         )}
 
+        {canRegenerate && (
+          <button
+            type="button"
+            className="journal-monthly__regenerate"
+            onClick={regenerate}
+          >
+            {t(`monthly.regenerate.${remaining === 1 ? 'one' : 'other'}`, { remaining })}
+          </button>
+        )}
+
         {hasEntries && current?.availability?.reason === 'not_enough_entries' && !reflection && (
           <p className="journal-monthly__notice">
             {t('monthly.needEntries', { minEntries: current.minEntries })}
@@ -201,7 +229,7 @@ const JournalMonthly = () => {
           <LoadingStatus>{t('monthly.generating')}</LoadingStatus>
         )}
 
-        {generation.status === 'failed' && !reflection && (
+        {generation.status === 'failed' && (
           <p className="journal-monthly__notice">
             {generation.message || t('monthly.generateFailed')}
           </p>

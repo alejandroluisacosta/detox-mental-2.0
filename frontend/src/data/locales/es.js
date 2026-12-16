@@ -287,6 +287,8 @@ export const es = {
   'monthly.needEntries': 'Tu reflexión mensual necesita al menos {minEntries} entradas este mes.',
   'monthly.generating': 'Escribiendo tu reflexión…',
   'monthly.generateFailed': 'No se pudo escribir tu reflexión mensual.',
+  'monthly.regenerate.one': 'Regenerar (te queda {remaining})',
+  'monthly.regenerate.other': 'Regenerar (te quedan {remaining})',
   'monthlyStory.bridgeTitle': 'Ahora, lo que hay entre líneas',
   'monthlyStory.bridgeWaiting': 'Estamos leyendo tus entradas. Un momento…',
   'monthlyStory.bridgeReady': 'Lo que se repitió y cómo escribiste sobre ello.',

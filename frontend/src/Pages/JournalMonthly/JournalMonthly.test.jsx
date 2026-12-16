@@ -732,6 +732,69 @@ describe('JournalMonthly reflection', () => {
     expect(screen.getByText('Your monthly reflection took too long to write.')).toBeTruthy();
   });
 
+  test('regenerating sends the generate request and reopens the story with the new reflection', async () => {
+    routeApi({
+      current: generated(),
+      generate: currentPayload({
+        availability: { canGenerate: false, reason: 'quota_exhausted' },
+        quota: { limit: 2, used: 2, remaining: 0 },
+        reflection: reflection({ opening: 'A second take on your month.' }),
+      }),
+    });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    key('Escape');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Regenerate (1 left)' }));
+
+    await screen.findByRole('dialog', { name: 'Your November' });
+    expect(generatePosts()).toHaveLength(1);
+    expect(screen.getAllByText('A second take on your month.').length).toBeGreaterThan(0);
+    expect(screen.queryByText('You wrote six times, and kept coming back to work.')).toBeNull();
+    key('Escape');
+    expect(screen.queryByRole('button', { name: /Regenerate/ })).toBeNull();
+  });
+
+  test('the regenerate button is in Spanish for Spanish users', async () => {
+    routeApi({ current: generated() });
+    renderMonthly('es');
+    await screen.findByRole('dialog');
+    key('Escape');
+    expect(screen.getByRole('button', { name: 'Regenerar (te queda 1)' })).toBeTruthy();
+  });
+
+  test('with no generations left there is no regenerate button', async () => {
+    routeApi({
+      current: currentPayload({
+        availability: { canGenerate: false, reason: 'quota_exhausted' },
+        quota: { limit: 2, used: 2, remaining: 0 },
+        reflection: reflection(),
+      }),
+    });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    key('Escape');
+    expect(screen.getByText('You wrote six times, and kept coming back to work.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Regenerate/ })).toBeNull();
+  });
+
+  test('a failed regeneration keeps the stored reflection and says it failed', async () => {
+    routeApi({
+      current: generated(),
+      generate: () => json({ message: 'The model is down.' }, false, 502),
+    });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    key('Escape');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Regenerate (1 left)' }));
+
+    expect(await screen.findByText('The model is down.')).toBeTruthy();
+    expect(screen.getByText('You wrote six times, and kept coming back to work.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   describe('when the reflection carries the Concern Flag', () => {
     const flagged = () =>
       currentPayload({
@@ -763,6 +826,16 @@ describe('JournalMonthly reflection', () => {
       expect(within(screenRegion).queryByText(/024|112/)).toBeNull();
       expect(within(screenRegion).getByText(/It is not therapy/)).toBeTruthy();
       expect(generatePosts()).toHaveLength(0);
+    });
+
+    test('there is no regenerate button, even with generations left', async () => {
+      routeApi({ current: flagged() });
+      renderMonthly('en');
+
+      await screen.findByRole('region', { name: 'This month has been very hard' });
+      await settle();
+
+      expect(screen.queryByRole('button', { name: /Regenerate/ })).toBeNull();
     });
 
     test('in Spanish, the calm screen offers 024 (free, 24h) and 112', async () => {
