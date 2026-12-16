@@ -9,7 +9,7 @@ const VIEWS = [
 
 /**
  * Switches the Reflections page between the Weekly and Monthly Reflection.
- * `monthlyNew` marks Mensual with a "Nueva" dot.
+ * `monthlyNew` marks the monthly tab with the new-reflection dot.
  */
 const ReflectionsToggle = ({ current, monthlyNew = false }) => {
   const { t } = useLocale();

@@ -132,7 +132,7 @@ const JournalSummary = () => {
     }
   }, [demoMode, status, t, user]);
 
-  // The Mensual toggle gets a "Nueva" dot while a Monthly Reflection waits to be generated.
+  // The monthly tab gets the new-reflection dot while a Monthly Reflection waits to be generated.
   const [monthlyNew, setMonthlyNew] = useState(false);
   useEffect(() => {
     if (demoMode || status !== 'ready' || !user) {

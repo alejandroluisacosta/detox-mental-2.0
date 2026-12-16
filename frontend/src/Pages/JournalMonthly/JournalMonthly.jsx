@@ -76,7 +76,7 @@ const JournalMonthly = () => {
     };
   }, [user]);
 
-  // Once the not-therapy notice is acknowledged, opening Mensual with quota and
+  // Once the not-therapy notice is acknowledged, opening the monthly tab with quota and
   // entries starts the reflection; the fact slides cover the wait.
   const shouldGenerate = Boolean(
     acknowledged && current && !current.reflection && current.availability?.canGenerate,

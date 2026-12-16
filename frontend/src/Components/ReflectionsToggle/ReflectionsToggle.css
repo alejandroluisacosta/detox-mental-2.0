@@ -32,7 +32,7 @@
   background: #b8603e;
 }
 
-/* The dot speaks as "Nueva" to screen readers. */
+/* Screen readers announce the new-reflection dot by its label. */
 .reflections-toggle__new-label {
   position: absolute;
   width: 1px;
