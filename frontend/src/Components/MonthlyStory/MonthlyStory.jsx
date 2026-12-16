@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '../../Context/LocaleContext.jsx';
 import NotTherapyNotice from '../NotTherapyNotice/NotTherapyNotice.jsx';
 import { lockBodyScroll } from '../../utils/bodyScrollLock.js';
@@ -431,7 +431,9 @@ const MonthlyStory = ({
     return () => clearTimeout(id);
   }, [onBridge, reflectionStatus, go]);
 
-  useEffect(() => {
+  // A layout effect, so keys work from the moment the story is on screen:
+  // a passive effect can run after the first paint and drop early key presses.
+  useLayoutEffect(() => {
     if (paused) return undefined;
     const onKey = (event) => {
       if (event.key === 'ArrowRight') {
