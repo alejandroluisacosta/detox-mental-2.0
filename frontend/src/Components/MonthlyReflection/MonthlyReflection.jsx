@@ -1,7 +1,16 @@
 import { useId, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useLocale } from '../../Context/LocaleContext.jsx';
+import CompassReview from '../CompassReview/CompassReview.jsx';
 import NotTherapyNotice from '../NotTherapyNotice/NotTherapyNotice.jsx';
-import { monthWeeks, shortMonthName, weekOfDay } from '../../utils/reflectionMonth.js';
+import {
+  COMPASS_SUGGESTIONS_ID,
+  entryHref,
+  formatDayMonth,
+  monthWeeks,
+  shortMonthName,
+  weekOfDay,
+} from '../../utils/reflectionMonth.js';
 import './MonthlyReflection.css';
 
 const plural = (count) => (count === 1 ? 'one' : 'other');
@@ -126,6 +135,57 @@ const Timeline = ({ month, reflection }) => {
   );
 };
 
+const Highlights = ({ highlights }) => {
+  const { t, locale } = useLocale();
+  return (
+    <section>
+      <SectionHead
+        kicker={t('monthlyReflection.highlightsKicker')}
+        title={t('monthlyReflection.highlightsTitle')}
+      />
+      <ul className="monthly-reflection__highlights" aria-label={t('monthlyReflection.highlightsLabel')}>
+        {highlights.map((highlight) => (
+          <li key={`${highlight.date}-${highlight.quote}`} className="monthly-reflection__highlight">
+            <blockquote className="monthly-reflection__highlight-quote">{highlight.quote}</blockquote>
+            <p className="monthly-reflection__highlight-meta">
+              <b>{formatDayMonth(highlight.date, locale)}</b> · {highlight.why}
+            </p>
+            {highlight.entryId && (
+              <Link className="monthly-reflection__link" to={entryHref(highlight.entryId)}>
+                {t('monthlyStory.readEntry')}
+              </Link>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+};
+
+const Goals = ({ goals }) => {
+  const { t } = useLocale();
+  const title = t('monthlyReflection.goalsTitle');
+  return (
+    <section>
+      <SectionHead kicker={t('monthlyReflection.goalsKicker')} title={title} />
+      <ul className="monthly-reflection__goals" aria-label={title}>
+        {goals.map((goal) => (
+          <li key={goal.goal} className={`monthly-reflection__goal monthly-reflection__goal--${goal.status}`}>
+            <p className="monthly-reflection__goal-head">
+              <strong>{goal.goal}</strong>
+              <span className="monthly-reflection__goal-status">
+                {t(`monthlyStory.goalStatus.${goal.status}`)}
+              </span>
+            </p>
+            <p className="monthly-reflection__goal-line">{goal.line}</p>
+            {goal.evidence && <q className="monthly-reflection__goal-quote">{goal.evidence}</q>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+};
+
 const FullReflection = ({ body }) => {
   const { t } = useLocale();
   const [open, setOpen] = useState(false);
@@ -179,26 +239,56 @@ const Socrates = ({ question, onWrite }) => {
 };
 
 /** The scroll page beneath the story: the same Monthly Reflection, all at once. */
-const MonthlyReflection = ({ month, reflection, onWrite }) => (
-  <div className="monthly-reflection">
-    <Hero reflection={reflection} />
-    {reflection.patterns.length > 0 && (
-      <>
-        <Divider />
-        <Patterns reflection={reflection} />
-      </>
-    )}
-    <Divider />
-    <Timeline month={month} reflection={reflection} />
-    <FullReflection body={reflection.body} />
-    {reflection.socraticQuestion && (
-      <>
-        <Divider />
-        <Socrates question={reflection.socraticQuestion} onWrite={onWrite} />
-      </>
-    )}
-    <NotTherapyNotice />
-  </div>
-);
+const MonthlyReflection = ({
+  month,
+  reflection,
+  compassSuggestions = [],
+  onSuggestionSettled,
+  onWrite,
+}) => {
+  const { t } = useLocale();
+  const highlights = reflection.highlights ?? [];
+  const goals = reflection.goals ?? [];
+  return (
+    <div className="monthly-reflection">
+      <Hero reflection={reflection} />
+      {reflection.patterns.length > 0 && (
+        <>
+          <Divider />
+          <Patterns reflection={reflection} />
+        </>
+      )}
+      {highlights.length > 0 && (
+        <>
+          <Divider />
+          <Highlights highlights={highlights} />
+        </>
+      )}
+      <Divider />
+      <Timeline month={month} reflection={reflection} />
+      <FullReflection body={reflection.body} />
+      {goals.length > 0 && (
+        <>
+          <Divider />
+          <Goals goals={goals} />
+        </>
+      )}
+      {reflection.socraticQuestion && (
+        <>
+          <Divider />
+          <Socrates question={reflection.socraticQuestion} onWrite={onWrite} />
+        </>
+      )}
+      <div id={COMPASS_SUGGESTIONS_ID} className="monthly-reflection__compass">
+        <CompassReview
+          suggestions={compassSuggestions}
+          lead={t('monthlyReflection.compassLead')}
+          onSettled={onSuggestionSettled}
+        />
+      </div>
+      <NotTherapyNotice />
+    </div>
+  );
+};
 
 export default MonthlyReflection;

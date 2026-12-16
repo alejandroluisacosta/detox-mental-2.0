@@ -6,12 +6,19 @@
 }
 
 /* Article.css styles headings and paragraphs app-wide (#152); keep this reset low-specificity. */
-.monthly-reflection :where(h2, h3, p, ol, ul) {
+.monthly-reflection :where(h2, h3, p, ol, ul, blockquote, q) {
   margin: 0;
   padding: 0;
   color: inherit;
   font-family: inherit;
   text-align: left;
+}
+
+.monthly-reflection :where(blockquote) {
+  border: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
 }
 
 .monthly-reflection__hero {
@@ -203,6 +210,106 @@
   font-family: Georgia, 'Times New Roman', serif;
   font-size: 1.05rem;
   line-height: 1.65;
+}
+
+.monthly-reflection__highlights,
+.monthly-reflection__goals {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+  list-style: none;
+}
+
+.monthly-reflection__highlight {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 16px;
+  border-left: 3px solid var(--accent);
+}
+
+.monthly-reflection__highlight-quote {
+  margin: 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  font-size: 1.15rem;
+  line-height: 1.45;
+}
+
+.monthly-reflection__highlight-meta {
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.monthly-reflection a.monthly-reflection__link {
+  align-self: flex-start;
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.monthly-reflection__goal {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1.5px solid #d6beae;
+  border-radius: 16px;
+}
+
+.monthly-reflection__goal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.monthly-reflection__goal-head strong {
+  flex: 1;
+  min-width: 0;
+  font-weight: 800;
+}
+
+.monthly-reflection__goal-status {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.monthly-reflection__goal--advanced .monthly-reflection__goal-status {
+  background: #6f8a6a;
+  color: #fff;
+}
+
+.monthly-reflection__goal--no_news .monthly-reflection__goal-status {
+  border: 1.5px solid #d6beae;
+  color: #8a7b70;
+}
+
+.monthly-reflection__goal-line {
+  line-height: 1.5;
+}
+
+.monthly-reflection__goal-quote {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  color: var(--accent);
+}
+
+.monthly-reflection__compass {
+  scroll-margin-top: 24px;
 }
 
 /* Socrates pull-quote */

@@ -132,11 +132,13 @@ const routeApi = ({
   generate,
   acknowledged = true,
   acknowledgeFails = false,
+  routes = {},
   saveEntry = (body) => json({ entry: { id: 'new-entry', ...body } }, true, 201),
 } = {}) => {
   let serverAcknowledged = acknowledged;
   apiFetch.mockImplementation(async (path, options = {}) => {
     const method = options.method ?? 'GET';
+    if (routes[path]) return routes[path](options);
     if (path === FACTS_PATH) return json(facts);
     if (path === CURRENT_PATH && method === 'POST') {
       return typeof generate === 'function' ? generate() : json(generate, true, 201);
@@ -965,5 +967,185 @@ describe('JournalMonthly Socratic Question', () => {
       prompt: QUESTION,
     });
     expect(screen.queryByRole('dialog', { name: 'Your November' })).toBeNull();
+  });
+});
+
+describe('JournalMonthly highlights, Goals and Compass suggestions', () => {
+  beforeEach(() => {
+    apiFetch.mockReset();
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+  });
+
+  afterEach(() => {
+    cleanup();
+    delete Element.prototype.scrollIntoView;
+  });
+
+  const highlights = [
+    {
+      entryId: 'e-4',
+      date: '2026-11-07',
+      quote: 'I said no to the extra project.',
+      reason: 'pattern',
+      why: 'The first time you put a limit on work.',
+    },
+    {
+      entryId: null,
+      date: '2026-11-20',
+      quote: 'The river was loud today.',
+      reason: 'standout',
+      why: 'A quiet moment for yourself.',
+    },
+  ];
+
+  const goals = [
+    { goal: 'Say no more often.', status: 'advanced', line: 'You said no twice.', evidence: 'I said no to the extra project.' },
+    { goal: 'Run a half marathon.', status: 'no_news', line: 'Running did not come up.', evidence: null },
+  ];
+
+  const suggestions = [
+    { id: 's1', action: 'add', kind: 'memory', content: 'Says no at work now.', targetItemId: null, targetContent: null },
+    { id: 's2', action: 'add', kind: 'goal', content: 'Rest on Sundays.', targetItemId: null, targetContent: null },
+  ];
+
+  const withEverything = (overrides = {}) =>
+    currentPayload({
+      quota: { limit: 2, used: 1, remaining: 1 },
+      reflection: reflection({ highlights, goals }),
+      compassSuggestions: suggestions,
+      ...overrides,
+    });
+
+  // cover, count, bridge, 2 patterns: the 5th move lands on the first highlight.
+  const toFirstHighlight = () => {
+    for (let i = 0; i < 5; i += 1) key('ArrowRight');
+  };
+
+  test('highlight slides show the quote, the date, why it stood out and a link to the entry while it exists', async () => {
+    routeApi({ current: withEverything() });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    toFirstHighlight();
+
+    expect(within(story()).getByText('I said no to the extra project.')).toBeTruthy();
+    expect(within(story()).getByText('November 7')).toBeTruthy();
+    expect(within(story()).getByText('The first time you put a limit on work.')).toBeTruthy();
+    expect(
+      within(story()).getByRole('link', { name: 'Read the full entry' }).getAttribute('href'),
+    ).toBe('/journal/history#entry-e-4');
+
+    key('ArrowRight');
+    expect(within(story()).getByText('The river was loud today.')).toBeTruthy();
+    expect(within(story()).getByText('November 20')).toBeTruthy();
+    expect(within(story()).queryByRole('link', { name: 'Read the full entry' })).toBeNull();
+
+    key('ArrowRight');
+    expect(within(story()).getByText('You wrote six times, and kept coming back to work.')).toBeTruthy();
+  });
+
+  test('after the letter, the Goals slide shows each Goal with its status and the suggestions waiting at the end', async () => {
+    routeApi({ current: withEverything() });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    toFirstHighlight();
+    key('ArrowRight');
+    key('ArrowRight');
+    key('ArrowRight');
+
+    const cards = within(story()).getAllByRole('listitem').map((card) => card.textContent);
+    expect(cards[0]).toContain('Say no more often.');
+    expect(cards[0]).toContain('Moved forward');
+    expect(cards[0]).toContain('You said no twice.');
+    expect(cards[0]).toContain('I said no to the extra project.');
+    expect(cards[1]).toContain('Run a half marathon.');
+    expect(cards[1]).toContain('No news');
+    expect(within(story()).getByText('✦ 2 suggestions for your Compass at the end')).toBeTruthy();
+  });
+
+  test('shows the Goals slide, highlight link and end button in Spanish', async () => {
+    routeApi({ current: withEverything() });
+    renderMonthly('es');
+    await screen.findByRole('dialog');
+    toFirstHighlight();
+    expect(within(story()).getByRole('link', { name: 'Leer la entrada completa' })).toBeTruthy();
+    key('ArrowRight');
+    key('ArrowRight');
+    key('ArrowRight');
+
+    expect(within(story()).getByText('Avanzó')).toBeTruthy();
+    expect(within(story()).getByText('Sin noticias')).toBeTruthy();
+    expect(within(story()).getByText('✦ 2 sugerencias para tu Brújula al final')).toBeTruthy();
+    key('ArrowRight');
+    expect(
+      within(story()).getByRole('button', { name: 'Revisar sugerencias de la Brújula (2)' }),
+    ).toBeTruthy();
+  });
+
+  test('without highlights, Goals or suggestions those slides and the end button are left out', async () => {
+    routeApi({ current: withEverything({ reflection: reflection({ highlights: [], goals: [] }), compassSuggestions: [] }) });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    for (let i = 0; i < 6; i += 1) key('ArrowRight');
+
+    expect(within(story()).getByText('This was your November')).toBeTruthy();
+    expect(within(story()).queryByRole('button', { name: /Review Compass suggestions/ })).toBeNull();
+  });
+
+  test('the end-slide button closes the story and scrolls to the suggestions on the page', async () => {
+    const scrolled = [];
+    // jsdom has no scrollIntoView; record which element is brought into view.
+    Element.prototype.scrollIntoView = function record() {
+      scrolled.push(this);
+    };
+    routeApi({ current: withEverything() });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    for (let i = 0; i < 9; i += 1) key('ArrowRight');
+
+    fireEvent.click(within(story()).getByRole('button', { name: 'Review Compass suggestions (2)' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(scrolled).toHaveLength(1));
+    expect(scrolled[0].id).toBe('monthly-compass-suggestions');
+    expect(within(scrolled[0]).getByText('Says no at work now.')).toBeTruthy();
+  });
+
+  test('the page holds the highlights, the Goals and the suggestions, which can be accepted and dismissed', async () => {
+    routeApi({
+      current: withEverything(),
+      routes: {
+        '/auth/me/compass/suggestions/s1/accept': () => json({ item: { id: 'i1', kind: 'memory', content: 'Says no at work now.' } }),
+        '/auth/me/compass/suggestions/s2/dismiss': () => ({ ok: true, status: 204, json: async () => ({}) }),
+      },
+    });
+    renderMonthly();
+    await screen.findByRole('dialog');
+    key('Escape');
+
+    const highlightList = screen.getByRole('list', { name: 'Highlighted entries' });
+    expect(within(highlightList).getByText('I said no to the extra project.')).toBeTruthy();
+    expect(within(highlightList).getAllByRole('link', { name: 'Read the full entry' })).toHaveLength(1);
+    const goalList = screen.getByRole('list', { name: 'Your Goals this month' });
+    expect(within(goalList).getByText('Moved forward')).toBeTruthy();
+    expect(within(goalList).getByText('Running did not come up.')).toBeTruthy();
+
+    const section = document.getElementById('monthly-compass-suggestions');
+    const cards = within(section).getAllByRole('listitem');
+    fireEvent.click(within(cards[0]).getByRole('button', { name: 'Accept' }));
+    expect(await within(section).findByText('Added to your Compass')).toBeTruthy();
+    fireEvent.click(within(cards[1]).getByRole('button', { name: 'Dismiss' }));
+    expect(await within(section).findByText(/^Dismissed\./)).toBeTruthy();
+
+    const sent = apiFetch.mock.calls
+      .filter(([path]) => path.startsWith('/auth/me/compass/'))
+      .map(([path, options]) => [path, options?.method]);
+    expect(sent).toEqual([
+      ['/auth/me/compass/suggestions/s1/accept', 'POST'],
+      ['/auth/me/compass/suggestions/s2/dismiss', 'POST'],
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: /Watch your November as a story/ }));
+    for (let i = 0; i < 9; i += 1) key('ArrowRight');
+    expect(within(story()).queryByRole('button', { name: /Review Compass suggestions/ })).toBeNull();
   });
 });

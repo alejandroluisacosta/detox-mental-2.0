@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useLocale } from '../../Context/LocaleContext.jsx';
 import NotTherapyNotice from '../NotTherapyNotice/NotTherapyNotice.jsx';
 import { lockBodyScroll } from '../../utils/bodyScrollLock.js';
 import { BCP47_BY_LOCALE, formatLocaleDate } from '../../utils/locale.js';
-import { daysInMonth, leadingBlankDays, monthName } from '../../utils/reflectionMonth.js';
+import {
+  daysInMonth,
+  entryHref,
+  formatDayMonth,
+  leadingBlankDays,
+  monthName,
+} from '../../utils/reflectionMonth.js';
 import './MonthlyStory.css';
 
 const SWIPE_MIN_PX = 40;
@@ -258,6 +265,27 @@ const Pattern = ({ pattern, index, total, entryCount }) => {
   );
 };
 
+const Highlight = ({ highlight }) => {
+  const { t, locale } = useLocale();
+  return (
+    <div className="monthly-story__slide monthly-story__highlight">
+      <p className="monthly-story__kicker">{t('monthlyStory.highlightKicker')}</p>
+      <p className="monthly-story__highlight-mark" aria-hidden="true">“</p>
+      <blockquote className="monthly-story__highlight-quote">{highlight.quote}</blockquote>
+      <div className="monthly-story__highlight-meta">
+        <b>{formatDayMonth(highlight.date, locale)}</b>
+        <span>{highlight.why}</span>
+      </div>
+      <span className="monthly-story__grow" />
+      {highlight.entryId && (
+        <Link className="monthly-story__textlink" to={entryHref(highlight.entryId)}>
+          {t('monthlyStory.readEntry')}
+        </Link>
+      )}
+    </div>
+  );
+};
+
 /** The full reflection as a letter: the one slide that scrolls. */
 const Letter = ({ reflection }) => {
   const { t } = useLocale();
@@ -271,6 +299,34 @@ const Letter = ({ reflection }) => {
         ))}
       </div>
       <p className="monthly-story__letter-hint">{t('monthlyStory.letterHint')}</p>
+    </div>
+  );
+};
+
+const Goals = ({ goals, suggestionCount }) => {
+  const { t } = useLocale();
+  return (
+    <div className="monthly-story__slide monthly-story__goals">
+      <p className="monthly-story__kicker">{t('monthlyStory.goalsKicker')}</p>
+      <h2 className="monthly-story__goals-title">{t('monthlyStory.goalsTitle')}</h2>
+      <ul className="monthly-story__goal-list">
+        {goals.map((goal) => (
+          <li key={goal.goal} className={`monthly-story__goal monthly-story__goal--${goal.status}`}>
+            <p className="monthly-story__goal-head">
+              <strong>{goal.goal}</strong>
+              <span className="monthly-story__goal-status">{t(`monthlyStory.goalStatus.${goal.status}`)}</span>
+            </p>
+            <p className="monthly-story__goal-line">{goal.line}</p>
+            {goal.evidence && <q className="monthly-story__goal-quote">{goal.evidence}</q>}
+          </li>
+        ))}
+      </ul>
+      <span className="monthly-story__grow" />
+      {suggestionCount > 0 && (
+        <p className="monthly-story__compass-note">
+          {t(`monthlyStory.compassNote.${plural(suggestionCount)}`, { count: suggestionCount })}
+        </p>
+      )}
     </div>
   );
 };
@@ -298,7 +354,7 @@ const Socrates = ({ question, onWrite }) => {
   );
 };
 
-const End = ({ month, onReplay, onOpenPage }) => {
+const End = ({ month, onReplay, onOpenPage, suggestionCount, onReviewSuggestions }) => {
   const { t, locale } = useLocale();
   return (
     <div className="monthly-story__slide monthly-story__end">
@@ -311,6 +367,11 @@ const End = ({ month, onReplay, onOpenPage }) => {
       </h2>
       <span className="monthly-story__grow" />
       <div className="monthly-story__end-actions">
+        {suggestionCount > 0 && onReviewSuggestions && (
+          <button type="button" className="monthly-story__button" onClick={onReviewSuggestions}>
+            {t('monthlyStory.reviewSuggestions', { count: suggestionCount })}
+          </button>
+        )}
         {onOpenPage && (
           <button type="button" className="monthly-story__button" onClick={onOpenPage}>
             {t('monthlyStory.openPage')}
@@ -348,6 +409,8 @@ const MonthlyStory = ({
   reflectionStatus = 'none',
   onClose,
   onOpenPage,
+  suggestionCount = 0,
+  onReviewSuggestions,
   onWrite,
   paused = false,
 }) => {
@@ -359,6 +422,8 @@ const MonthlyStory = ({
   const slides = useMemo(() => {
     const ready = reflectionStatus === 'ready' && reflection;
     const patterns = ready ? reflection.patterns : [];
+    const highlights = (ready && reflection.highlights) || [];
+    const goals = (ready && reflection.goals) || [];
     return [
       { key: 'cover', render: () => <Cover month={month} /> },
       facts.count && { key: 'count', render: () => <Count month={month} count={facts.count} /> },
@@ -389,11 +454,20 @@ const MonthlyStory = ({
           />
         ),
       })),
+      ...highlights.map((highlight, i) => ({
+        key: `highlight-${i}`,
+        render: () => <Highlight highlight={highlight} />,
+      })),
       ready && {
         key: 'letter',
         light: true,
         letter: true,
         render: () => <Letter reflection={reflection} />,
+      },
+      goals.length > 0 && {
+        key: 'goals',
+        light: true,
+        render: () => <Goals goals={goals} suggestionCount={suggestionCount} />,
       },
       ready && reflection.socraticQuestion && {
         key: 'socrates',
@@ -401,10 +475,27 @@ const MonthlyStory = ({
       },
       {
         key: 'end',
-        render: () => <End month={month} onReplay={() => setIndex(0)} onOpenPage={onOpenPage} />,
+        render: () => (
+          <End
+            month={month}
+            onReplay={() => setIndex(0)}
+            onOpenPage={onOpenPage}
+            suggestionCount={suggestionCount}
+            onReviewSuggestions={onReviewSuggestions}
+          />
+        ),
       },
     ].filter(Boolean);
-  }, [month, facts, reflection, reflectionStatus, onOpenPage, onWrite]);
+  }, [
+    month,
+    facts,
+    reflection,
+    reflectionStatus,
+    onOpenPage,
+    suggestionCount,
+    onReviewSuggestions,
+    onWrite,
+  ]);
 
   const go = useCallback(
     (delta) => setIndex((i) => {

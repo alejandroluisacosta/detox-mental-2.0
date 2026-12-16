@@ -11,7 +11,7 @@ import WriteComposer from '../../Components/WriteComposer/WriteComposer.jsx';
 import { useAuth } from '../../Context/AuthContext.jsx';
 import { useLocale } from '../../Context/LocaleContext.jsx';
 import { apiFetch } from '../../api/client.js';
-import { monthName } from '../../utils/reflectionMonth.js';
+import { COMPASS_SUGGESTIONS_ID, monthName } from '../../utils/reflectionMonth.js';
 import './JournalMonthly.css';
 
 const FACTS_PATH = '/auth/me/monthly-reflections/current/facts';
@@ -42,6 +42,9 @@ const JournalMonthly = () => {
   // The story waits for the current reflection, so a flagged one never flashes it.
   const [currentSettled, setCurrentSettled] = useState(false);
   const [generation, setGeneration] = useState({ status: 'idle', message: null });
+  // Suggestions the user accepted or dismissed on the page, so the story counts only the rest.
+  const [settledSuggestions, setSettledSuggestions] = useState(() => new Set());
+  const [scrollToSuggestions, setScrollToSuggestions] = useState(false);
   // The question the Write composer is answering, or null when it is closed.
   const [composerQuestion, setComposerQuestion] = useState(null);
   // Generating spends quota: start it at most once per visit, even if effects re-run.
@@ -110,6 +113,22 @@ const JournalMonthly = () => {
   const openComposer = useCallback((question) => setComposerQuestion(question), []);
   const closeComposer = useCallback(() => setComposerQuestion(null), []);
 
+  const reviewSuggestions = useCallback(() => {
+    setStoryOpen(false);
+    setScrollToSuggestions(true);
+  }, []);
+
+  // Scroll once the story has closed and released the page.
+  useEffect(() => {
+    if (!scrollToSuggestions || storyOpen) return;
+    setScrollToSuggestions(false);
+    document.getElementById(COMPASS_SUGGESTIONS_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [scrollToSuggestions, storyOpen]);
+
+  const settleSuggestion = useCallback((suggestion) => {
+    setSettledSuggestions((prev) => new Set(prev).add(suggestion.id));
+  }, []);
+
   const openStory = () => {
     if (acknowledged) setStoryOpen(true);
     else setAckState({ open: true, pending: false, failed: false });
@@ -132,6 +151,10 @@ const JournalMonthly = () => {
   const month = data ? monthName(data.month, locale) : '';
   const hasEntries = data?.facts.count.entryCount > 0;
   const reflection = current?.reflection ?? null;
+  const compassSuggestions = current?.compassSuggestions ?? [];
+  const pendingSuggestionCount = compassSuggestions.filter(
+    (suggestion) => !settledSuggestions.has(suggestion.id),
+  ).length;
   // Concern Flag: no story and no analysis, only the calm screen.
   const concern = reflection?.concern === true;
   // A reflection that can be generated but hasn't been is waiting to be opened.
@@ -200,7 +223,13 @@ const JournalMonthly = () => {
         )}
 
         {data && reflection && !concern && (
-          <MonthlyReflection month={data.month} reflection={reflection} onWrite={openComposer} />
+          <MonthlyReflection
+            month={data.month}
+            reflection={reflection}
+            compassSuggestions={compassSuggestions}
+            onSuggestionSettled={settleSuggestion}
+            onWrite={openComposer}
+          />
         )}
       </main>
 
@@ -220,6 +249,8 @@ const JournalMonthly = () => {
           reflectionStatus={reflectionStatusOf(current, generation)}
           onClose={closeStory}
           onOpenPage={reflection ? closeStory : undefined}
+          suggestionCount={reflection ? pendingSuggestionCount : 0}
+          onReviewSuggestions={reviewSuggestions}
           onWrite={openComposer}
           paused={composerQuestion !== null}
         />

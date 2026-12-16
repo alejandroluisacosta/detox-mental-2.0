@@ -34,6 +34,20 @@ const getExcerpt = (content) => {
   return `${words.slice(0, EXCERPT_WORD_COUNT).join(' ')}…`;
 };
 
+/** `#entry-<id>` (from a reflection's "Read the full entry") names one entry. */
+const ENTRY_HASH_PREFIX = '#entry-';
+const linkedEntryId = () => {
+  const { hash } = window.location;
+  if (!hash.startsWith(ENTRY_HASH_PREFIX)) return null;
+  try {
+    return decodeURIComponent(hash.slice(ENTRY_HASH_PREFIX.length)) || null;
+  } catch {
+    return null;
+  }
+};
+
+const entryAnchorId = (entryId) => `entry-${entryId}`;
+
 const JournalHistory = () => {
   const { user, status } = useAuth();
   const { demoMode } = useDemoMode();
@@ -45,7 +59,15 @@ const JournalHistory = () => {
   const [deleting, setDeleting] = useState(false);
   const [entryPendingTopics, setEntryPendingTopics] = useState(null);
   const [savingTopics, setSavingTopics] = useState(false);
+  const [scrollTarget, setScrollTarget] = useState(null);
   const visibleEntries = demoMode ? getDemoEntries(locale) : entries;
+
+  // Bring a linked entry into view once it is rendered.
+  useEffect(() => {
+    if (!scrollTarget || loading) return;
+    setScrollTarget(null);
+    document.getElementById(entryAnchorId(scrollTarget))?.scrollIntoView({ block: 'start' });
+  }, [scrollTarget, loading]);
 
   useEffect(() => {
     if (demoMode) {
@@ -78,8 +100,13 @@ const JournalHistory = () => {
         }
         const data = await res.json();
         if (!cancelled) {
-          setEntries(Array.isArray(data.entries) ? data.entries : []);
-          setExpandedIds(new Set());
+          const loaded = Array.isArray(data.entries) ? data.entries : [];
+          const linkedId = linkedEntryId();
+          setEntries(loaded);
+          setExpandedIds(
+            new Set(loaded.some((entry) => entry.id === linkedId) ? [linkedId] : []),
+          );
+          if (linkedId) setScrollTarget(linkedId);
         }
       } catch (err) {
         console.error('[journal GET]', err);
@@ -248,7 +275,7 @@ const JournalHistory = () => {
                 savingTopics && entryPendingTopics?.id === entry.id;
 
               return (
-                <li key={entry.id} className="journal-history__card">
+                <li key={entry.id} id={entryAnchorId(entry.id)} className="journal-history__card">
                   <div className="journal-history__card-top">
                     <time
                       className="journal-history__date"

@@ -213,18 +213,12 @@ The observation should feel concrete and consequential rather than merely philos
 const KIND_HEADINGS = { goal: 'Goals', memory: 'Memories' };
 
 /**
- * System-prompt rules for Compass: how to use the user's items and how to
- * suggest changes. Only signed-in summaries (generate and revise) get it.
+ * How the model may suggest Compass changes (the optional `compass` key).
+ * Shared by the weekly summary and the Monthly Reflection.
  */
-export const buildCompassSystemRules = (locale = 'en') => {
+export const buildCompassSuggestionRules = (locale = 'en') => {
   const rules = LANGUAGE_RULES[locale] || LANGUAGE_RULES.en;
-  return `COMPASS
-
-The user keeps a short list called Compass: memories (stable facts about their life right now, such as work, projects, where they live, and the people around them) and goals (where they want to go). When the user message lists Compass items, each has a label such as G1 or M3.
-
-Use the items to calibrate the summary, the Socratic question, and the Machiavellian observation to the user's real situation. Treat them as background that may be outdated, not as evidence about this week. Do not repeat them back to the user. Never assume progress beyond what the items and the journal show. Do not suggest something the user is already doing according to Compass.
-
-You may also suggest changes to Compass. Add one optional key to the JSON object:
+  return `You may also suggest changes to Compass. Add one optional key to the JSON object:
 
 "compass":[{"action":"add","kind":"memory","content":"string"},{"action":"update","target":"M3","content":"string"},{"action":"remove","target":"G1"}]
 
@@ -237,6 +231,18 @@ You may also suggest changes to Compass. Add one optional key to the JSON object
 - Do not suggest anything already in Compass, nor anything listed as recently dismissed.
 - When a kind is full, suggest an update or a removal for that kind instead of an add.`;
 };
+
+/**
+ * System-prompt rules for Compass: how to use the user's items and how to
+ * suggest changes. Only signed-in summaries (generate and revise) get it.
+ */
+export const buildCompassSystemRules = (locale = 'en') => `COMPASS
+
+The user keeps a short list called Compass: memories (stable facts about their life right now, such as work, projects, where they live, and the people around them) and goals (where they want to go). When the user message lists Compass items, each has a label such as G1 or M3.
+
+Use the items to calibrate the summary, the Socratic question, and the Machiavellian observation to the user's real situation. Treat them as background that may be outdated, not as evidence about this week. Do not repeat them back to the user. Never assume progress beyond what the items and the journal show. Do not suggest something the user is already doing according to Compass.
+
+${buildCompassSuggestionRules(locale)}`;
 
 /** User-message section: labelled items, full kinds, recently dismissed texts. */
 export const buildCompassPromptSection = (compass) => {

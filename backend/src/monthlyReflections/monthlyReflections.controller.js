@@ -1,4 +1,9 @@
 import pool from '../db/db.js';
+import { loadCompassContext } from '../compass/compassContext.js';
+import {
+  listPendingSuggestionsForMonthlyReflection,
+  replacePendingSuggestions,
+} from '../compass/compass.service.js';
 import {
   countJournalEntriesInRange,
   listJournalEntriesInRange,
@@ -13,7 +18,8 @@ import {
   getAcknowledgedAt,
   getMonthlyReflectionForUser,
   listEntriesForFacts,
-  upsertMonthlyReflection,
+  listReflectionHighlights,
+  saveGeneratedMonthlyReflection,
 } from './monthlyReflections.service.js';
 import {
   getOpenReflectionMonth,
@@ -115,7 +121,7 @@ const topicCounts = (entries) => {
  * positions in the month's entry list (one dot per entry), and "N of M"
  * is counted here, never taken from the model.
  */
-const toReflectionPayload = (stored) => {
+const toReflectionPayload = (stored, highlights) => {
   if (!stored) return null;
   // Concern Flag: the client gets the flag and nothing else. This is the
   // single place the read path drops the analysis.
@@ -150,11 +156,24 @@ const toReflectionPayload = (stored) => {
         entryPositions,
       };
     }),
+    highlights,
+    goals: stored.goals.map(({ goal, status, line, evidence }) => ({ goal, status, line, evidence })),
     generatedAt: stored.updatedAt,
   };
 };
 
-const currentPayload = ({ open, stored, entryCount }) => {
+/** What the stored reflection keeps outside its row: highlights and pending suggestions. */
+const loadReflectionParts = async (userId, stored, db) => {
+  // A Concern Flag month shows nothing to work on, whatever is stored.
+  if (!stored || stored.concern) return { highlights: [], compassSuggestions: [] };
+  const [highlights, compassSuggestions] = await Promise.all([
+    listReflectionHighlights(userId, stored.id, db),
+    listPendingSuggestionsForMonthlyReflection(userId, stored.id, db),
+  ]);
+  return { highlights, compassSuggestions };
+};
+
+const currentPayload = ({ open, stored, entryCount, highlights = [], compassSuggestions = [] }) => {
   const used = stored?.generationCount ?? 0;
   return {
     month: open.month,
@@ -163,7 +182,8 @@ const currentPayload = ({ open, stored, entryCount }) => {
     quota: buildQuota(used),
     entryCount,
     minEntries: MIN_ENTRIES_FOR_MONTHLY_REFLECTION,
-    reflection: toReflectionPayload(stored),
+    reflection: toReflectionPayload(stored, highlights),
+    compassSuggestions,
   };
 };
 
@@ -176,12 +196,29 @@ export const getCurrentMonthlyReflection = async (req, res) => {
       getMonthlyReflectionForUser(userId, open.month, db),
       countJournalEntriesInRange(userId, open.periodStart, open.periodEnd, db),
     ]);
-    return res.status(200).json(currentPayload({ open, stored, entryCount }));
+    const parts = await loadReflectionParts(userId, stored, db);
+    return res.status(200).json(currentPayload({ open, stored, entryCount, ...parts }));
   } catch (err) {
     console.error('[monthly-reflections GET current]', err);
     return res.status(500).json({
       message: journalMessage(localeFromRequest(req), 'monthlyReflectionLoadFailed'),
     });
+  }
+};
+
+/**
+ * Store the reflection's suggestions in place of earlier monthly ones.
+ * The reflection is already saved, so a failure here is logged, not surfaced.
+ */
+const saveCompassSuggestions = async (userId, monthlyReflectionId, suggestions, db) => {
+  try {
+    return await replacePendingSuggestions(
+      { userId, monthlyReflectionId, suggestions: suggestions ?? [] },
+      db,
+    );
+  } catch (err) {
+    console.error('[monthly-reflections compass save]', err);
+    return [];
   }
 };
 
@@ -231,6 +268,7 @@ export const postCurrentMonthlyReflection = async (req, res) => {
       });
     }
 
+    const compass = await loadCompassContext(userId, new Date(), db);
     const abort = new AbortController();
     const onClose = () => abort.abort();
     req.on('close', onClose);
@@ -240,6 +278,7 @@ export const postCurrentMonthlyReflection = async (req, res) => {
         entries,
         month: open.month,
         locale,
+        compass,
         signal: abort.signal,
         complete: req.reflectionCompletion,
       });
@@ -250,7 +289,7 @@ export const postCurrentMonthlyReflection = async (req, res) => {
       req.removeListener('close', onClose);
     }
 
-    const stored = await upsertMonthlyReflection({
+    const stored = await saveGeneratedMonthlyReflection({
       userId,
       month: open.month,
       locale,
@@ -262,6 +301,8 @@ export const postCurrentMonthlyReflection = async (req, res) => {
         topics: entry.topics,
       })),
       patterns: generated.patterns,
+      highlights: generated.highlights,
+      goals: generated.goals,
       concern: generated.concern,
       limit: MONTHLY_REFLECTION_GENERATIONS,
       modelId: generated.modelId,
@@ -269,7 +310,20 @@ export const postCurrentMonthlyReflection = async (req, res) => {
     }, db);
     if (!stored) return quotaExhausted(res, locale);
 
-    return res.status(201).json(currentPayload({ open, stored, entryCount: entries.length }));
+    const compassSuggestions = await saveCompassSuggestions(
+      userId,
+      stored.id,
+      generated.compassSuggestions,
+      db,
+    );
+    const highlights = await listReflectionHighlights(userId, stored.id, db);
+    return res.status(201).json(currentPayload({
+      open,
+      stored,
+      entryCount: entries.length,
+      highlights,
+      compassSuggestions,
+    }));
   } catch (err) {
     console.error('[monthly-reflections POST current]', err);
     return res.status(500).json({
