@@ -43,11 +43,14 @@ const parsePattern = (pattern, entryCount) => {
  * Validate call 1's JSON against the month's `entryCount` entries (E1…En).
  * Unknown entry labels are dropped, and so is a pattern left with fewer than
  * two entries. Keys a later slice reads (highlights, goals…) are ignored here.
+ * A Concern Flag (`concern: true`, strictly) short-circuits everything else:
+ * the value is `{ concern: true }` and no other key is read.
  * @returns {{ ok: true, value } | { ok: false, error: string }}
  */
 export const parseMonthlyReflectionOutput = (raw, entryCount) => {
   const parsed = extractJsonObject(raw);
   if (!parsed || typeof parsed !== 'object') return { ok: false, error: 'invalid_json' };
+  if (parsed.concern === true) return { ok: true, value: { concern: true } };
 
   const opening = asNonEmptyString(parsed.opening);
   const body = asNonEmptyString(parsed.body);
@@ -61,5 +64,5 @@ export const parseMonthlyReflectionOutput = (raw, entryCount) => {
   const socraticQuestion =
     question && question.length <= MAX_SOCRATIC_QUESTION_CHARS ? question : null;
 
-  return { ok: true, value: { opening, body, patterns, socraticQuestion } };
+  return { ok: true, value: { concern: false, opening, body, patterns, socraticQuestion } };
 };

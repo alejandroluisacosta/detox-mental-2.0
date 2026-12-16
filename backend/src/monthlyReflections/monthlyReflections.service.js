@@ -44,7 +44,7 @@ export const acknowledgeNotTherapy = async (userId, db = pool) => {
 };
 
 const REFLECTION_COLUMNS = `id, user_id, month, locale, generation_count, opening, body,
-  entries, patterns, model_id, socratic_question, created_at, updated_at`;
+  entries, patterns, concern, model_id, socratic_question, created_at, updated_at`;
 
 const mapReflectionRow = (row) => ({
   id: row.id,
@@ -55,6 +55,7 @@ const mapReflectionRow = (row) => ({
   body: row.body,
   entries: row.entries ?? [],
   patterns: row.patterns ?? [],
+  concern: row.concern === true,
   modelId: row.model_id,
   socraticQuestion: row.socratic_question ?? null,
   createdAt: row.created_at,
@@ -84,15 +85,16 @@ export const upsertMonthlyReflection = async ({
   body,
   entries,
   patterns,
+  concern = false,
   limit,
   modelId,
   socraticQuestion = null,
 }, db = pool) => {
   const { rows } = await db.query(
     `INSERT INTO monthly_reflections (
-       user_id, month, locale, opening, body, entries, patterns, model_id,
+       user_id, month, locale, opening, body, entries, patterns, model_id, concern,
        socratic_question
-     ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $9, $10)
+     ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $9, $10, $11)
      ON CONFLICT (user_id, month) DO UPDATE SET
        locale = EXCLUDED.locale,
        opening = EXCLUDED.opening,
@@ -100,6 +102,7 @@ export const upsertMonthlyReflection = async ({
        entries = EXCLUDED.entries,
        patterns = EXCLUDED.patterns,
        model_id = EXCLUDED.model_id,
+       concern = EXCLUDED.concern,
        socratic_question = EXCLUDED.socratic_question,
        generation_count = monthly_reflections.generation_count + 1,
        updated_at = NOW()
@@ -115,6 +118,7 @@ export const upsertMonthlyReflection = async ({
       JSON.stringify(patterns),
       limit,
       modelId,
+      concern,
       socraticQuestion,
     ],
   );

@@ -717,6 +717,70 @@ describe('JournalMonthly reflection', () => {
     key('Escape');
     expect(screen.getByText('Your monthly reflection took too long to write.')).toBeTruthy();
   });
+
+  describe('when the reflection carries the Concern Flag', () => {
+    const flagged = () =>
+      currentPayload({
+        availability: { canGenerate: true, reason: null },
+        quota: { limit: 2, used: 1, remaining: 1 },
+        reflection: {
+          month: '2026-11',
+          locale: 'en',
+          concern: true,
+          generatedAt: '2026-11-26T12:00:00.000Z',
+        },
+      });
+
+    // Let every pending request and state update settle.
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    test('in English, no story opens: one calm screen points to findahelpline.com', async () => {
+      routeApi({ current: flagged() });
+      renderMonthly('en');
+
+      const screenRegion = await screen.findByRole('region', { name: 'This month has been very hard' });
+      await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(FACTS_PATH));
+      await settle();
+
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByRole('button', { name: /as a story/ })).toBeNull();
+      const helpline = within(screenRegion).getByRole('link', { name: /findahelpline\.com/ });
+      expect(helpline.getAttribute('href')).toBe('https://findahelpline.com');
+      expect(within(screenRegion).queryByText(/024|112/)).toBeNull();
+      expect(within(screenRegion).getByText(/It is not therapy/)).toBeTruthy();
+      expect(generatePosts()).toHaveLength(0);
+    });
+
+    test('in Spanish, the calm screen offers 024 (free, 24h) and 112', async () => {
+      routeApi({ current: { ...flagged(), reflection: { ...flagged().reflection, locale: 'es' } } });
+      renderMonthly('es');
+
+      const screenRegion = await screen.findByRole('region', { name: /Este mes ha sido muy difícil/ });
+      await settle();
+
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByRole('button', { name: /en historias/ })).toBeNull();
+      const call024 = within(screenRegion).getByRole('link', { name: /024/ });
+      expect(call024.getAttribute('href')).toBe('tel:024');
+      expect(within(screenRegion).getByText(/Gratuita, 24 horas/)).toBeTruthy();
+      expect(within(screenRegion).getByRole('link', { name: /112/ }).getAttribute('href')).toBe('tel:112');
+      expect(within(screenRegion).queryByText(/findahelpline/)).toBeNull();
+      expect(within(screenRegion).getByText(/No es terapia/)).toBeTruthy();
+    });
+
+    test('a generation that comes back flagged closes the fact slides and shows only the calm screen', async () => {
+      const pending = deferred();
+      routeApi({ current: currentPayload(available), generate: () => pending.promise });
+      renderMonthly('en');
+      await screen.findByRole('dialog');
+
+      pending.resolve({ ok: true, status: 201, json: async () => flagged() });
+
+      await screen.findByRole('region', { name: 'This month has been very hard' });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByRole('button', { name: /as a story/ })).toBeNull();
+    });
+  });
 });
 
 describe('JournalMonthly Socratic Question', () => {

@@ -117,10 +117,21 @@ const topicCounts = (entries) => {
  */
 const toReflectionPayload = (stored) => {
   if (!stored) return null;
+  // Concern Flag: the client gets the flag and nothing else. This is the
+  // single place the read path drops the analysis.
+  if (stored.concern) {
+    return {
+      month: stored.month,
+      locale: stored.locale,
+      concern: true,
+      generatedAt: stored.updatedAt,
+    };
+  }
   const position = new Map(stored.entries.map((entry, i) => [entry.id, i]));
   return {
     month: stored.month,
     locale: stored.locale,
+    concern: false,
     opening: stored.opening,
     body: stored.body,
     socraticQuestion: stored.socraticQuestion,
@@ -251,6 +262,7 @@ export const postCurrentMonthlyReflection = async (req, res) => {
         topics: entry.topics,
       })),
       patterns: generated.patterns,
+      concern: generated.concern,
       limit: MONTHLY_REFLECTION_GENERATIONS,
       modelId: generated.modelId,
       socraticQuestion: generated.socraticQuestion,

@@ -332,6 +332,17 @@ export const en = {
   'monthlyAcknowledgement.failed': 'Could not save. Try again.',
   'notTherapy.notice': 'Detox Mental is a self-reflection tool. It is not therapy and does not replace it.',
 
+  'monthlyConcern.title': 'This month has been very hard',
+  'monthlyConcern.body': "What you wrote this month tells of a lot of pain. There is nothing to analyse today, and you don't have to work on anything. You don't have to go through this alone.",
+  'monthlyConcern.resourcesLead': 'If you need to talk to someone now, you can find free, confidential support:',
+  'monthlyConcern.resource1.label': 'findahelpline.com',
+  'monthlyConcern.resource1.href': 'https://findahelpline.com',
+  'monthlyConcern.resource1.detail': 'Free, confidential helplines in your country. If you are in danger, call your local emergency number.',
+  // English needs one resource; an empty label leaves the slot out.
+  'monthlyConcern.resource2.label': '',
+  'monthlyConcern.resource2.href': '',
+  'monthlyConcern.resource2.detail': '',
+
   'summary.write': 'Write',
   'summary.history': 'History',
   'summary.loading': 'Loading…',

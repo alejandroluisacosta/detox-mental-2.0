@@ -5,6 +5,7 @@ import {
   postCurrentMonthlyReflection,
 } from './monthlyReflections.controller.js';
 import { memoryCompassDb } from '../compass/compass.testDb.js';
+import { getMonthlyReflectionForUser } from './monthlyReflections.service.js';
 
 const USER_A = 'a0000000-0000-4000-8000-00000000000a';
 const USER_B = 'b0000000-0000-4000-8000-00000000000b';
@@ -414,4 +415,94 @@ test('regenerating replaces the Socratic Question', async () => {
 
   const read = await getCurrent(db, { now: NOV_26 });
   assert.equal(read.body.reflection.socraticQuestion, 'New?');
+});
+
+// ---- Concern Flag (#164) ----
+
+const storedNovember = (db, userId = USER_A) => getMonthlyReflectionForUser(userId, '2026-11', db);
+
+test('a flagged month stores and returns only the Concern Flag: no text, patterns or entry facts', async () => {
+  const db = memoryCompassDb();
+  seedNovember(db);
+  const model = fakeModel(reflectionJson({
+    concern: true,
+    patterns: [{ title: 'Work', detail: 'Work.', entries: ['E1', 'E2'] }],
+  }));
+
+  const created = await generate(db, { now: NOV_26, model });
+
+  assert.equal(created.statusCode, 201);
+  assert.deepEqual(Object.keys(created.body.reflection).sort(), ['concern', 'generatedAt', 'locale', 'month']);
+  assert.equal(created.body.reflection.concern, true);
+  assert.deepEqual(created.body.quota, { limit: 2, used: 1, remaining: 1 });
+
+  const read = await getCurrent(db, { now: NOV_26 });
+  assert.deepEqual(read.body.reflection, created.body.reflection);
+
+  const stored = await storedNovember(db);
+  assert.equal(stored.concern, true);
+  assert.equal(stored.opening, '');
+  assert.equal(stored.body, '');
+  assert.deepEqual(stored.patterns, []);
+});
+
+test('a flagged answer without any reflection text is still stored, not treated as unreadable', async () => {
+  const db = memoryCompassDb();
+  seedNovember(db);
+
+  const created = await generate(db, { now: NOV_26, model: fakeModel(JSON.stringify({ concern: true })) });
+
+  assert.equal(created.statusCode, 201);
+  assert.equal(created.body.reflection.concern, true);
+});
+
+test('only a boolean true raises the flag; an unflagged reflection says concern is false', async () => {
+  const db = memoryCompassDb();
+  seedNovember(db);
+
+  const created = await generate(db, { now: NOV_26, model: fakeModel(reflectionJson({ concern: 'true' })) });
+
+  assert.equal(created.statusCode, 201);
+  assert.equal(created.body.reflection.concern, false);
+  assert.equal(created.body.reflection.opening, 'You wrote often this month.');
+});
+
+test('regenerating swaps between a flagged and a full reflection without leaking the old content', async () => {
+  const db = memoryCompassDb();
+  seedNovember(db);
+  await generate(db, {
+    now: NOV_26,
+    model: fakeModel(reflectionJson({ patterns: [{ title: 'Work', detail: 'Work.', entries: ['E1', 'E2'] }] })),
+  });
+
+  const flagged = await generate(db, { now: NOV_26, model: fakeModel(reflectionJson({ concern: true })) });
+
+  assert.equal(flagged.body.reflection.concern, true);
+  assert.equal(flagged.body.reflection.patterns, undefined);
+  assert.deepEqual((await storedNovember(db)).patterns, []);
+
+  const db2 = memoryCompassDb();
+  seedNovember(db2);
+  await generate(db2, { now: NOV_26, model: fakeModel(JSON.stringify({ concern: true })) });
+  const full = await generate(db2, {
+    now: NOV_26,
+    model: fakeModel(reflectionJson({ patterns: [{ title: 'Work', detail: 'Work.', entries: ['E1', 'E2'] }] })),
+  });
+
+  assert.equal(full.body.reflection.concern, false);
+  assert.equal(full.body.reflection.patterns.length, 1);
+});
+
+test('a flagged month stores and returns no Socratic Question', async () => {
+  const db = memoryCompassDb();
+  seedNovember(db);
+
+  const created = await generate(db, {
+    now: NOV_26,
+    model: fakeModel(reflectionJson({ concern: true, socraticQuestion: 'What hurts most?' })),
+  });
+
+  assert.equal(created.statusCode, 201);
+  assert.equal('socraticQuestion' in created.body.reflection, false);
+  assert.equal((await storedNovember(db)).socraticQuestion, null);
 });
