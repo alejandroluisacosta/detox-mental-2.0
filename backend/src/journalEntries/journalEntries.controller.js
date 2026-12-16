@@ -29,8 +29,23 @@ export const ALLOWED_JOURNAL_TOPICS = [
 const MAX_TOPICS = 3;
 // Bounds storage and the text each weekly summary sends to the model.
 export const MAX_ENTRY_CHARS = 10000;
+// The question a Write-composer entry answers; matches the column CHECK.
+export const MAX_PROMPT_CHARS = 500;
 
-const parseTopics = async (raw, locale, userId) => {
+/** Optional prompt: absent or blank → null; otherwise a trimmed string. */
+const parsePrompt = (raw, locale) => {
+  if (raw === undefined || raw === null) return { ok: true, prompt: null };
+  if (typeof raw !== 'string') {
+    return { ok: false, message: journalMessage(locale, 'invalidPrompt', { max: MAX_PROMPT_CHARS }) };
+  }
+  const prompt = raw.trim();
+  if (prompt.length > MAX_PROMPT_CHARS) {
+    return { ok: false, message: journalMessage(locale, 'invalidPrompt', { max: MAX_PROMPT_CHARS }) };
+  }
+  return { ok: true, prompt: prompt || null };
+};
+
+const parseTopics = async (raw, locale, userId, db = pool) => {
   if (raw === undefined || raw === null) {
     return { ok: true, topics: [] };
   }
@@ -46,7 +61,7 @@ const parseTopics = async (raw, locale, userId) => {
     };
   }
 
-  const custom = await listCustomTopicsForUser(userId);
+  const custom = await listCustomTopicsForUser(userId, db);
   const allowed = new Set([
     ...ALLOWED_JOURNAL_TOPICS,
     ...custom.map((topic) => topic.name),
@@ -79,9 +94,7 @@ export const getJournalEntries = async (req, res) => {
   }
 
   try {
-    const entries = filter
-      ? await listJournalEntriesForUser(req.user.id, pool, filter)
-      : await listJournalEntriesForUser(req.user.id);
+    const entries = await listJournalEntriesForUser(req.user.id, req.db ?? pool, filter);
     return res.status(200).json({ entries });
   } catch (err) {
     console.error('[journal-entries GET]', err);
@@ -104,13 +117,25 @@ export const postJournalEntry = async (req, res) => {
     });
   }
 
+  const parsedPrompt = parsePrompt(req.body?.prompt, locale);
+  if (!parsedPrompt.ok) {
+    return res.status(400).json({ message: parsedPrompt.message });
+  }
+
+  const db = req.db ?? pool;
   try {
-    const parsedTopics = await parseTopics(req.body?.topics, locale, req.user.id);
+    const parsedTopics = await parseTopics(req.body?.topics, locale, req.user.id, db);
     if (!parsedTopics.ok) {
       return res.status(400).json({ message: parsedTopics.message });
     }
 
-    const entry = await createJournalEntry(req.user.id, content, parsedTopics.topics);
+    const entry = await createJournalEntry(
+      req.user.id,
+      content,
+      parsedTopics.topics,
+      db,
+      parsedPrompt.prompt,
+    );
     return res.status(201).json({ entry });
   } catch (err) {
     console.error('[journal-entries POST]', err);

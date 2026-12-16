@@ -123,6 +123,7 @@ const toReflectionPayload = (stored) => {
     locale: stored.locale,
     opening: stored.opening,
     body: stored.body,
+    socraticQuestion: stored.socraticQuestion,
     entryCount: stored.entries.length,
     entryDays: stored.entries.map((entry) => entry.day),
     topics: topicCounts(stored.entries),
@@ -252,6 +253,7 @@ export const postCurrentMonthlyReflection = async (req, res) => {
       patterns: generated.patterns,
       limit: MONTHLY_REFLECTION_GENERATIONS,
       modelId: generated.modelId,
+      socraticQuestion: generated.socraticQuestion,
     }, db);
     if (!stored) return quotaExhausted(res, locale);
 

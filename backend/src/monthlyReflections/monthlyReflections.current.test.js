@@ -376,3 +376,42 @@ test("user A never reads or generates from user B's month", async () => {
   const bRead = await getCurrent(db, { now: NOV_26, userId: USER_B });
   assert.equal(bRead.body.reflection.opening, "B's reflection.");
 });
+
+test('the Socratic Question from call 1 is stored and read back with the reflection', async () => {
+  const db = memoryCompassDb();
+  seedNovember(db);
+
+  const created = await generate(db, {
+    now: NOV_26,
+    model: fakeModel(reflectionJson({ socraticQuestion: '  What are you protecting when you say yes?  ' })),
+  });
+
+  assert.equal(created.statusCode, 201);
+  assert.equal(created.body.reflection.socraticQuestion, 'What are you protecting when you say yes?');
+  const read = await getCurrent(db, { now: NOV_26 });
+  assert.equal(read.body.reflection.socraticQuestion, 'What are you protecting when you say yes?');
+});
+
+test('a missing, blank, non-string or over-long Socratic Question is stored as none, and the reflection still saves', async () => {
+  for (const socraticQuestion of [undefined, '   ', 42, ['Why?'], `${'q'.repeat(500)}?`]) {
+    const db = memoryCompassDb();
+    seedNovember(db);
+
+    const created = await generate(db, { now: NOV_26, model: fakeModel(reflectionJson({ socraticQuestion })) });
+
+    assert.equal(created.statusCode, 201, `for ${JSON.stringify(socraticQuestion)?.slice(0, 20)}`);
+    const read = await getCurrent(db, { now: NOV_26 });
+    assert.equal(read.body.reflection.socraticQuestion, null);
+  }
+});
+
+test('regenerating replaces the Socratic Question', async () => {
+  const db = memoryCompassDb();
+  seedNovember(db);
+  await generate(db, { now: NOV_26, model: fakeModel(reflectionJson({ socraticQuestion: 'Old?' })) });
+
+  await generate(db, { now: NOV_26, model: fakeModel(reflectionJson({ socraticQuestion: 'New?' })) });
+
+  const read = await getCurrent(db, { now: NOV_26 });
+  assert.equal(read.body.reflection.socraticQuestion, 'New?');
+});

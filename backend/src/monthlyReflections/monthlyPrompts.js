@@ -35,7 +35,7 @@ const buildSystemPrompt = (locale) => {
 
 Return ONLY a valid JSON object with this exact schema:
 
-{"opening":"string","body":"string","patterns":[{"title":"string","detail":"string","entries":["E1","E4"]}]}
+{"opening":"string","body":"string","patterns":[{"title":"string","detail":"string","entries":["E1","E4"]}],"socraticQuestion":"string"}
 
 GENERAL
 - Every string MUST be written in ${language}. Address the user directly.
@@ -56,6 +56,10 @@ PATTERNS (Recurring Patterns)
 - entries: the labels (E1, E2…) of the entries where the pattern appears. Use only labels that exist in the input.
 - A pattern must appear in at least 2 different entries. Never build a pattern from a single entry.
 - 0 patterns is a fine answer.
+
+SOCRATIC QUESTION
+- One open question, in the spirit of Socrates, that invites the user to examine an assumption or tension visible in this month's writing.
+- A single sentence ending in a question mark, under 200 characters. No preamble, no advice, no yes/no question.
 
 SPARSE MONTHS
 - When the month has few entries (fewer than 5) or they are short, say less: a shorter body (about 120–250 words), at most one pattern, and only if it truly repeats. Do not generalise about the whole month from a few entries.`;

@@ -4,6 +4,12 @@ import { extractJsonObject } from '../journalSummaries/parseSummaryOutput.js';
 /** A Recurring Pattern must appear in at least this many real entries. */
 export const MIN_PATTERN_ENTRIES = 2;
 
+/**
+ * The Socratic Question is saved as a Write-composer entry's prompt, so it
+ * must fit that field (MAX_PROMPT_CHARS in the journal entries controller).
+ */
+export const MAX_SOCRATIC_QUESTION_CHARS = 500;
+
 const asNonEmptyString = (value) => {
   if (typeof value !== 'string') return null;
   const normalized = normalizeLlmOutput(value);
@@ -51,5 +57,9 @@ export const parseMonthlyReflectionOutput = (raw, entryCount) => {
     ? parsed.patterns.map((p) => parsePattern(p, entryCount)).filter(Boolean)
     : [];
 
-  return { ok: true, value: { opening, body, patterns } };
+  const question = asNonEmptyString(parsed.socraticQuestion);
+  const socraticQuestion =
+    question && question.length <= MAX_SOCRATIC_QUESTION_CHARS ? question : null;
+
+  return { ok: true, value: { opening, body, patterns, socraticQuestion } };
 };

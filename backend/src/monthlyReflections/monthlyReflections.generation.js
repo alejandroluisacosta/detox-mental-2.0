@@ -26,10 +26,11 @@ export const generateMonthlyReflectionContent = async ({
   if (!parsed.ok) {
     throw Object.assign(new Error(parsed.error), { code: 'invalid_model_output' });
   }
-  const { opening, body, patterns } = parsed.value;
+  const { opening, body, patterns, socraticQuestion } = parsed.value;
   return {
     opening,
     body,
+    socraticQuestion,
     patterns: patterns.map(({ title, detail, entryIndexes }) => ({
       title,
       detail,
