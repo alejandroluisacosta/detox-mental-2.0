@@ -1,0 +1,22 @@
+.reflections-toggle {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(132, 93, 67, 0.1);
+}
+
+.reflections-toggle__option {
+  padding: 8px 18px;
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.reflections-toggle__option--current {
+  background: var(--accent);
+  color: var(--background);
+}
