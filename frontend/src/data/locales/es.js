@@ -256,6 +256,13 @@ export const es = {
   'monthlyStory.endKicker': 'Hasta {month}',
   'monthlyStory.endTitle': 'Así fue tu {month}',
   'monthlyStory.replay': 'Volver a ver',
+  'monthlyAcknowledgement.title': 'Antes de tu primera reflexión mensual',
+  'monthlyAcknowledgement.intro': 'La reflexión mensual y los ejercicios están pensados para ayudarte a conocerte mejor.',
+  'monthlyAcknowledgement.notTherapy': 'No son terapia ni la sustituyen.',
+  'monthlyAcknowledgement.help': 'Si estás pasando por un momento muy difícil, habla con un profesional o llama al 024.',
+  'monthlyAcknowledgement.confirm': 'Entendido',
+  'monthlyAcknowledgement.failed': 'No se pudo guardar. Inténtalo de nuevo.',
+  'notTherapy.notice': 'Detox Mental es una herramienta de autorreflexión. No es terapia ni la sustituye.',
 
   'summary.write': 'Escribir',
   'summary.history': 'Historial',

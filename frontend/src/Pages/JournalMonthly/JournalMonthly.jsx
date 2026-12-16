@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
+import MonthlyAcknowledgement from '../../Components/MonthlyAcknowledgement/MonthlyAcknowledgement.jsx';
 import MonthlyStory from '../../Components/MonthlyStory/MonthlyStory.jsx';
 import Navigation from '../../Components/Navigation/Navigation.jsx';
 import ReflectionsToggle from '../../Components/ReflectionsToggle/ReflectionsToggle.jsx';
@@ -11,24 +12,41 @@ import { monthName } from '../../utils/reflectionMonth.js';
 import './JournalMonthly.css';
 
 const FACTS_PATH = '/auth/me/monthly-reflections/current/facts';
+const ACK_PATH = '/auth/me/monthly-reflections/acknowledgement';
+
+// If the acknowledgement state can't be read, ask again rather than skip it.
+const loadAcknowledged = () =>
+  apiFetch(ACK_PATH)
+    .then(async (response) => (response.ok ? (await response.json()).acknowledged === true : false))
+    .catch(() => false);
 
 const JournalMonthly = () => {
   const { user, status: authStatus } = useAuth();
   const { t, locale } = useLocale();
   const [state, setState] = useState({ status: 'idle', data: null });
   const [storyOpen, setStoryOpen] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [ackState, setAckState] = useState({ open: false, pending: false, failed: false });
 
   useEffect(() => {
     if (!user) return undefined;
     let cancelled = false;
     setState({ status: 'loading', data: null });
-    apiFetch(FACTS_PATH)
-      .then(async (response) => {
+    Promise.all([
+      apiFetch(FACTS_PATH).then(async (response) => {
         if (!response.ok) throw new Error('facts request failed');
-        const data = await response.json();
+        return response.json();
+      }),
+      loadAcknowledged(),
+    ])
+      .then(([data, isAcknowledged]) => {
         if (cancelled) return;
         setState({ status: 'ready', data });
-        setStoryOpen(data.facts.count.entryCount > 0);
+        setAcknowledged(isAcknowledged);
+        if (data.facts.count.entryCount > 0) {
+          if (isAcknowledged) setStoryOpen(true);
+          else setAckState({ open: true, pending: false, failed: false });
+        }
       })
       .catch(() => {
         if (!cancelled) setState({ status: 'error', data: null });
@@ -39,6 +57,24 @@ const JournalMonthly = () => {
   }, [user]);
 
   const closeStory = useCallback(() => setStoryOpen(false), []);
+
+  const openStory = () => {
+    if (acknowledged) setStoryOpen(true);
+    else setAckState({ open: true, pending: false, failed: false });
+  };
+
+  const acknowledge = async () => {
+    setAckState({ open: true, pending: true, failed: false });
+    try {
+      const response = await apiFetch(ACK_PATH, { method: 'POST' });
+      if (!response.ok) throw new Error('acknowledgement request failed');
+      setAcknowledged(true);
+      setAckState({ open: false, pending: false, failed: false });
+      setStoryOpen(true);
+    } catch {
+      setAckState({ open: true, pending: false, failed: true });
+    }
+  };
 
   const data = state.data;
   const month = data ? monthName(data.month, locale) : '';
@@ -77,12 +113,20 @@ const JournalMonthly = () => {
           <button
             type="button"
             className="journal-monthly__replay"
-            onClick={() => setStoryOpen(true)}
+            onClick={openStory}
           >
             {t('monthly.replay', { month })}
           </button>
         )}
       </main>
+
+      {ackState.open && (
+        <MonthlyAcknowledgement
+          onAcknowledge={acknowledge}
+          pending={ackState.pending}
+          failed={ackState.failed}
+        />
+      )}
 
       {storyOpen && data && (
         <MonthlyStory month={data.month} facts={data.facts} onClose={closeStory} />
