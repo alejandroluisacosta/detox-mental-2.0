@@ -14,6 +14,13 @@
   text-align: left;
 }
 
+.monthly-reflection :where(blockquote) {
+  border: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
 .monthly-reflection__hero {
   display: flex;
   flex-direction: column;
@@ -215,6 +222,9 @@
 }
 
 .monthly-reflection__highlight {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.5;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -245,6 +255,9 @@
 }
 
 .monthly-reflection__goal {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.5;
   display: flex;
   flex-direction: column;
   gap: 8px;

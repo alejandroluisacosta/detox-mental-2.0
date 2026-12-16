@@ -29,6 +29,13 @@
     text-align: left;
 }
 
+.monthly-story :where(blockquote) {
+    border: 0;
+    font-size: inherit;
+    font-weight: inherit;
+    line-height: inherit;
+}
+
 .monthly-story__stage {
     position: relative;
     width: 100%;
@@ -737,6 +744,9 @@
 }
 
 .monthly-story__goal {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.5;
     display: flex;
     flex-direction: column;
     gap: 8px;
