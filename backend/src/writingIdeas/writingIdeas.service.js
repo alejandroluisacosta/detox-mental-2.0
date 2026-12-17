@@ -1,4 +1,5 @@
 import pool from '../db/db.js';
+import { withTransaction } from '../db/withTransaction.js';
 import { WRITING_IDEA_LIMITS } from './parseWritingIdea.js';
 
 const UNDO_SECONDS = WRITING_IDEA_LIMITS.undoSeconds;
@@ -34,18 +35,32 @@ const purgeExpiredDeletes = (userId, db) =>
     [userId, UNDO_SECONDS],
   );
 
+/**
+ * Runs `fn(client)` in a transaction holding this user's Writing Ideas lock,
+ * so a capped write's COUNT(*) cannot race another create or restore.
+ */
+const withUserLock = (userId, db, fn) =>
+  withTransaction(db, async (client) => {
+    await client.query(
+      `SELECT pg_advisory_xact_lock(hashtext('writing_ideas'), hashtext($1))`,
+      [userId],
+    );
+    return fn(client);
+  });
+
 /** Insert unless the user already has `limit` live ideas. Returns null at the cap. */
-export const createWritingIdea = async ({ userId, content, limit }, db = pool) => {
-  await purgeExpiredDeletes(userId, db);
-  const { rows } = await db.query(
-    `INSERT INTO writing_ideas (user_id, content)
-     SELECT $1, $2
-     WHERE (SELECT COUNT(*) FROM writing_ideas WHERE user_id = $1 AND ${LIVE}) < $3
-     RETURNING ${COLUMNS}`,
-    [userId, content, limit],
-  );
-  return rows[0] ? mapIdea(rows[0]) : null;
-};
+export const createWritingIdea = async ({ userId, content, limit }, db = pool) =>
+  withUserLock(userId, db, async (client) => {
+    await purgeExpiredDeletes(userId, client);
+    const { rows } = await client.query(
+      `INSERT INTO writing_ideas (user_id, content)
+       SELECT $1, $2
+       WHERE (SELECT COUNT(*) FROM writing_ideas WHERE user_id = $1 AND ${LIVE}) < $3
+       RETURNING ${COLUMNS}`,
+      [userId, content, limit],
+    );
+    return rows[0] ? mapIdea(rows[0]) : null;
+  });
 
 /** Rewords a live idea the user owns. Returns null when the user owns no such idea. */
 export const updateWritingIdeaForUser = async ({ userId, ideaId, content }, db = pool) => {
@@ -97,26 +112,24 @@ export const softDeleteWritingIdeaForUser = async ({ userId, ideaId }, db = pool
  * @returns {Promise<{ status: 'restored', idea: object }
  *   | { status: 'not_restorable' | 'cap_reached' }>}
  */
-export const restoreWritingIdeaForUser = async (
-  { userId, ideaId, limit },
-  db = pool,
-) => {
-  const restored = await db.query(
-    `UPDATE writing_ideas
-     SET deleted_at = NULL
-     WHERE id = $2 AND user_id = $1
-       AND deleted_at >= NOW() - make_interval(secs => $3)
-       AND (SELECT COUNT(*) FROM writing_ideas WHERE user_id = $1 AND ${LIVE}) < $4
-     RETURNING ${COLUMNS}`,
-    [userId, ideaId, UNDO_SECONDS, limit],
-  );
-  if (restored.rows[0]) return { status: 'restored', idea: mapIdea(restored.rows[0]) };
+export const restoreWritingIdeaForUser = async ({ userId, ideaId, limit }, db = pool) =>
+  withUserLock(userId, db, async (client) => {
+    const restored = await client.query(
+      `UPDATE writing_ideas
+       SET deleted_at = NULL
+       WHERE id = $2 AND user_id = $1
+         AND deleted_at >= NOW() - make_interval(secs => $3)
+         AND (SELECT COUNT(*) FROM writing_ideas WHERE user_id = $1 AND ${LIVE}) < $4
+       RETURNING ${COLUMNS}`,
+      [userId, ideaId, UNDO_SECONDS, limit],
+    );
+    if (restored.rows[0]) return { status: 'restored', idea: mapIdea(restored.rows[0]) };
 
-  const restorable = await db.query(
-    `SELECT id FROM writing_ideas
-     WHERE id = $2 AND user_id = $1
-       AND deleted_at >= NOW() - make_interval(secs => $3)`,
-    [userId, ideaId, UNDO_SECONDS],
-  );
-  return { status: restorable.rows[0] ? 'cap_reached' : 'not_restorable' };
-};
+    const restorable = await client.query(
+      `SELECT id FROM writing_ideas
+       WHERE id = $2 AND user_id = $1
+         AND deleted_at >= NOW() - make_interval(secs => $3)`,
+      [userId, ideaId, UNDO_SECONDS],
+    );
+    return { status: restorable.rows[0] ? 'cap_reached' : 'not_restorable' };
+  });

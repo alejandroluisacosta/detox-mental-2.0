@@ -81,6 +81,11 @@ export const RESTORABLE_SQL = squash(`
     AND deleted_at >= NOW() - make_interval(secs => $3)
 `);
 
+// Serialises capped writes per user for the rest of the transaction.
+export const LOCK_SQL = squash(`
+  SELECT pg_advisory_xact_lock(hashtext('writing_ideas'), hashtext($1))
+`);
+
 export const UPDATE_SQL = squash(`
   UPDATE writing_ideas
   SET content = $3, updated_at = NOW()
@@ -109,6 +114,15 @@ export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = fa
   let rows = [];
   let entries = [];
   let snapshot = null;
+  // Users whose advisory lock the open transaction holds. Postgres would let a
+  // capped write run without it; the fake refuses, because two such writes
+  // racing past the COUNT(*) is exactly the bug a sequential fake cannot show.
+  let lockedUsers = new Set();
+  const requireLock = (userId) => {
+    if (!lockedUsers.has(userId)) {
+      throw new Error('memoryWritingIdeasDb: capped write without the per-user lock');
+    }
+  };
   const clone = (row) => structuredClone(row);
   const columns = ({ id, content, created_at, updated_at }) =>
     clone({ id, content, created_at, updated_at });
@@ -125,15 +139,18 @@ export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = fa
 
     if (text === 'BEGIN') {
       snapshot = clone({ rows, entries });
+      lockedUsers = new Set();
       return { rows: [] };
     }
     if (text === 'COMMIT') {
       snapshot = null;
+      lockedUsers = new Set();
       return { rows: [] };
     }
     if (text === 'ROLLBACK') {
       if (snapshot) ({ rows, entries } = snapshot);
       snapshot = null;
+      lockedUsers = new Set();
       return { rows: [] };
     }
 
@@ -151,6 +168,12 @@ export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = fa
       return { rows: [clone(entry)] };
     }
 
+    if (text === LOCK_SQL) {
+      // Outside a transaction the lock is released as soon as the statement ends.
+      if (snapshot) lockedUsers.add(params[0]);
+      return { rows: [{ pg_advisory_xact_lock: '' }] };
+    }
+
     if (text === LIST_SQL) {
       const [userId] = params;
       return {
@@ -163,6 +186,7 @@ export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = fa
 
     if (text === CREATE_SQL) {
       const [userId, content, limit] = params;
+      requireLock(userId);
       if (liveCount(userId) >= limit) return { rows: [] };
       checkContent(content);
       const stamp = now();
@@ -207,6 +231,7 @@ export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = fa
 
     if (text === RESTORE_SQL) {
       const [userId, ideaId, seconds, limit] = params;
+      requireLock(userId);
       assertUuid(ideaId);
       const at = now();
       const row = rows.find((r) => r.id === ideaId && owns(userId)(r) && deletedSince(r, seconds, at));
