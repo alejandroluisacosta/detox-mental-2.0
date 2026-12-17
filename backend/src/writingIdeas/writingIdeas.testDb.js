@@ -49,21 +49,60 @@ export const DELETE_SQL = squash(`
   RETURNING id
 `);
 
+// The journal entry insert, for writing up an idea (POST /me/journal-entries).
+export const ENTRY_INSERT_SQL = squash(`
+  INSERT INTO journal_entries (user_id, content, topics)
+  VALUES ($1, $2, $3)
+  RETURNING id, content, topics, created_at
+`);
+
 /**
- * @param {{ clock?: () => Date, fail?: boolean }} [options]
+ * @param {{ clock?: () => Date, fail?: boolean, failEntryInsert?: boolean }} [options]
  *   `clock` stamps created_at/updated_at (defaults to a clock that moves one
  *   second per insert, so ordering is deterministic). `fail` makes every query
- *   throw, like a lost connection.
+ *   throw, like a lost connection. `failEntryInsert` makes the journal entry
+ *   insert throw, like a constraint violation. BEGIN/COMMIT/ROLLBACK snapshot
+ *   and restore both tables, so work done before a failure is undone.
  */
-export const memoryWritingIdeasDb = ({ clock, fail = false } = {}) => {
+export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = false } = {}) => {
   let tick = Date.parse('2026-12-01T09:00:00.000Z');
   const now = clock ?? (() => new Date((tick += 1000)));
   let rows = [];
+  let entries = [];
+  let snapshot = null;
   const clone = (row) => structuredClone(row);
 
   const query = async (sql, params = []) => {
     if (fail) throw new Error('connection refused: secret-host:5432');
     const text = squash(sql);
+
+    if (text === 'BEGIN') {
+      snapshot = clone({ rows, entries });
+      return { rows: [] };
+    }
+    if (text === 'COMMIT') {
+      snapshot = null;
+      return { rows: [] };
+    }
+    if (text === 'ROLLBACK') {
+      if (snapshot) ({ rows, entries } = snapshot);
+      snapshot = null;
+      return { rows: [] };
+    }
+
+    if (text === ENTRY_INSERT_SQL) {
+      if (failEntryInsert) throw pgError('23514', 'violates check constraint journal_entries_content');
+      const [userId, content, topics] = params;
+      const entry = {
+        id: crypto.randomUUID(),
+        user_id: userId,
+        content,
+        topics,
+        created_at: now(),
+      };
+      entries.push(entry);
+      return { rows: [clone(entry)] };
+    }
 
     if (text === LIST_SQL) {
       const [userId] = params;

@@ -5,6 +5,8 @@ import {
   getJournalMemory,
   postJournalEntry,
 } from './journalEntries.controller.js';
+import { memoryWritingIdeasDb } from '../writingIdeas/writingIdeas.testDb.js';
+import { createWritingIdea, listWritingIdeas } from '../writingIdeas/writingIdeas.service.js';
 
 const mockRes = () => {
   const res = {
@@ -296,4 +298,78 @@ test('a database failure is a localized 500 that leaks no internals', async () =
   } finally {
     console.error = originalError;
   }
+});
+
+// ---- Writing up a Writing Idea ----
+
+const IDEA_USER_A = 'a0000000-0000-4000-8000-00000000000a';
+const IDEA_USER_B = 'b0000000-0000-4000-8000-00000000000b';
+
+const saveIdea = async (db, userId, content) => {
+  const idea = await createWritingIdea({ userId, content, limit: 20 }, db);
+  assert.ok(idea);
+  return idea;
+};
+
+const postEntry = async ({ db, userId = IDEA_USER_A, body }) => {
+  const res = mockRes();
+  await postJournalEntry(
+    { user: { id: userId }, db, body, headers: { 'accept-language': 'en' } },
+    res,
+  );
+  return res;
+};
+
+const ideaIds = async (db, userId) =>
+  (await listWritingIdeas(userId, db)).map((idea) => idea.id);
+
+test('an entry written from an owned idea is saved and the idea is deleted', async () => {
+  const db = memoryWritingIdeasDb();
+  const idea = await saveIdea(db, IDEA_USER_A, 'The talk with Marta');
+  const other = await saveIdea(db, IDEA_USER_A, 'Seneca on time');
+
+  const res = await postEntry({
+    db,
+    body: { content: 'The talk with Marta\nIt went well.', writingIdeaId: idea.id },
+  });
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.entry.content, 'The talk with Marta\nIt went well.');
+  assert.deepEqual(await ideaIds(db, IDEA_USER_A), [other.id]);
+});
+
+test("another user's idea id saves the entry and leaves that idea alone", async () => {
+  const db = memoryWritingIdeasDb();
+  const foreign = await saveIdea(db, IDEA_USER_B, 'B private thought');
+
+  const res = await postEntry({ db, body: { content: 'Mine', writingIdeaId: foreign.id } });
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.entry.content, 'Mine');
+  assert.deepEqual(await ideaIds(db, IDEA_USER_B), [foreign.id]);
+});
+
+test('a missing or malformed idea id does not block the entry', async () => {
+  const db = memoryWritingIdeasDb();
+  const kept = await saveIdea(db, IDEA_USER_A, 'Kept');
+
+  for (const writingIdeaId of ['c0000000-0000-4000-8000-00000000000c', 'not-a-uuid', 42, null]) {
+    const res = await postEntry({ db, body: { content: 'Entry', writingIdeaId } });
+    assert.equal(res.statusCode, 201, `expected 201 for ${JSON.stringify(writingIdeaId)}`);
+  }
+  assert.deepEqual(await ideaIds(db, IDEA_USER_A), [kept.id]);
+});
+
+test('when the entry fails to save, the idea is kept', async () => {
+  const db = memoryWritingIdeasDb({ failEntryInsert: true });
+  const idea = await saveIdea(db, IDEA_USER_A, 'Still here');
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    const res = await postEntry({ db, body: { content: 'Entry', writingIdeaId: idea.id } });
+    assert.equal(res.statusCode, 500);
+  } finally {
+    console.error = originalError;
+  }
+  assert.deepEqual(await ideaIds(db, IDEA_USER_A), [idea.id]);
 });

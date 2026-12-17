@@ -1,4 +1,6 @@
 import pool from '../db/db.js';
+import { withTransaction } from '../db/withTransaction.js';
+import { deleteWritingIdeaForUser } from '../writingIdeas/writingIdeas.service.js';
 
 const mapRow = (row) => ({
   id: row.id,
@@ -16,6 +18,21 @@ export const createJournalEntry = async (userId, content, topics = [], db = pool
   );
   return mapRow(rows[0]);
 };
+
+/**
+ * Saves an entry and, when `writingIdeaId` names one of the user's Writing
+ * Ideas, deletes that idea in the same transaction. An id the user does not
+ * own deletes nothing. If the entry insert fails, the idea is kept.
+ */
+export const createJournalEntryFromIdea = async (
+  { userId, content, topics = [], writingIdeaId },
+  db = pool,
+) =>
+  withTransaction(db, async (client) => {
+    const entry = await createJournalEntry(userId, content, topics, client);
+    await deleteWritingIdeaForUser({ userId, ideaId: writingIdeaId }, client);
+    return entry;
+  });
 
 export const listJournalEntriesForUser = async (userId, db = pool, filter = null) => {
   if (filter?.topic === 'meditations') {
