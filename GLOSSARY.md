@@ -8,6 +8,10 @@ A journaling and self-reflection app. Users write journal entries and receive AI
 A single piece of writing a user saves in their journal, optionally tagged with topics.
 _Avoid_: Note, post
 
+**Writing Idea**:
+A short line a user saves so they can write a Journal Entry about it later. It is not a Journal Entry itself.
+_Avoid_: Draft, pending topic, saved prompt, note, issue
+
 **Reflection**:
 An AI-written reading of a user's own journal writing that helps them see how they are thinking. The umbrella for the three kinds below.
 _Avoid_: Summary, review, report
