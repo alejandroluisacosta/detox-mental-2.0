@@ -72,6 +72,13 @@ const messages = {
     compassSuggestionStale: 'That item changed since this suggestion was made, so it was not applied.',
     compassSuggestionContentNotAllowed: 'A removal cannot include new text.',
     compassSuggestionFailed: 'Could not update the suggestion.',
+    writingIdeasLoadFailed: 'Could not load your writing ideas.',
+    writingIdeaContentRequired: 'Write something first.',
+    writingIdeaContentTooLong: 'An idea can be up to {max} characters.',
+    writingIdeasFull: 'You have {max} ideas. Write about or delete one to save more.',
+    writingIdeaNotFound: 'That idea is no longer saved.',
+    writingIdeaSaveFailed: 'Could not save the idea.',
+    writingIdeaDeleteFailed: 'Could not delete the idea.',
   },
   es: {
     topicsMustBeList: 'Los temas deben enviarse como una lista.',
@@ -146,6 +153,13 @@ const messages = {
     compassSuggestionStale: 'Ese elemento cambió después de la sugerencia, así que no se aplicó.',
     compassSuggestionContentNotAllowed: 'Una eliminación no puede incluir texto nuevo.',
     compassSuggestionFailed: 'No se pudo actualizar la sugerencia.',
+    writingIdeasLoadFailed: 'No se pudieron cargar tus ideas para escribir.',
+    writingIdeaContentRequired: 'Escribe algo primero.',
+    writingIdeaContentTooLong: 'Una idea puede tener hasta {max} caracteres.',
+    writingIdeasFull: 'Tienes {max} ideas. Escribe o borra alguna para guardar más.',
+    writingIdeaNotFound: 'Esa idea ya no está guardada.',
+    writingIdeaSaveFailed: 'No se pudo guardar la idea.',
+    writingIdeaDeleteFailed: 'No se pudo borrar la idea.',
   },
 };
 

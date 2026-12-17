@@ -303,6 +303,23 @@ Changes to Compass suggested by a weekly summary (generate or revise). Nothing r
 
 ---
 
+### 12. `writing_ideas`
+
+Writing Ideas: short lines a user saves from the journal composer to write a Journal Entry about later (added in `023`). Private to the user; no Reflection, Compass, stats or memory query reads this table.
+
+**Columns:**
+- `id` (UUID, PK)
+- `user_id` (UUID, FK → users.id, ON DELETE CASCADE)
+- `content` (TEXT): Trimmed plain text, non-blank, at most 280 characters
+- `created_at`, `updated_at` (TIMESTAMPTZ)
+
+**Rules enforced by the API:** at most 20 ideas per user (the insert is conditional on the count).
+
+**Indexes:**
+- `idx_writing_ideas_user_created`: Per-user listing, newest first
+
+---
+
 ## Relationships Diagram
 
 ```
@@ -319,6 +336,8 @@ users (1) ──────< (N) magic_link_tokens
   ├──────< (N) journal_weekly_summaries (1) ──────< (N) compass_suggestions
   │
   ├──────< (N) compass_items (1) ──────< (0..N) compass_suggestions (update/remove targets)
+  │
+  ├──────< (N) writing_ideas
   │
   └──────< (N) journal_summary_generate_attempts
 ```
