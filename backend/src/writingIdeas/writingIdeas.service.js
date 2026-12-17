@@ -33,6 +33,18 @@ export const createWritingIdea = async ({ userId, content, limit }, db = pool) =
   return rows[0] ? mapIdea(rows[0]) : null;
 };
 
+/** Rewords an idea the user owns. Returns null when the user owns no such idea. */
+export const updateWritingIdeaForUser = async ({ userId, ideaId, content }, db = pool) => {
+  const { rows } = await db.query(
+    `UPDATE writing_ideas
+     SET content = $3, updated_at = NOW()
+     WHERE id = $2 AND user_id = $1
+     RETURNING ${COLUMNS}`,
+    [userId, ideaId, content],
+  );
+  return rows[0] ? mapIdea(rows[0]) : null;
+};
+
 /** Returns the deleted id, or null when the user owns no such idea. */
 export const deleteWritingIdeaForUser = async ({ userId, ideaId }, db = pool) => {
   const { rows } = await db.query(

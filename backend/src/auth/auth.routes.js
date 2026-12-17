@@ -40,6 +40,7 @@ import {
 import {
   deleteWritingIdea,
   getWritingIdeas,
+  patchWritingIdea,
   postWritingIdea,
 } from '../writingIdeas/writingIdeas.controller.js';
 import { requireAuth } from './auth.middleware.js';
@@ -107,6 +108,7 @@ router.post(
 router.get('/me/writing-ideas', requireAuth, getWritingIdeas);
 router.post('/me/writing-ideas', requireAuth, postWritingIdea);
 router.delete('/me/writing-ideas/:id', requireAuth, deleteWritingIdea);
+router.patch('/me/writing-ideas/:id', requireAuth, patchWritingIdea);
 router.get('/me', requireAuth, me);
 
 export default router;

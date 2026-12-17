@@ -49,6 +49,13 @@ export const DELETE_SQL = squash(`
   RETURNING id
 `);
 
+export const UPDATE_SQL = squash(`
+  UPDATE writing_ideas
+  SET content = $3, updated_at = NOW()
+  WHERE id = $2 AND user_id = $1
+  RETURNING ${COLUMNS}
+`);
+
 // The journal entry insert, for writing up an idea (POST /me/journal-entries).
 export const ENTRY_INSERT_SQL = squash(`
   INSERT INTO journal_entries (user_id, content, topics)
@@ -138,6 +145,17 @@ export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = fa
       if (!row) return { rows: [] };
       rows = rows.filter((r) => r !== row);
       return { rows: [{ id: row.id }] };
+    }
+
+    if (text === UPDATE_SQL) {
+      const [userId, ideaId, content] = params;
+      assertUuid(ideaId);
+      const row = rows.find((r) => r.id === ideaId && r.user_id === userId);
+      if (!row) return { rows: [] };
+      checkContent(content);
+      row.content = content;
+      row.updated_at = now();
+      return { rows: [clone(row)] };
     }
 
     throw new Error(`memoryWritingIdeasDb: unexpected query: ${text}`);

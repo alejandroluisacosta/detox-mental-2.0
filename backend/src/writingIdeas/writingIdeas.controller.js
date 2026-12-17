@@ -5,6 +5,7 @@ import {
   createWritingIdea,
   deleteWritingIdeaForUser,
   listWritingIdeas,
+  updateWritingIdeaForUser,
 } from './writingIdeas.service.js';
 import { WRITING_IDEA_LIMITS, parseWritingIdeaContent } from './parseWritingIdea.js';
 
@@ -71,5 +72,30 @@ export const deleteWritingIdea = async (req, res) => {
   } catch (err) {
     console.error('[writing-ideas DELETE]', err);
     return res.status(500).json({ message: journalMessage(locale, 'writingIdeaDeleteFailed') });
+  }
+};
+
+export const patchWritingIdea = async (req, res) => {
+  const locale = localeFromRequest(req);
+  const ideaId = idParam(req);
+  if (!ideaId) return ideaNotFound(res, locale);
+
+  const parsed = parseWritingIdeaContent(req.body?.content);
+  if (!parsed.ok) {
+    return res.status(400).json({
+      message: journalMessage(locale, parsed.messageKey, { max: WRITING_IDEA_LIMITS.chars }),
+    });
+  }
+
+  try {
+    const idea = await updateWritingIdeaForUser(
+      { userId: req.user.id, ideaId, content: parsed.content },
+      dbFor(req),
+    );
+    if (!idea) return ideaNotFound(res, locale);
+    return res.status(200).json({ idea });
+  } catch (err) {
+    console.error('[writing-ideas PATCH]', err);
+    return res.status(500).json({ message: journalMessage(locale, 'writingIdeaUpdateFailed') });
   }
 };
