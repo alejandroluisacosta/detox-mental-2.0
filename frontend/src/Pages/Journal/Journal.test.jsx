@@ -677,6 +677,8 @@ describe('Journal writing ideas', () => {
     create,
     remove,
     saveEntry = () => json(201, { entry: { id: 'entry-1' } }),
+    update = (path, body) =>
+      json(200, { idea: { id: path.split('/').at(-1), content: body.content } }),
   } = {}) => {
     apiFetch.mockImplementation((path, options = {}) => {
       const method = options.method ?? 'GET';
@@ -684,6 +686,7 @@ describe('Journal writing ideas', () => {
       if (path === IDEAS_PATH && method === 'GET') return list();
       if (path === IDEAS_PATH && method === 'POST') return create(options.body);
       if (path.startsWith(`${IDEAS_PATH}/`) && method === 'DELETE') return remove(path);
+      if (path.startsWith(`${IDEAS_PATH}/`) && method === 'PATCH') return update(path, options.body);
       return json(200, {});
     });
   };
@@ -1085,6 +1088,147 @@ describe('Journal writing ideas', () => {
 
       expect(ideaRequests()).toEqual([{ method: 'GET', path: IDEAS_PATH, body: undefined }]);
       expect(entryRequests()).toEqual([]);
+    });
+
+    describe('rewording an opened idea', () => {
+      const writes = () => ideaRequests().filter((request) => request.method !== 'GET');
+      const updateBulb = () => bulb('Update writing idea');
+
+      const rewordSeneca = async () => {
+        await openIdea('Seneca on time');
+        type('Seneca on time, and what we waste\n');
+        await act(async () => {
+          fireEvent.click(updateBulb());
+        });
+      };
+
+      test('the bulb updates the opened idea with a PATCH, clears the field and offers Undo', async () => {
+        stubApi({ list: listIdeas() });
+        await renderSignedIn();
+
+        await rewordSeneca();
+
+        expect(writes()).toEqual([
+          {
+            method: 'PATCH',
+            path: `${IDEAS_PATH}/idea-old`,
+            body: { content: 'Seneca on time, and what we waste' },
+          },
+        ]);
+        expect(textbox().value).toBe('');
+        expect(lastToast()[0]).toBe('Idea updated');
+        expect(lastToast()[1].action.label).toBe('Undo');
+
+        await openSheet();
+        expect(within(sheet()).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+          'The talk with Martanow',
+          'Seneca on time, and what we waste2 weeks ago',
+        ]);
+      });
+
+      test('Spanish says "Idea actualizada" with Deshacer', async () => {
+        stubApi({ list: listIdeas() });
+        await renderSignedIn('es');
+        fireEvent.click(bulb('Ver ideas para escribir (2)'));
+        fireEvent.click(
+          within(screen.getByRole('dialog', { name: 'Ideas para escribir' })).getByRole('button', {
+            name: /Seneca on time/,
+          }),
+        );
+        await act(async () => {});
+        type('Seneca on time, reworded');
+
+        await act(async () => {
+          fireEvent.click(bulb('Actualizar idea para escribir'));
+        });
+
+        expect(lastToast()[0]).toBe('Idea actualizada');
+        expect(lastToast()[1].action.label).toBe('Deshacer');
+      });
+
+      test('Undo restores the old wording, puts the edited text back and keeps the idea opened', async () => {
+        stubApi({ list: listIdeas() });
+        await renderSignedIn();
+        await rewordSeneca();
+
+        await act(async () => {
+          await lastToast()[1].action.onAction();
+        });
+
+        expect(writes().at(-1)).toEqual({
+          method: 'PATCH',
+          path: `${IDEAS_PATH}/idea-old`,
+          body: { content: 'Seneca on time' },
+        });
+        expect(textbox().value).toBe('Seneca on time, and what we waste\n');
+        expect(document.activeElement).toBe(textbox());
+
+        // Still opened: the bulb updates the same idea and COMPLETAR writes it up.
+        expect(updateBulb()).toBeEnabled();
+        await act(async () => {
+          fireEvent.click(complete());
+        });
+        expect(entryRequests().at(-1).writingIdeaId).toBe('idea-old');
+      });
+
+      test('Undo puts the old wording back in the list', async () => {
+        stubApi({ list: listIdeas() });
+        await renderSignedIn();
+        await rewordSeneca();
+        await act(async () => {
+          await lastToast()[1].action.onAction();
+        });
+        type('');
+
+        await openSheet();
+        expect(within(sheet()).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+          'The talk with Martanow',
+          'Seneca on time2 weeks ago',
+        ]);
+      });
+
+      test('after an update the idea is released, so the next save creates a new idea', async () => {
+        stubApi({ list: listIdeas(), create: () => json(201, { idea: SAVED_IDEA }) });
+        await renderSignedIn();
+        await rewordSeneca();
+
+        type('A brand new thought');
+        await act(async () => {
+          fireEvent.click(bulb('Save as a writing idea'));
+        });
+
+        expect(writes().map((request) => request.method)).toEqual(['PATCH', 'POST']);
+      });
+
+      test('emptying the field releases the opened idea, so the next save is a POST', async () => {
+        stubApi({ list: listIdeas(), create: () => json(201, { idea: SAVED_IDEA }) });
+        await renderSignedIn();
+        await openIdea('Seneca on time');
+        expect(updateBulb()).toBeEnabled();
+
+        type('');
+        type('A brand new thought');
+        await act(async () => {
+          fireEvent.click(bulb('Save as a writing idea'));
+        });
+
+        expect(writes()).toEqual([
+          { method: 'POST', path: IDEAS_PATH, body: { content: 'A brand new thought' } },
+        ]);
+      });
+
+      test('a failed update keeps the text and the idea opened', async () => {
+        stubApi({
+          list: listIdeas(),
+          update: () => json(500, { message: 'Could not update the idea.' }),
+        });
+        await renderSignedIn();
+        await rewordSeneca();
+
+        expect(lastToast()[0]).toBe('Could not update the idea.');
+        expect(textbox().value).toBe('Seneca on time, and what we waste\n');
+        expect(updateBulb()).toBeEnabled();
+      });
     });
   });
 });
