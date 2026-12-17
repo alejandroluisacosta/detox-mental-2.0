@@ -768,10 +768,10 @@ describe('Journal writing ideas', () => {
     stubApi();
     await renderSignedIn();
 
-    type('x'.repeat(240));
+    type('x'.repeat(239));
     expect(screen.queryByText(/for an idea/)).toBeNull();
-    type('x'.repeat(241));
-    expect(screen.getByText('241 / 280 for an idea')).toBeTruthy();
+    type('x'.repeat(240));
+    expect(screen.getByText('240 / 280 for an idea')).toBeTruthy();
     type('x'.repeat(300));
     expect(screen.getByText('300 / 280 for an idea')).toBeTruthy();
     type('short again');
@@ -1219,6 +1219,39 @@ describe('Journal writing ideas', () => {
         ]);
       });
 
+      test('Undo is offered even when the opened idea has dropped out of the loaded list', async () => {
+        let lists = 0;
+        stubApi({
+          // The first load lists the ideas; a reload answers something odd, which empties the list.
+          list: () => (lists++ === 0 ? listIdeas()() : json(200, {})),
+        });
+        const { rerender } = renderJournal();
+        await act(async () => {});
+        await openIdea('Seneca on time');
+
+        mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'loading' });
+        rerender(<LocaleProvider><Journal /></LocaleProvider>);
+        mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+        rerender(<LocaleProvider><Journal /></LocaleProvider>);
+        await act(async () => {});
+        expect(lists).toBe(2);
+
+        type('Seneca on time, and what we waste\n');
+        await act(async () => {
+          fireEvent.click(updateBulb());
+        });
+        expect(lastToast()[1].action.label).toBe('Undo');
+        await act(async () => {
+          await lastToast()[1].action.onAction();
+        });
+
+        expect(writes().at(-1)).toEqual({
+          method: 'PATCH',
+          path: `${IDEAS_PATH}/idea-old`,
+          body: { content: 'Seneca on time' },
+        });
+      });
+
       test('a failed update keeps the text and the idea opened', async () => {
         stubApi({
           list: listIdeas(),
@@ -1269,7 +1302,9 @@ describe('Journal writing ideas', () => {
       stubApi({
         list: () => json(200, { ideas }),
         remove: () => json(204),
-        restore: (path, body) => json(201, { idea: { id: path.split('/').at(-2), ...body } }),
+        // The server takes no body: it answers with the idea as it was stored.
+        restore: (path) =>
+          json(200, { idea: IDEAS.find((idea) => idea.id === path.split('/').at(-2)) }),
         ...overrides,
       });
 
@@ -1293,7 +1328,7 @@ describe('Journal writing ideas', () => {
       expect(bulb('Ver ideas para escribir (2)')).toBeTruthy();
     });
 
-    test('Undo restores the idea with its original times, back in the same position', async () => {
+    test('Undo asks the server to restore the idea, with no body, and puts it back in the same position', async () => {
       stubIdeas();
       await renderSignedIn();
       fireEvent.click(bulb('See writing ideas (3)'));
@@ -1304,11 +1339,7 @@ describe('Journal writing ideas', () => {
       expect(ideaRequests().at(-1)).toEqual({
         method: 'POST',
         path: `${IDEAS_PATH}/idea-2/restore`,
-        body: {
-          content: 'Middle idea',
-          createdAt: '2026-12-10T09:00:00.000Z',
-          updatedAt: '2026-12-11T09:00:00.000Z',
-        },
+        body: undefined,
       });
       expect(rowTexts()).toEqual(['Newest idea', 'Middle idea', 'Oldest idea']);
       expect(bulb('See writing ideas (3)')).toBeTruthy();

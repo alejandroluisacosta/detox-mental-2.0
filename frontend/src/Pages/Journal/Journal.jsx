@@ -97,8 +97,10 @@ const Journal = () => {
   // Kept in sync on load, save, undo and write-up; the bulb's 'list' state and the ideas sheet read it.
   const [writingIdeas, setWritingIdeas] = useState([]);
   const [showIdeas, setShowIdeas] = useState(false);
-  // The idea whose text was put in the composer. Sent with the entry; released when the field empties.
-  const [openedIdeaId, setOpenedIdeaId] = useState(null);
+  // The idea whose text was put in the composer, as it was when opened ({ id, content }); its
+  // content is what an update's Undo puts back. Sent with the entry; released when the field empties.
+  const [openedIdea, setOpenedIdea] = useState(null);
+  const openedIdeaId = openedIdea?.id ?? null;
   const [savingIdea, setSavingIdea] = useState(false);
 
   const canUseImages = status === 'ready' && !!user;
@@ -207,13 +209,13 @@ const Journal = () => {
   const handleTextChange = (e) => {
     const next = e.target.value;
     setText(next);
-    if (!next.trim()) setOpenedIdeaId(null);
+    if (!next.trim()) setOpenedIdea(null);
   };
 
   const clearComposer = () => {
     setText('');
     setSelectedTopics([]);
-    setOpenedIdeaId(null);
+    setOpenedIdea(null);
   };
 
   const toggleTopic = (topic) => {
@@ -404,26 +406,23 @@ const Journal = () => {
     }
     // The edited text goes back in the field with the idea opened again; keep anything typed since.
     setText((prev) => (prev.trim() ? `${typed.trimEnd()}\n${prev}` : typed));
-    setOpenedIdeaId(id);
+    setOpenedIdea({ id, content: oldContent });
     caretToEndRef.current = true;
   };
 
   // With an idea opened, the bulb rewords it instead of creating a new one.
-  const updateIdea = async (id, typed) => {
-    const oldContent = writingIdeas.find((item) => item.id === id)?.content;
+  const updateIdea = async ({ id, content: oldContent }, typed) => {
     setSavingIdea(true);
     try {
       replaceIdea(await updateWritingIdea(id, typed.trim()));
       // Clearing the field releases the idea; keep anything typed while the request was in flight.
       if (textareaRef.current?.value === typed) {
         setText('');
-        setOpenedIdeaId(null);
+        setOpenedIdea(null);
       }
       emitToast(t('writingIdeas.updated'), {
         durationMs: WRITING_IDEA_TOAST_MS,
-        action: oldContent
-          ? { label: t('writingIdeas.undo'), onAction: () => undoUpdateIdea(id, oldContent, typed) }
-          : undefined,
+        action: { label: t('writingIdeas.undo'), onAction: () => undoUpdateIdea(id, oldContent, typed) },
       });
     } catch (err) {
       // The text stays in the composer and the idea stays opened whatever went wrong.
@@ -436,7 +435,7 @@ const Journal = () => {
   const saveIdea = async () => {
     if (bulbMode !== 'save' || savingIdea || busy) return;
     const typed = text;
-    if (openedIdeaId) return updateIdea(openedIdeaId, typed);
+    if (openedIdea) return updateIdea(openedIdea, typed);
     setSavingIdea(true);
     try {
       const idea = await createWritingIdea(typed.trim());
@@ -477,7 +476,7 @@ const Journal = () => {
 
   const openIdea = (idea) => {
     setShowIdeas(false);
-    setOpenedIdeaId(idea.id);
+    setOpenedIdea({ id: idea.id, content: idea.content });
     caretToEndRef.current = true;
     setText(`${idea.content}\n`);
   };
@@ -486,7 +485,7 @@ const Journal = () => {
   const undoDeleteIdea = async (idea) => {
     let restored;
     try {
-      restored = await restoreWritingIdea(idea);
+      restored = await restoreWritingIdea(idea.id);
     } catch (err) {
       emitToast(err.serverMessage || t('writingIdeas.restoreFailed'));
       return;
@@ -506,7 +505,7 @@ const Journal = () => {
       return;
     }
     setWritingIdeas((prev) => prev.filter((item) => item.id !== idea.id));
-    if (openedIdeaId === idea.id) setOpenedIdeaId(null);
+    if (openedIdeaId === idea.id) setOpenedIdea(null);
     emitToast(t('writingIdeas.deleted'), {
       durationMs: WRITING_IDEA_TOAST_MS,
       action: { label: t('writingIdeas.undo'), onAction: () => undoDeleteIdea(idea) },

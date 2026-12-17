@@ -49,13 +49,12 @@ export const deleteWritingIdea = async (id) => {
 };
 
 /**
- * Undo of a delete: puts the idea back as it was (same id and times), so it
- * sorts where it was. Resolves with the restored idea.
+ * Undo of a delete. The server brings the idea back as it was stored, in its
+ * old position, if it was deleted moments ago. Resolves with the restored idea.
  */
-export const restoreWritingIdea = async ({ id, content, createdAt, updatedAt }) => {
+export const restoreWritingIdea = async (id) => {
   const res = await apiFetch(`${IDEAS_PATH}/${encodeURIComponent(id)}/restore`, {
     method: 'POST',
-    body: { content, createdAt, updatedAt },
   });
   if (!res.ok) throw await failure(res);
   const data = await res.json();

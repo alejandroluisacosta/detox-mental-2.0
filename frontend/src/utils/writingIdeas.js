@@ -37,4 +37,4 @@ export const writingIdeaAge = (createdAt, now = new Date()) => {
 };
 
 export const showWritingIdeaCounter = (text) =>
-  writingIdeaLength(text) > WRITING_IDEA_MAX_CHARS - WRITING_IDEA_COUNTER_MARGIN;
+  writingIdeaLength(text) >= WRITING_IDEA_MAX_CHARS - WRITING_IDEA_COUNTER_MARGIN;
