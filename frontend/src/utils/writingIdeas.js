@@ -10,14 +10,30 @@ export const writingIdeaLength = (text) => Array.from(text.trim()).length;
 /**
  * What the light bulb next to COMPLETAR does for the current composer state.
  * 'hidden': not rendered. 'dim': faded and inert. 'save': tap saves the text.
- * The 'list' state (empty field with saved ideas opens the sheet) comes with #195.
+ * 'list': empty field with saved ideas; tap opens the ideas sheet.
  */
-export const writingIdeaBulbMode = ({ signedIn, text }) => {
+export const writingIdeaBulbMode = ({ signedIn, text, ideaCount = 0 }) => {
   if (!signedIn) return 'hidden';
   const length = writingIdeaLength(text);
   if (length > WRITING_IDEA_MAX_CHARS) return 'dim';
   if (length > 0) return 'save';
+  if (ideaCount > 0) return 'list';
   return 'dim';
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How long ago an idea was saved, as a locale key plus count: whole days
+ * ("now", "yesterday", "N days ago"), then whole weeks from day 7.
+ */
+export const writingIdeaAge = (createdAt, now = new Date()) => {
+  const days = Math.max(0, Math.floor((now.getTime() - Date.parse(createdAt)) / DAY_MS));
+  if (days < 1) return { key: 'writingIdeas.ageNow' };
+  if (days === 1) return { key: 'writingIdeas.ageYesterday' };
+  if (days < 7) return { key: 'writingIdeas.ageDays', count: days };
+  const weeks = Math.floor(days / 7);
+  return weeks === 1 ? { key: 'writingIdeas.ageWeek' } : { key: 'writingIdeas.ageWeeks', count: weeks };
 };
 
 export const showWritingIdeaCounter = (text) =>

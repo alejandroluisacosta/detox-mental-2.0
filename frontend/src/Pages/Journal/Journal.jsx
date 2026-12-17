@@ -35,6 +35,7 @@ import JournalMemoryChip from '../../Components/JournalMemoryChip/JournalMemoryC
 import JournalMemorySheet from '../../Components/JournalMemorySheet/JournalMemorySheet.jsx';
 import JournalSummaryLoadingScreen from '../../Components/JournalSummaryLoadingScreen/JournalSummaryLoadingScreen.jsx';
 import WritingIdeaBulb from '../../Components/WritingIdeaBulb/WritingIdeaBulb.jsx';
+import WritingIdeasSheet from '../../Components/WritingIdeasSheet/WritingIdeasSheet.jsx';
 import {
   createWritingIdea,
   deleteWritingIdea,
@@ -70,6 +71,9 @@ const Journal = () => {
   const chipPressRef = useRef(new Map());
   const helpButtonRef = useRef(null);
   const memoryChipRef = useRef(null);
+  const bulbRef = useRef(null);
+  // Set when a programmatic text change should leave the caret at the end and focus the field.
+  const caretToEndRef = useRef(false);
   const [text, setText] = useState('');
   const [selectedTopics, setSelectedTopics] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -88,8 +92,11 @@ const Journal = () => {
   const [journalMemory, setJournalMemory] = useState(null);
   const [memorySeen, setMemorySeen] = useState(false);
   const [showMemory, setShowMemory] = useState(false);
-  // Kept in sync on load, save and undo; the bulb's 'list' state and the ideas sheet (#195) read it.
-  const [, setWritingIdeas] = useState([]);
+  // Kept in sync on load, save, undo and write-up; the bulb's 'list' state and the ideas sheet read it.
+  const [writingIdeas, setWritingIdeas] = useState([]);
+  const [showIdeas, setShowIdeas] = useState(false);
+  // The idea whose text was put in the composer. Sent with the entry; released when the field empties.
+  const [openedIdeaId, setOpenedIdeaId] = useState(null);
   const [savingIdea, setSavingIdea] = useState(false);
 
   const canUseImages = status === 'ready' && !!user;
@@ -101,7 +108,7 @@ const Journal = () => {
   const canRequestReflection = guestCharCount >= FIRST_REFLECTION_MIN_CHARS;
   const topicLimitReached = selectedTopics.length >= MAX_JOURNAL_TOPICS;
   const signedIn = status === 'ready' && !!user;
-  const bulbMode = writingIdeaBulbMode({ signedIn, text });
+  const bulbMode = writingIdeaBulbMode({ signedIn, text, ideaCount: writingIdeas.length });
 
   const resizeTextarea = () => {
     const el = textareaRef.current;
@@ -121,6 +128,12 @@ const Journal = () => {
 
   useEffect(() => {
     resizeTextarea();
+    const el = textareaRef.current;
+    if (caretToEndRef.current && el) {
+      caretToEndRef.current = false;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
   }, [text]);
 
   // Let first-time visitors see the page before the slideshow fades in over it.
@@ -189,11 +202,16 @@ const Journal = () => {
     };
   }, [imagePreviewUrl]);
 
-  const handleTextChange = (e) => setText(e.target.value);
+  const handleTextChange = (e) => {
+    const next = e.target.value;
+    setText(next);
+    if (!next.trim()) setOpenedIdeaId(null);
+  };
 
   const clearComposer = () => {
     setText('');
     setSelectedTopics([]);
+    setOpenedIdeaId(null);
   };
 
   const toggleTopic = (topic) => {
@@ -331,15 +349,22 @@ const Journal = () => {
     const content = text.trim();
     if (!content || busy) return;
 
+    const writingIdeaId = openedIdeaId;
     setSaving(true);
     try {
       const res = await apiFetch('/auth/me/journal-entries', {
         method: 'POST',
-        body: { content, topics: selectedTopics },
+        body: writingIdeaId
+          ? { content, topics: selectedTopics, writingIdeaId }
+          : { content, topics: selectedTopics },
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.message || t('journal.saveFailed'));
+      }
+      // The server deleted the idea with the entry.
+      if (writingIdeaId) {
+        setWritingIdeas((prev) => prev.filter((idea) => idea.id !== writingIdeaId));
       }
       clearComposer();
       emitToast(t('journal.saveSuccess'));
@@ -363,6 +388,7 @@ const Journal = () => {
     setText((prev) => (prev.trim() ? `${typed.trimEnd()}\n${prev}` : typed));
   };
 
+  // #197: with `openedIdeaId` set, the bulb should update that idea (PATCH) instead of creating one.
   const saveIdea = async () => {
     if (bulbMode !== 'save' || savingIdea || busy) return;
     const typed = text;
@@ -389,7 +415,25 @@ const Journal = () => {
 
   const handleBulb = () => {
     if (bulbMode === 'save') saveIdea();
+    else if (bulbMode === 'list') setShowIdeas(true);
   };
+
+  const closeIdeas = useCallback(() => {
+    setShowIdeas(false);
+    bulbRef.current?.focus();
+  }, []);
+
+  const openIdea = (idea) => {
+    setShowIdeas(false);
+    setOpenedIdeaId(idea.id);
+    caretToEndRef.current = true;
+    setText(`${idea.content}\n`);
+  };
+
+  const bulbLabel =
+    bulbMode === 'list'
+      ? t('writingIdeas.showList', { count: writingIdeas.length })
+      : t('writingIdeas.save');
 
   const handleComplete = () => {
     if (!text.trim() || busy || status === 'loading') return;
@@ -673,8 +717,9 @@ const Journal = () => {
               {saving ? t('journal.saving') : t('journal.complete')}
             </button>
             <WritingIdeaBulb
+              ref={bulbRef}
               mode={bulbMode}
-              label={t('writingIdeas.save')}
+              label={bulbLabel}
               onClick={handleBulb}
               disabled={busy || savingIdea}
             />
@@ -713,6 +758,10 @@ const Journal = () => {
 
       {showMemory && journalMemory && (
         <JournalMemorySheet memory={journalMemory.memory} onClose={closeMemory} />
+      )}
+
+      {showIdeas && (
+        <WritingIdeasSheet ideas={writingIdeas} onOpen={openIdea} onClose={closeIdeas} />
       )}
 
       {showOnboarding && <JournalOnboarding onClose={closeOnboarding} />}

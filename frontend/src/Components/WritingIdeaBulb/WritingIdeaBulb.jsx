@@ -2,12 +2,14 @@ import './WritingIdeaBulb.css';
 
 /**
  * Light bulb next to COMPLETAR. Presentational only: the composer decides the
- * mode ('hidden' | 'dim' | 'save') and what a tap does.
+ * mode ('hidden' | 'dim' | 'save' | 'list') and what a tap does. The dot is
+ * always rendered so it can fade in and out; it shows only in 'list' mode.
  */
-const WritingIdeaBulb = ({ mode, label, onClick, disabled = false }) => {
+const WritingIdeaBulb = ({ ref, mode, label, onClick, disabled = false }) => {
   if (mode === 'hidden') return null;
   return (
     <button
+      ref={ref}
       type="button"
       className={`writing-idea-bulb writing-idea-bulb--${mode}`}
       onClick={onClick}
@@ -16,6 +18,7 @@ const WritingIdeaBulb = ({ mode, label, onClick, disabled = false }) => {
       title={label}
     >
       <span className="writing-idea-bulb__icon" aria-hidden="true" />
+      <span className="writing-idea-bulb__dot" aria-hidden="true" />
     </button>
   );
 };

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { LocaleProvider } from '../../Context/LocaleContext.jsx';
 import { writeStoredLocale } from '../../utils/locale.js';
 import { JOURNAL_TOPIC_IDS } from '../../data/journalTopics.js';
@@ -660,6 +660,7 @@ describe('Journal "on this day" memory chip', () => {
 
 describe('Journal writing ideas', () => {
   const IDEAS_PATH = '/auth/me/writing-ideas';
+  const ENTRIES_PATH = '/auth/me/journal-entries';
   const SAVED_IDEA = {
     id: 'idea-1',
     content: 'The talk with Marta about moving',
@@ -671,9 +672,15 @@ describe('Journal writing ideas', () => {
     Promise.resolve({ ok: status >= 200 && status < 300, status, json: async () => body });
 
   /** Routes the stubbed fetch: ideas endpoints by method, anything else answers {}. */
-  const stubApi = ({ list = () => json(200, { ideas: [] }), create, remove } = {}) => {
+  const stubApi = ({
+    list = () => json(200, { ideas: [] }),
+    create,
+    remove,
+    saveEntry = () => json(201, { entry: { id: 'entry-1' } }),
+  } = {}) => {
     apiFetch.mockImplementation((path, options = {}) => {
       const method = options.method ?? 'GET';
+      if (path === ENTRIES_PATH && method === 'POST') return saveEntry(options.body);
       if (path === IDEAS_PATH && method === 'GET') return list();
       if (path === IDEAS_PATH && method === 'POST') return create(options.body);
       if (path.startsWith(`${IDEAS_PATH}/`) && method === 'DELETE') return remove(path);
@@ -706,6 +713,8 @@ describe('Journal writing ideas', () => {
     mockUseDemoMode.mockReturnValue({ demoMode: false, toggleDemoMode: vi.fn() });
     mockUseJournalTopics.mockReturnValue(defaultTopicsValue);
     mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+    // jsdom has no scrollTo; the ideas sheet's body scroll lock calls it on close.
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     global.ResizeObserver = class {
       observe() {}
       disconnect() {}
@@ -790,7 +799,8 @@ describe('Journal writing ideas', () => {
       body: { content: 'The talk with Marta about moving' },
     });
     expect(textbox().value).toBe('');
-    expect(bulb()).toBeDisabled();
+    // The saved idea is now waiting in the list.
+    expect(bulb('See writing ideas (1)')).toBeEnabled();
 
     const [message, options] = lastToast();
     expect(message).toBe('Idea saved');
@@ -909,5 +919,172 @@ describe('Journal writing ideas', () => {
       fireEvent.click(bulb());
     });
     expect(lastToast()[0]).toBe('Idea saved');
+  });
+
+  describe('opening a saved idea', () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const daysAgo = (days) => new Date(Date.now() - days * DAY_MS - 60 * 1000).toISOString();
+    const IDEAS = [
+      { id: 'idea-new', content: 'The talk with Marta', createdAt: daysAgo(0), updatedAt: daysAgo(0) },
+      { id: 'idea-old', content: 'Seneca on time', createdAt: daysAgo(15), updatedAt: daysAgo(15) },
+    ];
+    const listIdeas = (ideas = IDEAS) => () => json(200, { ideas });
+
+    const entryRequests = () =>
+      apiFetch.mock.calls
+        .filter(([path, options = {}]) => path === ENTRIES_PATH && options.method === 'POST')
+        .map(([, options]) => options.body);
+
+    const sheet = () => screen.queryByRole('dialog', { name: 'Writing ideas' });
+    const complete = () => screen.getByRole('button', { name: /complete/i });
+
+    const openSheet = async () => {
+      fireEvent.click(bulb('See writing ideas (2)'));
+      await act(async () => {});
+    };
+
+    const openIdea = async (content) => {
+      await openSheet();
+      fireEvent.click(within(sheet()).getByRole('button', { name: new RegExp(content) }));
+      await act(async () => {});
+    };
+
+    test('with an empty field and saved ideas, the bulb offers the list; typing switches it to save', async () => {
+      stubApi({ list: listIdeas() });
+      await renderSignedIn();
+
+      expect(bulb('See writing ideas (2)')).toBeEnabled();
+      type('something');
+      expect(bulb('Save as a writing idea')).toBeEnabled();
+      type('');
+      expect(bulb('See writing ideas (2)')).toBeEnabled();
+    });
+
+    test('Spanish labels the list bulb and the sheet in Spanish', async () => {
+      stubApi({ list: listIdeas() });
+      await renderSignedIn('es');
+
+      fireEvent.click(bulb('Ver ideas para escribir (2)'));
+      const dialog = screen.getByRole('dialog', { name: 'Ideas para escribir' });
+      expect(within(dialog).getByText('Toca una idea para empezar a escribir')).toBeTruthy();
+      expect(within(dialog).getByText('ahora')).toBeTruthy();
+      expect(within(dialog).getByText('hace 2 semanas')).toBeTruthy();
+    });
+
+    test('the sheet lists the ideas in the order the server sent (newest first) with relative times', async () => {
+      stubApi({ list: listIdeas() });
+      await renderSignedIn();
+      await openSheet();
+
+      const rows = within(sheet()).getAllByRole('listitem');
+      expect(rows.map((row) => row.textContent)).toEqual([
+        'The talk with Martanow',
+        'Seneca on time2 weeks ago',
+      ]);
+      expect(within(sheet()).getByText('Tap an idea to start writing')).toBeTruthy();
+    });
+
+    test('closing the sheet puts focus back on the bulb', async () => {
+      stubApi({ list: listIdeas() });
+      await renderSignedIn();
+      await openSheet();
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+
+      expect(sheet()).toBeNull();
+      expect(document.activeElement).toBe(bulb('See writing ideas (2)'));
+    });
+
+    test('tapping an idea closes the sheet and fills the field with its text and a new line, caret at the end', async () => {
+      stubApi({ list: listIdeas() });
+      await renderSignedIn();
+
+      await openIdea('Seneca on time');
+
+      expect(sheet()).toBeNull();
+      expect(textbox().value).toBe('Seneca on time\n');
+      expect(document.activeElement).toBe(textbox());
+      expect(textbox().selectionStart).toBe('Seneca on time\n'.length);
+      expect(textbox().selectionEnd).toBe('Seneca on time\n'.length);
+    });
+
+    test('COMPLETAR sends the opened idea id and the idea leaves the list', async () => {
+      stubApi({ list: listIdeas() });
+      await renderSignedIn();
+      await openIdea('Seneca on time');
+      type('Seneca on time\nIt is all borrowed.');
+
+      await act(async () => {
+        fireEvent.click(complete());
+      });
+
+      expect(entryRequests()).toEqual([
+        { content: 'Seneca on time\nIt is all borrowed.', topics: [], writingIdeaId: 'idea-old' },
+      ]);
+      expect(bulb('See writing ideas (1)')).toBeEnabled();
+    });
+
+    test('writing up the last idea fades the bulb', async () => {
+      stubApi({ list: listIdeas([IDEAS[0]]) });
+      await renderSignedIn();
+      fireEvent.click(bulb('See writing ideas (1)'));
+      fireEvent.click(within(sheet()).getByRole('button', { name: /The talk with Marta/ }));
+      await act(async () => {});
+
+      await act(async () => {
+        fireEvent.click(complete());
+      });
+
+      expect(entryRequests()[0].writingIdeaId).toBe('idea-new');
+      expect(screen.queryByRole('button', { name: /See writing ideas/ })).toBeNull();
+      expect(bulb()).toBeDisabled();
+    });
+
+    test('emptying the field releases the opened idea', async () => {
+      stubApi({ list: listIdeas() });
+      await renderSignedIn();
+      await openIdea('Seneca on time');
+      type('');
+      type('A different entry');
+
+      await act(async () => {
+        fireEvent.click(complete());
+      });
+
+      expect(entryRequests()).toEqual([{ content: 'A different entry', topics: [] }]);
+      expect(bulb('See writing ideas (2)')).toBeEnabled();
+    });
+
+    test('a failed save keeps the idea opened and listed', async () => {
+      let fail = true;
+      stubApi({
+        list: listIdeas(),
+        saveEntry: () => (fail ? json(500, { message: 'Could not save.' }) : json(201, { entry: {} })),
+      });
+      await renderSignedIn();
+      await openIdea('Seneca on time');
+
+      await act(async () => {
+        fireEvent.click(complete());
+      });
+      expect(textbox().value).toBe('Seneca on time\n');
+
+      fail = false;
+      await act(async () => {
+        fireEvent.click(complete());
+      });
+      expect(entryRequests().map((body) => body.writingIdeaId)).toEqual(['idea-old', 'idea-old']);
+    });
+
+    test('leaving the composer without saving sends nothing that touches the idea', async () => {
+      stubApi({ list: listIdeas() });
+      const { unmount } = renderJournal();
+      await act(async () => {});
+      await openIdea('Seneca on time');
+      unmount();
+
+      expect(ideaRequests()).toEqual([{ method: 'GET', path: IDEAS_PATH, body: undefined }]);
+      expect(entryRequests()).toEqual([]);
+    });
   });
 });

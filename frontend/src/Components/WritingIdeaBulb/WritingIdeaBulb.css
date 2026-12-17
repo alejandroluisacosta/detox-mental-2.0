@@ -1,4 +1,5 @@
 .writing-idea-bulb {
+  position: relative;
   display: grid;
   place-items: center;
   flex: none;
@@ -35,8 +36,25 @@
   -webkit-mask: url('/icons/lightbulb.svg') no-repeat center / contain;
 }
 
+.writing-idea-bulb__dot {
+  position: absolute;
+  top: 8px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.writing-idea-bulb--list .writing-idea-bulb__dot {
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .writing-idea-bulb {
+  .writing-idea-bulb,
+  .writing-idea-bulb__dot {
     transition: none;
   }
 }
