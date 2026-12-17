@@ -849,6 +849,26 @@ describe('Journal writing ideas', () => {
     expect(lastToast()[0]).toBe('Could not delete the idea.');
   });
 
+  test('text typed while the idea is being saved is not wiped', async () => {
+    let respond;
+    stubApi({
+      create: () =>
+        new Promise((resolve) => {
+          respond = () => resolve({ ok: true, status: 201, json: async () => ({ idea: SAVED_IDEA }) });
+        }),
+    });
+    await renderSignedIn();
+    type('first thought');
+    fireEvent.click(bulb());
+    type('first thought, and more');
+
+    await act(async () => {
+      respond();
+    });
+
+    expect(textbox().value).toBe('first thought, and more');
+  });
+
   test('at the cap the server message is shown and the text stays in the field', async () => {
     const capMessage = 'Tienes 20 ideas. Escribe o borra alguna para guardar más.';
     stubApi({ create: () => json(400, { code: 'writing_ideas_full', message: capMessage }) });
