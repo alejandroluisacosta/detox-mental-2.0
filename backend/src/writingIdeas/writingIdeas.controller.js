@@ -23,6 +23,17 @@ const idParam = (req) => {
 const ideaNotFound = (res, locale) =>
   res.status(404).json({ message: journalMessage(locale, 'writingIdeaNotFound') });
 
+const invalidContent = (res, locale, parsed) =>
+  res.status(400).json({
+    message: journalMessage(locale, parsed.messageKey, { max: WRITING_IDEA_LIMITS.chars }),
+  });
+
+const ideasFull = (res, locale) =>
+  res.status(400).json({
+    code: 'writing_ideas_full',
+    message: journalMessage(locale, 'writingIdeasFull', { max: WRITING_IDEA_LIMITS.ideas }),
+  });
+
 export const getWritingIdeas = async (req, res) => {
   const locale = localeFromRequest(req);
   try {
@@ -37,23 +48,14 @@ export const getWritingIdeas = async (req, res) => {
 export const postWritingIdea = async (req, res) => {
   const locale = localeFromRequest(req);
   const parsed = parseWritingIdeaContent(req.body?.content);
-  if (!parsed.ok) {
-    return res.status(400).json({
-      message: journalMessage(locale, parsed.messageKey, { max: WRITING_IDEA_LIMITS.chars }),
-    });
-  }
+  if (!parsed.ok) return invalidContent(res, locale, parsed);
 
   try {
     const idea = await createWritingIdea(
       { userId: req.user.id, content: parsed.content, limit: WRITING_IDEA_LIMITS.ideas },
       dbFor(req),
     );
-    if (!idea) {
-      return res.status(400).json({
-        code: 'writing_ideas_full',
-        message: journalMessage(locale, 'writingIdeasFull', { max: WRITING_IDEA_LIMITS.ideas }),
-      });
-    }
+    if (!idea) return ideasFull(res, locale);
     return res.status(201).json({ idea });
   } catch (err) {
     console.error('[writing-ideas POST]', err);
@@ -85,11 +87,7 @@ export const patchWritingIdea = async (req, res) => {
   if (!ideaId) return ideaNotFound(res, locale);
 
   const parsed = parseWritingIdeaContent(req.body?.content);
-  if (!parsed.ok) {
-    return res.status(400).json({
-      message: journalMessage(locale, parsed.messageKey, { max: WRITING_IDEA_LIMITS.chars }),
-    });
-  }
+  if (!parsed.ok) return invalidContent(res, locale, parsed);
 
   try {
     const idea = await updateWritingIdeaForUser(
@@ -119,12 +117,7 @@ export const restoreWritingIdea = async (req, res) => {
       dbFor(req),
     );
     if (result.status === 'not_restorable') return ideaNotFound(res, locale);
-    if (result.status === 'cap_reached') {
-      return res.status(400).json({
-        code: 'writing_ideas_full',
-        message: journalMessage(locale, 'writingIdeasFull', { max: WRITING_IDEA_LIMITS.ideas }),
-      });
-    }
+    if (result.status === 'cap_reached') return ideasFull(res, locale);
     return res.status(200).json({ idea: result.idea });
   } catch (err) {
     console.error('[writing-ideas RESTORE]', err);

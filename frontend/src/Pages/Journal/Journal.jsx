@@ -380,6 +380,10 @@ const Journal = () => {
     }
   };
 
+  // An Undo puts `typed` back in the field, above anything typed since, so nothing is dropped.
+  const putTypedBack = (typed) =>
+    setText((prev) => (prev.trim() ? `${typed.trimEnd()}\n${prev}` : typed));
+
   const undoSaveIdea = async (idea, typed) => {
     try {
       await deleteWritingIdea(idea.id);
@@ -388,8 +392,7 @@ const Journal = () => {
       return;
     }
     setWritingIdeas((prev) => prev.filter((item) => item.id !== idea.id));
-    // Never drop what was typed after saving: put the idea's text back above it.
-    setText((prev) => (prev.trim() ? `${typed.trimEnd()}\n${prev}` : typed));
+    putTypedBack(typed);
   };
 
   const replaceIdea = (updated) =>
@@ -404,8 +407,8 @@ const Journal = () => {
       emitToast(err.serverMessage || t('writingIdeas.updateFailed'));
       return;
     }
-    // The edited text goes back in the field with the idea opened again; keep anything typed since.
-    setText((prev) => (prev.trim() ? `${typed.trimEnd()}\n${prev}` : typed));
+    // The edited text goes back in the field with the idea opened again.
+    putTypedBack(typed);
     setOpenedIdea({ id, content: oldContent });
     caretToEndRef.current = true;
   };
