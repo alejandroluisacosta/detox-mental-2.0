@@ -200,24 +200,32 @@ test('a database failure answers 500 without leaking the error', async () => {
 const remove = (db, idea, options = {}) =>
   call(deleteWritingIdea, { db, params: { id: idea.id }, ...options });
 
-const restore = (db, idea, options = {}) =>
-  call(restoreWritingIdea, {
-    db,
-    params: { id: idea.id },
-    body: { content: idea.content, createdAt: idea.createdAt, updatedAt: idea.updatedAt },
-    ...options,
-  });
+const restore = (db, id, options = {}) =>
+  call(restoreWritingIdea, { db, params: { id }, ...options });
 
-test('a deleted idea is restored with its id and creation time, back in its old position', async () => {
+/** A clock the test moves by hand, so the undo window can be crossed. */
+const manualClock = () => {
+  let ms = Date.parse('2026-12-01T09:00:00.000Z');
+  return {
+    now: () => new Date(ms),
+    advance: (seconds) => {
+      ms += seconds * 1000;
+    },
+  };
+};
+
+test('a deleted idea is restored as it was, back in its old position', async () => {
   const db = memoryWritingIdeasDb();
   await create(db, 'oldest');
   const middle = (await create(db, 'middle')).body.idea;
   await create(db, 'newest');
 
   assert.equal((await remove(db, middle)).statusCode, 204);
-  const res = await restore(db, middle);
+  assert.deepEqual((await list(db)).map((idea) => idea.content), ['newest', 'oldest']);
 
-  assert.equal(res.statusCode, 201);
+  const res = await restore(db, middle.id);
+
+  assert.equal(res.statusCode, 200);
   assert.deepEqual(res.body.idea, middle);
   assert.deepEqual(
     (await list(db)).map((idea) => idea.content),
@@ -225,70 +233,122 @@ test('a deleted idea is restored with its id and creation time, back in its old 
   );
 });
 
-test('restoring an idea that is already back answers 200 and does not duplicate it', async () => {
+test('a restore ignores any body: it cannot change the content or backdate the idea', async () => {
   const db = memoryWritingIdeasDb();
-  const idea = (await create(db, 'only once')).body.idea;
+  const idea = (await create(db, 'what I wrote')).body.idea;
   await remove(db, idea);
-  await restore(db, idea);
 
-  const again = await restore(db, idea);
+  const res = await restore(db, idea.id, {
+    body: { content: 'forged', createdAt: '2020-01-01T00:00:00.000Z' },
+  });
 
-  assert.equal(again.statusCode, 200);
-  assert.deepEqual(again.body.idea, idea);
-  assert.equal((await list(db)).length, 1);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(await list(db), [idea]);
 });
 
-test('a restore that would make a 21st idea is refused with the cap message', async () => {
+test('an unknown, a live, a malformed and an already restored id all answer the same 404', async () => {
+  const db = memoryWritingIdeasDb();
+  const live = (await create(db, 'still here')).body.idea;
+  const deleted = (await create(db, 'brought back')).body.idea;
+  await remove(db, deleted);
+  await restore(db, deleted.id);
+  const before = await list(db);
+
+  const answers = [];
+  for (const id of [MISSING_ID, live.id, 'not-a-uuid', deleted.id]) {
+    const res = await restore(db, id);
+    assert.equal(res.statusCode, 404, id);
+    answers.push(res.body);
+  }
+  assert.ok(answers.every((body) => JSON.stringify(body) === JSON.stringify(answers[0])));
+  assert.deepEqual(await list(db), before);
+});
+
+test('a deleted idea can be restored within a minute, but not after', async () => {
+  const clock = manualClock();
+  const db = memoryWritingIdeasDb({ clock: clock.now });
+  const quick = (await create(db, 'undone quickly')).body.idea;
+  const late = (await create(db, 'undone too late')).body.idea;
+
+  await remove(db, quick);
+  await remove(db, late);
+  clock.advance(50);
+  assert.equal((await restore(db, quick.id)).statusCode, 200);
+
+  clock.advance(20);
+  assert.equal((await restore(db, late.id)).statusCode, 404);
+  assert.deepEqual((await list(db)).map((idea) => idea.id), [quick.id]);
+});
+
+test('a deleted idea is purged once the undo window has passed and the user saves or deletes again', async () => {
+  const clock = manualClock();
+  const db = memoryWritingIdeasDb({ clock: clock.now });
+  const viaCreate = (await create(db, 'purged on create')).body.idea;
+  const viaDelete = (await create(db, 'purged on delete')).body.idea;
+  const other = (await create(db, 'another one')).body.idea;
+  const theirs = (await create(db, "B's deleted idea", { userId: USER_B })).body.idea;
+  await remove(db, viaCreate);
+  await remove(db, theirs, { userId: USER_B });
+
+  clock.advance(120);
+  await create(db, 'a new idea');
+  assert.ok(!db.storedIds().includes(viaCreate.id));
+  // Only the acting user's rows are purged.
+  assert.ok(db.storedIds().includes(theirs.id));
+
+  await remove(db, viaDelete);
+  clock.advance(120);
+  await remove(db, other);
+  assert.ok(!db.storedIds().includes(viaDelete.id));
+});
+
+test('a restore that would make a 21st idea is refused with the cap message and the idea stays deleted', async () => {
   const db = memoryWritingIdeasDb();
   for (let i = 1; i <= 20; i += 1) await create(db, `idea ${i}`);
   const [newest] = await list(db);
   await remove(db, newest);
   await create(db, 'saved in the meantime');
 
-  const res = await restore(db, newest, { locale: 'es' });
+  const res = await restore(db, newest.id, { locale: 'es' });
 
   assert.equal(res.statusCode, 400);
   assert.equal(res.body.code, 'writing_ideas_full');
   assert.equal(res.body.message, 'Tienes 20 ideas. Escribe o borra alguna para guardar más.');
   assert.equal((await list(db)).length, 20);
   assert.ok(!(await list(db)).some((idea) => idea.id === newest.id));
+
+  await remove(db, (await list(db))[0]);
+  assert.equal((await restore(db, newest.id)).statusCode, 200);
 });
 
-test('a restore with blank content, a bad or future creation time, or a malformed id is refused', async () => {
+test('a deleted idea cannot be reworded', async () => {
   const db = memoryWritingIdeasDb();
-  const idea = (await create(db, 'an idea')).body.idea;
+  const idea = (await create(db, 'gone')).body.idea;
   await remove(db, idea);
-  const future = new Date(Date.now() + 60 * 60 * 1000).toISOString();
 
-  for (const body of [
-    { ...idea, content: '   ' },
-    { ...idea, content: 'x'.repeat(281) },
-    { ...idea, createdAt: 'yesterday' },
-    { ...idea, createdAt: undefined },
-    { ...idea, createdAt: future },
-  ]) {
-    const res = await call(restoreWritingIdea, { db, params: { id: idea.id }, body });
-    assert.equal(res.statusCode, 400, JSON.stringify(body));
-    assert.ok(res.body.message);
-  }
-  const malformed = await call(restoreWritingIdea, {
+  const res = await call(patchWritingIdea, {
     db,
-    params: { id: 'not-a-uuid' },
-    body: idea,
+    params: { id: idea.id },
+    body: { content: 'new words' },
   });
-  assert.equal(malformed.statusCode, 404);
-  assert.deepEqual(await list(db), []);
-});
-
-test("user A gets 404 restoring user B's idea, and B's idea is untouched", async () => {
-  const db = memoryWritingIdeasDb();
-  const theirs = (await create(db, "B's private thought", { userId: USER_B })).body.idea;
-
-  const res = await restore(db, { ...theirs, content: 'overwritten by A' }, { userId: USER_A });
 
   assert.equal(res.statusCode, 404);
-  assert.doesNotMatch(JSON.stringify(res.body), /private thought/);
+  await restore(db, idea.id);
+  assert.deepEqual(await list(db), [idea]);
+});
+
+test("user A gets the same 404 restoring user B's deleted idea, and B can still restore it", async () => {
+  const db = memoryWritingIdeasDb();
+  const theirs = (await create(db, "B's private thought", { userId: USER_B })).body.idea;
+  await remove(db, theirs, { userId: USER_B });
+
+  const res = await restore(db, theirs.id, { userId: USER_A });
+  const unknown = await restore(db, MISSING_ID, { userId: USER_A });
+
+  assert.equal(res.statusCode, 404);
+  assert.deepEqual(res.body, unknown.body);
   assert.deepEqual(await list(db, USER_A), []);
+  assert.equal((await restore(db, theirs.id, { userId: USER_B })).statusCode, 200);
   assert.deepEqual(await list(db, USER_B), [theirs]);
 });
 
@@ -297,12 +357,7 @@ test('a database failure during restore answers 500 without leaking the error', 
   const originalError = console.error;
   console.error = () => {};
   try {
-    const res = await restore(db, {
-      id: MISSING_ID,
-      content: 'an idea',
-      createdAt: '2026-12-01T09:00:00.000Z',
-      updatedAt: '2026-12-01T09:00:00.000Z',
-    });
+    const res = await restore(db, MISSING_ID);
     assert.equal(res.statusCode, 500);
     assert.doesNotMatch(res.body.message, /secret-host/);
   } finally {

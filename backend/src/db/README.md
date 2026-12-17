@@ -312,8 +312,9 @@ Writing Ideas: short lines a user saves from the journal composer to write a Jou
 - `user_id` (UUID, FK → users.id, ON DELETE CASCADE)
 - `content` (TEXT): Trimmed plain text, non-blank, at most 280 characters
 - `created_at`, `updated_at` (TIMESTAMPTZ)
+- `deleted_at` (TIMESTAMPTZ, nullable): Set when the user deletes the idea. NULL means live
 
-**Rules enforced by the API:** at most 20 ideas per user (the insert is conditional on the count).
+**Rules enforced by the API:** at most 20 live ideas per user (the insert is conditional on the count, under a per-user transaction-level advisory lock so concurrent saves and restores cannot pass the cap). A delete is soft: the idea can be restored for 60 seconds (undo), and the user's deleted rows older than that are purged on their next save or delete. Writing an idea up as a Journal Entry hard-deletes it.
 
 **Indexes:**
 - `idx_writing_ideas_user_created`: Per-user listing, newest first

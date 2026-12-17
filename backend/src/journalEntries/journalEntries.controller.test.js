@@ -6,7 +6,12 @@ import {
   postJournalEntry,
 } from './journalEntries.controller.js';
 import { memoryWritingIdeasDb } from '../writingIdeas/writingIdeas.testDb.js';
-import { createWritingIdea, listWritingIdeas } from '../writingIdeas/writingIdeas.service.js';
+import {
+  createWritingIdea,
+  listWritingIdeas,
+  restoreWritingIdeaForUser,
+  softDeleteWritingIdeaForUser,
+} from '../writingIdeas/writingIdeas.service.js';
 
 const mockRes = () => {
   const res = {
@@ -371,5 +376,35 @@ test('when the entry fails to save, the idea is kept', async () => {
   } finally {
     console.error = originalError;
   }
+  assert.deepEqual(await ideaIds(db, IDEA_USER_A), [idea.id]);
+});
+
+test('an idea used up by an entry cannot be brought back with restore', async () => {
+  const db = memoryWritingIdeasDb();
+  const idea = await saveIdea(db, IDEA_USER_A, 'Written up');
+
+  await postEntry({ db, body: { content: 'Written up\nDone.', writingIdeaId: idea.id } });
+  const result = await restoreWritingIdeaForUser(
+    { userId: IDEA_USER_A, ideaId: idea.id, limit: 20 },
+    db,
+  );
+
+  assert.equal(result.status, 'not_restorable');
+  assert.deepEqual(await ideaIds(db, IDEA_USER_A), []);
+});
+
+test('an entry naming an idea deleted moments ago leaves it restorable', async () => {
+  const db = memoryWritingIdeasDb();
+  const idea = await saveIdea(db, IDEA_USER_A, 'Deleted in another tab');
+  await softDeleteWritingIdeaForUser({ userId: IDEA_USER_A, ideaId: idea.id }, db);
+
+  const res = await postEntry({ db, body: { content: 'Entry', writingIdeaId: idea.id } });
+  const result = await restoreWritingIdeaForUser(
+    { userId: IDEA_USER_A, ideaId: idea.id, limit: 20 },
+    db,
+  );
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(result.status, 'restored');
   assert.deepEqual(await ideaIds(db, IDEA_USER_A), [idea.id]);
 });

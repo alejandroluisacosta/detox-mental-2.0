@@ -4,7 +4,9 @@ import crypto from 'node:crypto';
  * In-memory stand-in for the writing_ideas table. It answers only the exact
  * query shapes the service sends and enforces what Postgres enforces for them:
  * user_id scoping, newest-first ordering, the per-user cap inside the
- * conditional INSERT, the content CHECK constraint and UUID syntax. Any other
+ * conditional INSERT, the content CHECK constraint and UUID syntax. Soft-deleted
+ * rows (deleted_at set) are hidden from every query that filters on
+ * deleted_at IS NULL, and the undo window is measured against `clock`. Any other
  * SQL throws, so dropping a filter or changing a query fails the tests.
  */
 
@@ -30,42 +32,59 @@ const squash = (sql) => sql.replace(/\s+/g, ' ').trim();
 
 const COLUMNS = 'id, content, created_at, updated_at';
 
+const LIVE = 'deleted_at IS NULL';
+
 export const LIST_SQL = squash(`
   SELECT ${COLUMNS} FROM writing_ideas
-  WHERE user_id = $1
+  WHERE user_id = $1 AND ${LIVE}
   ORDER BY created_at DESC, id DESC
 `);
 
 export const CREATE_SQL = squash(`
   INSERT INTO writing_ideas (user_id, content)
   SELECT $1, $2
-  WHERE (SELECT COUNT(*) FROM writing_ideas WHERE user_id = $1) < $3
+  WHERE (SELECT COUNT(*) FROM writing_ideas WHERE user_id = $1 AND ${LIVE}) < $3
   RETURNING ${COLUMNS}
 `);
 
+// Hard delete of a live idea (written up as a Journal Entry).
 export const DELETE_SQL = squash(`
   DELETE FROM writing_ideas
-  WHERE id = $2 AND user_id = $1
+  WHERE id = $2 AND user_id = $1 AND ${LIVE}
   RETURNING id
 `);
 
+export const SOFT_DELETE_SQL = squash(`
+  UPDATE writing_ideas
+  SET deleted_at = NOW()
+  WHERE id = $2 AND user_id = $1 AND ${LIVE}
+  RETURNING id
+`);
+
+export const PURGE_SQL = squash(`
+  DELETE FROM writing_ideas
+  WHERE user_id = $1 AND deleted_at < NOW() - make_interval(secs => $2)
+`);
+
 export const RESTORE_SQL = squash(`
-  INSERT INTO writing_ideas (id, user_id, content, created_at, updated_at)
-  SELECT $2, $1, $3, $4, $5
-  WHERE (SELECT COUNT(*) FROM writing_ideas WHERE user_id = $1) < $6
-  ON CONFLICT (id) DO NOTHING
+  UPDATE writing_ideas
+  SET deleted_at = NULL
+  WHERE id = $2 AND user_id = $1
+    AND deleted_at >= NOW() - make_interval(secs => $3)
+    AND (SELECT COUNT(*) FROM writing_ideas WHERE user_id = $1 AND ${LIVE}) < $4
   RETURNING ${COLUMNS}
 `);
 
-export const OWNED_BY_ID_SQL = squash(`
-  SELECT ${COLUMNS}, user_id = $1 AS owned FROM writing_ideas
-  WHERE id = $2
+export const RESTORABLE_SQL = squash(`
+  SELECT id FROM writing_ideas
+  WHERE id = $2 AND user_id = $1
+    AND deleted_at >= NOW() - make_interval(secs => $3)
 `);
 
 export const UPDATE_SQL = squash(`
   UPDATE writing_ideas
   SET content = $3, updated_at = NOW()
-  WHERE id = $2 AND user_id = $1
+  WHERE id = $2 AND user_id = $1 AND ${LIVE}
   RETURNING ${COLUMNS}
 `);
 
@@ -91,6 +110,14 @@ export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = fa
   let entries = [];
   let snapshot = null;
   const clone = (row) => structuredClone(row);
+  const columns = ({ id, content, created_at, updated_at }) =>
+    clone({ id, content, created_at, updated_at });
+  const isLive = (row) => row.deleted_at === null;
+  const owns = (userId) => (row) => row.user_id === userId;
+  const liveCount = (userId) => rows.filter((row) => row.user_id === userId && isLive(row)).length;
+  // deleted_at >= NOW() - make_interval(secs => $n); a NULL deleted_at never matches.
+  const deletedSince = (row, seconds, at) =>
+    row.deleted_at !== null && row.deleted_at.getTime() >= at.getTime() - seconds * 1000;
 
   const query = async (sql, params = []) => {
     if (fail) throw new Error('connection refused: secret-host:5432');
@@ -128,16 +155,15 @@ export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = fa
       const [userId] = params;
       return {
         rows: rows
-          .filter((row) => row.user_id === userId)
+          .filter((row) => row.user_id === userId && isLive(row))
           .sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? 1 : -1))
-          .map(clone),
+          .map(columns),
       };
     }
 
     if (text === CREATE_SQL) {
       const [userId, content, limit] = params;
-      const owned = rows.filter((row) => row.user_id === userId).length;
-      if (owned >= limit) return { rows: [] };
+      if (liveCount(userId) >= limit) return { rows: [] };
       checkContent(content);
       const stamp = now();
       const row = {
@@ -146,60 +172,74 @@ export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = fa
         content,
         created_at: stamp,
         updated_at: stamp,
+        deleted_at: null,
       };
       rows.push(row);
-      return { rows: [clone(row)] };
+      return { rows: [columns(row)] };
     }
 
     if (text === DELETE_SQL) {
       const [userId, ideaId] = params;
       assertUuid(ideaId);
-      const row = rows.find((r) => r.id === ideaId && r.user_id === userId);
+      const row = rows.find((r) => r.id === ideaId && owns(userId)(r) && isLive(r));
       if (!row) return { rows: [] };
       rows = rows.filter((r) => r !== row);
       return { rows: [{ id: row.id }] };
     }
 
-    if (text === RESTORE_SQL) {
-      const [userId, ideaId, content, createdAt, updatedAt, limit] = params;
-      assertUuid(ideaId);
-      const owned = rows.filter((row) => row.user_id === userId).length;
-      if (owned >= limit) return { rows: [] };
-      if (rows.some((row) => row.id === ideaId)) return { rows: [] };
-      checkContent(content);
-      const row = {
-        id: ideaId,
-        user_id: userId,
-        content,
-        created_at: new Date(createdAt),
-        updated_at: new Date(updatedAt),
-      };
-      rows.push(row);
-      return { rows: [clone(row)] };
-    }
-
-    if (text === OWNED_BY_ID_SQL) {
+    if (text === SOFT_DELETE_SQL) {
       const [userId, ideaId] = params;
       assertUuid(ideaId);
-      const row = rows.find((r) => r.id === ideaId);
+      const row = rows.find((r) => r.id === ideaId && owns(userId)(r) && isLive(r));
       if (!row) return { rows: [] };
-      const { user_id: owner, ...columns } = clone(row);
-      return { rows: [{ ...columns, owned: owner === userId }] };
+      row.deleted_at = now();
+      return { rows: [{ id: row.id }] };
+    }
+
+    if (text === PURGE_SQL) {
+      const [userId, seconds] = params;
+      const at = now();
+      const expired = (r) => owns(userId)(r) && !isLive(r) && !deletedSince(r, seconds, at);
+      const before = rows.length;
+      rows = rows.filter((r) => !expired(r));
+      return { rows: [], rowCount: before - rows.length };
+    }
+
+    if (text === RESTORE_SQL) {
+      const [userId, ideaId, seconds, limit] = params;
+      assertUuid(ideaId);
+      const at = now();
+      const row = rows.find((r) => r.id === ideaId && owns(userId)(r) && deletedSince(r, seconds, at));
+      if (!row || liveCount(userId) >= limit) return { rows: [] };
+      row.deleted_at = null;
+      return { rows: [columns(row)] };
+    }
+
+    if (text === RESTORABLE_SQL) {
+      const [userId, ideaId, seconds] = params;
+      assertUuid(ideaId);
+      const at = now();
+      const row = rows.find((r) => r.id === ideaId && owns(userId)(r) && deletedSince(r, seconds, at));
+      return { rows: row ? [{ id: row.id }] : [] };
     }
 
     if (text === UPDATE_SQL) {
       const [userId, ideaId, content] = params;
       assertUuid(ideaId);
-      const row = rows.find((r) => r.id === ideaId && r.user_id === userId);
+      const row = rows.find((r) => r.id === ideaId && owns(userId)(r) && isLive(r));
       if (!row) return { rows: [] };
       checkContent(content);
       row.content = content;
       row.updated_at = now();
-      return { rows: [clone(row)] };
+      return { rows: [columns(row)] };
     }
 
     throw new Error(`memoryWritingIdeasDb: unexpected query: ${text}`);
   };
 
-  return { query };
+  // Every stored row id, deleted or not: lets tests check that a purge really
+  // removed the content, which no endpoint can show.
+  const storedIds = () => rows.map((row) => row.id);
+
+  return { query, storedIds };
 };

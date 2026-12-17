@@ -11,6 +11,9 @@ CREATE TABLE writing_ideas (
     content TEXT NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    -- Set by a delete; the row can be restored (undo) for a short window and
+    -- is then purged. NULL means the idea is live.
+    deleted_at TIMESTAMP WITH TIME ZONE,
 
     CONSTRAINT fk_writing_ideas_user_id
         FOREIGN KEY (user_id)
