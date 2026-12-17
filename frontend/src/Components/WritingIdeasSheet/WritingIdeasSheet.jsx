@@ -9,9 +9,10 @@ const TITLE_ID = 'writing-ideas-sheet-title';
 /**
  * Bottom sheet listing the user's Writing Ideas, in the order given (newest
  * first). Tapping an idea calls `onOpen(idea)`; the composer decides the rest.
+ * The bin calls `onDelete(idea)`; there is no inline editing.
  * Independent of the light bulb so another entry point can open it.
  */
-const WritingIdeasSheet = ({ ideas, onOpen, onClose }) => {
+const WritingIdeasSheet = ({ ideas, onOpen, onDelete, onClose }) => {
   const { t } = useLocale();
   const closeRef = useRef(null);
 
@@ -68,6 +69,18 @@ const WritingIdeasSheet = ({ ideas, onOpen, onClose }) => {
                 >
                   <span className="writing-ideas-sheet__text">{idea.content}</span>
                   <span className="writing-ideas-sheet__age">{t(age.key, { count: age.count })}</span>
+                </button>
+                <button
+                  type="button"
+                  className="writing-ideas-sheet__delete"
+                  onClick={() => {
+                    // The row is going away: keep keyboard focus inside the sheet.
+                    closeRef.current?.focus();
+                    onDelete(idea);
+                  }}
+                  aria-label={t('writingIdeas.deleteIdea')}
+                >
+                  <span className="writing-ideas-sheet__delete-icon" aria-hidden="true" />
                 </button>
               </li>
             );

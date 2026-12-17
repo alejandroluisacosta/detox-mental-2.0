@@ -69,7 +69,8 @@
 }
 
 .writing-ideas-sheet__close:focus-visible,
-.writing-ideas-sheet__open:focus-visible {
+.writing-ideas-sheet__open:focus-visible,
+.writing-ideas-sheet__delete:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -115,6 +116,31 @@
   text-align: left;
   font: inherit;
   cursor: pointer;
+}
+
+.writing-ideas-sheet__delete {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  margin-right: 4px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #7a5e4c;
+  cursor: pointer;
+}
+
+.writing-ideas-sheet__delete-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  background-color: currentColor;
+  mask: url('/icons/trash.svg') no-repeat center / contain;
+  -webkit-mask: url('/icons/trash.svg') no-repeat center / contain;
 }
 
 .writing-ideas-sheet__text {

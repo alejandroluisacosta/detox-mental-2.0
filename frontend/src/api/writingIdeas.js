@@ -37,3 +37,17 @@ export const deleteWritingIdea = async (id) => {
   const res = await apiFetch(`${IDEAS_PATH}/${encodeURIComponent(id)}`, { method: 'DELETE' });
   if (!res.ok && res.status !== 404) throw await failure(res);
 };
+
+/**
+ * Undo of a delete: puts the idea back as it was (same id and times), so it
+ * sorts where it was. Resolves with the restored idea.
+ */
+export const restoreWritingIdea = async ({ id, content, createdAt, updatedAt }) => {
+  const res = await apiFetch(`${IDEAS_PATH}/${encodeURIComponent(id)}/restore`, {
+    method: 'POST',
+    body: { content, createdAt, updatedAt },
+  });
+  if (!res.ok) throw await failure(res);
+  const data = await res.json();
+  return data.idea;
+};

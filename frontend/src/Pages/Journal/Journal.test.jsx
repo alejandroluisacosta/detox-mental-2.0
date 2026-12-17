@@ -676,6 +676,7 @@ describe('Journal writing ideas', () => {
     list = () => json(200, { ideas: [] }),
     create,
     remove,
+    restore,
     saveEntry = () => json(201, { entry: { id: 'entry-1' } }),
   } = {}) => {
     apiFetch.mockImplementation((path, options = {}) => {
@@ -684,6 +685,7 @@ describe('Journal writing ideas', () => {
       if (path === IDEAS_PATH && method === 'GET') return list();
       if (path === IDEAS_PATH && method === 'POST') return create(options.body);
       if (path.startsWith(`${IDEAS_PATH}/`) && method === 'DELETE') return remove(path);
+      if (path.endsWith('/restore') && method === 'POST') return restore(path, options.body);
       return json(200, {});
     });
   };
@@ -1085,6 +1087,143 @@ describe('Journal writing ideas', () => {
 
       expect(ideaRequests()).toEqual([{ method: 'GET', path: IDEAS_PATH, body: undefined }]);
       expect(entryRequests()).toEqual([]);
+    });
+  });
+
+  describe('deleting an idea from the sheet', () => {
+    const IDEAS = [
+      { id: 'idea-3', content: 'Newest idea', createdAt: '2026-12-17T09:00:00.000Z', updatedAt: '2026-12-17T09:00:00.000Z' },
+      { id: 'idea-2', content: 'Middle idea', createdAt: '2026-12-10T09:00:00.000Z', updatedAt: '2026-12-11T09:00:00.000Z' },
+      { id: 'idea-1', content: 'Oldest idea', createdAt: '2026-12-01T09:00:00.000Z', updatedAt: '2026-12-01T09:00:00.000Z' },
+    ];
+
+    const sheet = () => screen.queryByRole('dialog', { name: /writing ideas|ideas para escribir/i });
+    const rowTexts = () =>
+      within(sheet())
+        .getAllByRole('listitem')
+        .map((row) => row.querySelector('.writing-ideas-sheet__text').textContent);
+    const binFor = (content, name = 'Delete idea') => {
+      const row = within(sheet())
+        .getAllByRole('listitem')
+        .find((item) => item.textContent.includes(content));
+      return within(row).getByRole('button', { name });
+    };
+
+    const deleteFromSheet = async (content, name) => {
+      await act(async () => {
+        fireEvent.click(binFor(content, name));
+      });
+    };
+
+    const undo = async () => {
+      await act(async () => {
+        lastToast()[1].action.onAction();
+      });
+    };
+
+    const stubIdeas = (ideas = IDEAS, overrides = {}) =>
+      stubApi({
+        list: () => json(200, { ideas }),
+        remove: () => json(204),
+        restore: (path, body) => json(201, { idea: { id: path.split('/').at(-2), ...body } }),
+        ...overrides,
+      });
+
+    test('the bin deletes the idea and shows "Idea borrada" with Deshacer', async () => {
+      stubIdeas();
+      await renderSignedIn('es');
+      fireEvent.click(bulb('Ver ideas para escribir (3)'));
+
+      await deleteFromSheet('Middle idea', 'Borrar idea');
+
+      expect(ideaRequests().at(-1)).toEqual({
+        method: 'DELETE',
+        path: `${IDEAS_PATH}/idea-2`,
+        body: undefined,
+      });
+      expect(rowTexts()).toEqual(['Newest idea', 'Oldest idea']);
+      const [message, options] = lastToast();
+      expect(message).toBe('Idea borrada');
+      expect(options.action.label).toBe('Deshacer');
+      expect(options.durationMs).toBe(5000);
+      expect(bulb('Ver ideas para escribir (2)')).toBeTruthy();
+    });
+
+    test('Undo restores the idea with its original times, back in the same position', async () => {
+      stubIdeas();
+      await renderSignedIn();
+      fireEvent.click(bulb('See writing ideas (3)'));
+      await deleteFromSheet('Middle idea');
+
+      await undo();
+
+      expect(ideaRequests().at(-1)).toEqual({
+        method: 'POST',
+        path: `${IDEAS_PATH}/idea-2/restore`,
+        body: {
+          content: 'Middle idea',
+          createdAt: '2026-12-10T09:00:00.000Z',
+          updatedAt: '2026-12-11T09:00:00.000Z',
+        },
+      });
+      expect(rowTexts()).toEqual(['Newest idea', 'Middle idea', 'Oldest idea']);
+      expect(bulb('See writing ideas (3)')).toBeTruthy();
+    });
+
+    test('deleting the last idea closes the sheet; Undo brings the idea and the list bulb back', async () => {
+      stubIdeas([IDEAS[0]]);
+      await renderSignedIn();
+      fireEvent.click(bulb('See writing ideas (1)'));
+
+      await deleteFromSheet('Newest idea');
+
+      expect(sheet()).toBeNull();
+      expect(screen.queryByRole('button', { name: /See writing ideas/ })).toBeNull();
+      // The faded bulb cannot take focus, so it goes to the composer.
+      expect(document.activeElement).toBe(textbox());
+
+      await undo();
+
+      expect(bulb('See writing ideas (1)')).toBeEnabled();
+      expect(bulb('See writing ideas (1)').querySelector('.writing-idea-bulb__dot')).toBeTruthy();
+      expect(bulb('See writing ideas (1)').className).toContain('writing-idea-bulb--list');
+    });
+
+    test('a failed delete keeps the idea and says so', async () => {
+      stubIdeas(IDEAS, { remove: () => json(500, { message: 'No se pudo borrar la idea.' }) });
+      await renderSignedIn('es');
+      fireEvent.click(bulb('Ver ideas para escribir (3)'));
+
+      await deleteFromSheet('Middle idea', 'Borrar idea');
+
+      expect(rowTexts()).toEqual(['Newest idea', 'Middle idea', 'Oldest idea']);
+      expect(lastToast()).toEqual(['No se pudo borrar la idea.']);
+    });
+
+    test('a refused restore (cap reached) shows the server message and leaves the list as it is', async () => {
+      const capMessage = 'Tienes 20 ideas. Escribe o borra alguna para guardar más.';
+      stubIdeas(IDEAS, {
+        restore: () => json(400, { code: 'writing_ideas_full', message: capMessage }),
+      });
+      await renderSignedIn('es');
+      fireEvent.click(bulb('Ver ideas para escribir (3)'));
+      await deleteFromSheet('Middle idea', 'Borrar idea');
+
+      await undo();
+
+      expect(lastToast()).toEqual([capMessage]);
+      expect(rowTexts()).toEqual(['Newest idea', 'Oldest idea']);
+    });
+
+    test('a restore that fails without a server message falls back to local copy', async () => {
+      stubIdeas(IDEAS, { restore: () => Promise.reject(new TypeError('Failed to fetch')) });
+      await renderSignedIn();
+      fireEvent.click(bulb('See writing ideas (3)'));
+      await deleteFromSheet('Middle idea');
+
+      await undo();
+
+      expect(lastToast()).toEqual(['Could not bring the idea back.']);
     });
   });
 });

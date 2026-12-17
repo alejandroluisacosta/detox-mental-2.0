@@ -101,6 +101,10 @@ export const en = {
   'writingIdeas.ageDays': '{count} days ago',
   'writingIdeas.ageWeek': '1 week ago',
   'writingIdeas.ageWeeks': '{count} weeks ago',
+  // #196
+  'writingIdeas.deleteIdea': 'Delete idea',
+  'writingIdeas.deleted': 'Idea deleted',
+  'writingIdeas.restoreFailed': 'Could not bring the idea back.',
   'journal.imageMissing': 'Select an image.',
   'journal.imageUnsupported': 'Unsupported format. Use JPG, PNG, or WebP.',
   'journal.imageProcessFailed': 'Could not process the image.',

@@ -40,6 +40,7 @@ import {
   createWritingIdea,
   deleteWritingIdea,
   fetchWritingIdeas,
+  restoreWritingIdea,
 } from '../../api/writingIdeas.js';
 import {
   WRITING_IDEA_MAX_CHARS,
@@ -423,11 +424,49 @@ const Journal = () => {
     bulbRef.current?.focus();
   }, []);
 
+  // Never leave an empty sheet open. The bulb is inert with no ideas, so focus goes to the composer.
+  useEffect(() => {
+    if (!showIdeas || writingIdeas.length > 0) return;
+    setShowIdeas(false);
+    textareaRef.current?.focus();
+  }, [showIdeas, writingIdeas.length]);
+
   const openIdea = (idea) => {
     setShowIdeas(false);
     setOpenedIdeaId(idea.id);
     caretToEndRef.current = true;
     setText(`${idea.content}\n`);
+  };
+
+  // Newest first, as the server lists them; a restored idea lands where it was.
+  const undoDeleteIdea = async (idea) => {
+    let restored;
+    try {
+      restored = await restoreWritingIdea(idea);
+    } catch (err) {
+      emitToast(err.serverMessage || t('writingIdeas.restoreFailed'));
+      return;
+    }
+    setWritingIdeas((prev) =>
+      [...prev.filter((item) => item.id !== restored.id), restored].sort(
+        (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+      ),
+    );
+  };
+
+  const deleteIdea = async (idea) => {
+    try {
+      await deleteWritingIdea(idea.id);
+    } catch (err) {
+      emitToast(err.serverMessage || t('writingIdeas.deleteFailed'));
+      return;
+    }
+    setWritingIdeas((prev) => prev.filter((item) => item.id !== idea.id));
+    if (openedIdeaId === idea.id) setOpenedIdeaId(null);
+    emitToast(t('writingIdeas.deleted'), {
+      durationMs: WRITING_IDEA_TOAST_MS,
+      action: { label: t('writingIdeas.undo'), onAction: () => undoDeleteIdea(idea) },
+    });
   };
 
   const bulbLabel =
@@ -761,7 +800,12 @@ const Journal = () => {
       )}
 
       {showIdeas && (
-        <WritingIdeasSheet ideas={writingIdeas} onOpen={openIdea} onClose={closeIdeas} />
+        <WritingIdeasSheet
+          ideas={writingIdeas}
+          onOpen={openIdea}
+          onDelete={deleteIdea}
+          onClose={closeIdeas}
+        />
       )}
 
       {showOnboarding && <JournalOnboarding onClose={closeOnboarding} />}
