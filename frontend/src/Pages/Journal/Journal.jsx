@@ -370,7 +370,8 @@ const Journal = () => {
     try {
       const idea = await createWritingIdea(typed.trim());
       setWritingIdeas((prev) => [idea, ...prev]);
-      setText('');
+      // Only clear what was saved; keep anything typed while the request was in flight.
+      setText((prev) => (prev === typed ? '' : prev));
       emitToast(t('writingIdeas.saved'), {
         durationMs: WRITING_IDEA_TOAST_MS,
         action: {
