@@ -34,6 +34,22 @@ import OnboardingHelpButton from '../../Components/OnboardingHelpButton/Onboardi
 import JournalMemoryChip from '../../Components/JournalMemoryChip/JournalMemoryChip.jsx';
 import JournalMemorySheet from '../../Components/JournalMemorySheet/JournalMemorySheet.jsx';
 import JournalSummaryLoadingScreen from '../../Components/JournalSummaryLoadingScreen/JournalSummaryLoadingScreen.jsx';
+import WritingIdeaBulb from '../../Components/WritingIdeaBulb/WritingIdeaBulb.jsx';
+import WritingIdeasSheet from '../../Components/WritingIdeasSheet/WritingIdeasSheet.jsx';
+import {
+  createWritingIdea,
+  deleteWritingIdea,
+  fetchWritingIdeas,
+  restoreWritingIdea,
+  updateWritingIdea,
+} from '../../api/writingIdeas.js';
+import {
+  WRITING_IDEA_MAX_CHARS,
+  WRITING_IDEA_TOAST_MS,
+  showWritingIdeaCounter,
+  writingIdeaBulbMode,
+  writingIdeaLength,
+} from '../../utils/writingIdeas.js';
 import JournalOnboarding, {
   JOURNAL_ONBOARDING_SEEN_KEY,
 } from '../../Components/JournalOnboarding/JournalOnboarding.jsx';
@@ -57,6 +73,9 @@ const Journal = () => {
   const chipPressRef = useRef(new Map());
   const helpButtonRef = useRef(null);
   const memoryChipRef = useRef(null);
+  const bulbRef = useRef(null);
+  // Set when a programmatic text change should leave the caret at the end and focus the field.
+  const caretToEndRef = useRef(false);
   const [text, setText] = useState('');
   const [selectedTopics, setSelectedTopics] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -75,6 +94,14 @@ const Journal = () => {
   const [journalMemory, setJournalMemory] = useState(null);
   const [memorySeen, setMemorySeen] = useState(false);
   const [showMemory, setShowMemory] = useState(false);
+  // Kept in sync on load, save, undo and write-up; the bulb's 'list' state and the ideas sheet read it.
+  const [writingIdeas, setWritingIdeas] = useState([]);
+  const [showIdeas, setShowIdeas] = useState(false);
+  // The idea whose text was put in the composer, as it was when opened ({ id, content }); its
+  // content is what an update's Undo puts back. Sent with the entry; released when the field empties.
+  const [openedIdea, setOpenedIdea] = useState(null);
+  const openedIdeaId = openedIdea?.id ?? null;
+  const [savingIdea, setSavingIdea] = useState(false);
 
   const canUseImages = status === 'ready' && !!user;
   const canManageTopics = status === 'ready' && !!user;
@@ -84,6 +111,8 @@ const Journal = () => {
   const guestCharCount = text.trim().length;
   const canRequestReflection = guestCharCount >= FIRST_REFLECTION_MIN_CHARS;
   const topicLimitReached = selectedTopics.length >= MAX_JOURNAL_TOPICS;
+  const signedIn = status === 'ready' && !!user;
+  const bulbMode = writingIdeaBulbMode({ signedIn, text, ideaCount: writingIdeas.length });
 
   const resizeTextarea = () => {
     const el = textareaRef.current;
@@ -103,6 +132,12 @@ const Journal = () => {
 
   useEffect(() => {
     resizeTextarea();
+    const el = textareaRef.current;
+    if (caretToEndRef.current && el) {
+      caretToEndRef.current = false;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
   }, [text]);
 
   // Let first-time visitors see the page before the slideshow fades in over it.
@@ -137,6 +172,20 @@ const Journal = () => {
     };
   }, [status, userId]);
 
+  // Writing Ideas load only for signed-in users; a failure just means an empty list.
+  useEffect(() => {
+    if (status !== 'ready' || !userId) return undefined;
+    let cancelled = false;
+    fetchWritingIdeas()
+      .then((ideas) => {
+        if (!cancelled) setWritingIdeas(ideas);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [status, userId]);
+
   useEffect(() => {
     const el = topicsRef.current;
     if (!el) return undefined;
@@ -157,11 +206,16 @@ const Journal = () => {
     };
   }, [imagePreviewUrl]);
 
-  const handleTextChange = (e) => setText(e.target.value);
+  const handleTextChange = (e) => {
+    const next = e.target.value;
+    setText(next);
+    if (!next.trim()) setOpenedIdea(null);
+  };
 
   const clearComposer = () => {
     setText('');
     setSelectedTopics([]);
+    setOpenedIdea(null);
   };
 
   const toggleTopic = (topic) => {
@@ -299,15 +353,22 @@ const Journal = () => {
     const content = text.trim();
     if (!content || busy) return;
 
+    const writingIdeaId = openedIdeaId;
     setSaving(true);
     try {
       const res = await apiFetch('/auth/me/journal-entries', {
         method: 'POST',
-        body: { content, topics: selectedTopics },
+        body: writingIdeaId
+          ? { content, topics: selectedTopics, writingIdeaId }
+          : { content, topics: selectedTopics },
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.message || t('journal.saveFailed'));
+      }
+      // The server deleted the idea with the entry.
+      if (writingIdeaId) {
+        setWritingIdeas((prev) => prev.filter((idea) => idea.id !== writingIdeaId));
       }
       clearComposer();
       emitToast(t('journal.saveSuccess'));
@@ -318,6 +379,148 @@ const Journal = () => {
       setSaving(false);
     }
   };
+
+  // An Undo puts `typed` back in the field, above anything typed since, so nothing is dropped.
+  const putTypedBack = (typed) =>
+    setText((prev) => (prev.trim() ? `${typed.trimEnd()}\n${prev}` : typed));
+
+  const undoSaveIdea = async (idea, typed) => {
+    try {
+      await deleteWritingIdea(idea.id);
+    } catch (err) {
+      emitToast(err.serverMessage || t('writingIdeas.deleteFailed'));
+      return;
+    }
+    setWritingIdeas((prev) => prev.filter((item) => item.id !== idea.id));
+    putTypedBack(typed);
+  };
+
+  const replaceIdea = (updated) =>
+    setWritingIdeas((prev) =>
+      prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
+    );
+
+  const undoUpdateIdea = async (id, oldContent, typed) => {
+    try {
+      replaceIdea(await updateWritingIdea(id, oldContent));
+    } catch (err) {
+      emitToast(err.serverMessage || t('writingIdeas.updateFailed'));
+      return;
+    }
+    // The edited text goes back in the field with the idea opened again.
+    putTypedBack(typed);
+    setOpenedIdea({ id, content: oldContent });
+    caretToEndRef.current = true;
+  };
+
+  // With an idea opened, the bulb rewords it instead of creating a new one.
+  const updateIdea = async ({ id, content: oldContent }, typed) => {
+    setSavingIdea(true);
+    try {
+      replaceIdea(await updateWritingIdea(id, typed.trim()));
+      // Clearing the field releases the idea; keep anything typed while the request was in flight.
+      if (textareaRef.current?.value === typed) {
+        setText('');
+        setOpenedIdea(null);
+      }
+      emitToast(t('writingIdeas.updated'), {
+        durationMs: WRITING_IDEA_TOAST_MS,
+        action: { label: t('writingIdeas.undo'), onAction: () => undoUpdateIdea(id, oldContent, typed) },
+      });
+    } catch (err) {
+      // The text stays in the composer and the idea stays opened whatever went wrong.
+      emitToast(err.serverMessage || t('writingIdeas.updateFailed'));
+    } finally {
+      setSavingIdea(false);
+    }
+  };
+
+  const saveIdea = async () => {
+    if (bulbMode !== 'save' || savingIdea || busy) return;
+    const typed = text;
+    if (openedIdea) return updateIdea(openedIdea, typed);
+    setSavingIdea(true);
+    try {
+      const idea = await createWritingIdea(typed.trim());
+      setWritingIdeas((prev) => [idea, ...prev]);
+      // Only clear what was saved; keep anything typed while the request was in flight.
+      setText((prev) => (prev === typed ? '' : prev));
+      emitToast(t('writingIdeas.saved'), {
+        durationMs: WRITING_IDEA_TOAST_MS,
+        action: {
+          label: t('writingIdeas.undo'),
+          onAction: () => undoSaveIdea(idea, typed),
+        },
+      });
+    } catch (err) {
+      // The text stays in the composer whatever went wrong.
+      emitToast(err.serverMessage || t('writingIdeas.saveFailed'));
+    } finally {
+      setSavingIdea(false);
+    }
+  };
+
+  const handleBulb = () => {
+    if (bulbMode === 'save') saveIdea();
+    else if (bulbMode === 'list') setShowIdeas(true);
+  };
+
+  const closeIdeas = useCallback(() => {
+    setShowIdeas(false);
+    bulbRef.current?.focus();
+  }, []);
+
+  // Never leave an empty sheet open. The bulb is inert with no ideas, so focus goes to the composer.
+  useEffect(() => {
+    if (!showIdeas || writingIdeas.length > 0) return;
+    setShowIdeas(false);
+    textareaRef.current?.focus();
+  }, [showIdeas, writingIdeas.length]);
+
+  const openIdea = (idea) => {
+    setShowIdeas(false);
+    setOpenedIdea({ id: idea.id, content: idea.content });
+    caretToEndRef.current = true;
+    setText(`${idea.content}\n`);
+  };
+
+  // Newest first, as the server lists them; a restored idea lands where it was.
+  const undoDeleteIdea = async (idea) => {
+    let restored;
+    try {
+      restored = await restoreWritingIdea(idea.id);
+    } catch (err) {
+      emitToast(err.serverMessage || t('writingIdeas.restoreFailed'));
+      return;
+    }
+    setWritingIdeas((prev) =>
+      [...prev.filter((item) => item.id !== restored.id), restored].sort(
+        (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+      ),
+    );
+  };
+
+  const deleteIdea = async (idea) => {
+    try {
+      await deleteWritingIdea(idea.id);
+    } catch (err) {
+      emitToast(err.serverMessage || t('writingIdeas.deleteFailed'));
+      return;
+    }
+    setWritingIdeas((prev) => prev.filter((item) => item.id !== idea.id));
+    if (openedIdeaId === idea.id) setOpenedIdea(null);
+    emitToast(t('writingIdeas.deleted'), {
+      durationMs: WRITING_IDEA_TOAST_MS,
+      action: { label: t('writingIdeas.undo'), onAction: () => undoDeleteIdea(idea) },
+    });
+  };
+
+  const bulbLabel =
+    bulbMode === 'list'
+      ? t('writingIdeas.showList', { count: writingIdeas.length })
+      : openedIdeaId
+        ? t('writingIdeas.update')
+        : t('writingIdeas.save');
 
   const handleComplete = () => {
     if (!text.trim() || busy || status === 'loading') return;
@@ -576,14 +779,38 @@ const Journal = () => {
             </div>
           )}
 
-          <button
-            type="button"
-            className="journal-page__complete-button"
-            onClick={handleComplete}
-            disabled={!text.trim() || busy || status === 'loading'}
-          >
-            {saving ? t('journal.saving') : t('journal.complete')}
-          </button>
+          {signedIn && showWritingIdeaCounter(text) && (
+            <p
+              className={`journal-page__idea-counter${
+                writingIdeaLength(text) > WRITING_IDEA_MAX_CHARS
+                  ? ' journal-page__idea-counter--over'
+                  : ''
+              }`}
+            >
+              {t('writingIdeas.counter', {
+                count: writingIdeaLength(text),
+                max: WRITING_IDEA_MAX_CHARS,
+              })}
+            </p>
+          )}
+
+          <div className="journal-page__complete-row">
+            <button
+              type="button"
+              className="journal-page__complete-button"
+              onClick={handleComplete}
+              disabled={!text.trim() || busy || status === 'loading'}
+            >
+              {saving ? t('journal.saving') : t('journal.complete')}
+            </button>
+            <WritingIdeaBulb
+              ref={bulbRef}
+              mode={bulbMode}
+              label={bulbLabel}
+              onClick={handleBulb}
+              disabled={busy || savingIdea}
+            />
+          </div>
           <Link
             to="/journal/history"
             className="journal-page__history-link"
@@ -618,6 +845,15 @@ const Journal = () => {
 
       {showMemory && journalMemory && (
         <JournalMemorySheet memory={journalMemory.memory} onClose={closeMemory} />
+      )}
+
+      {showIdeas && (
+        <WritingIdeasSheet
+          ideas={writingIdeas}
+          onOpen={openIdea}
+          onDelete={deleteIdea}
+          onClose={closeIdeas}
+        />
       )}
 
       {showOnboarding && <JournalOnboarding onClose={closeOnboarding} />}

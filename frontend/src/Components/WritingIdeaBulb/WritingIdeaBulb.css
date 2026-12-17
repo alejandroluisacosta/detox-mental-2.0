@@ -1,0 +1,60 @@
+.writing-idea-bulb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  min-width: 38px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
+  color: var(--accent);
+  cursor: pointer;
+  transition: opacity 0.3s ease;
+}
+
+.writing-idea-bulb:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.writing-idea-bulb:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.writing-idea-bulb__icon {
+  display: block;
+  width: 25px;
+  height: 25px;
+  background-color: currentColor;
+  mask: url('/icons/lightbulb.svg') no-repeat center / contain;
+  -webkit-mask: url('/icons/lightbulb.svg') no-repeat center / contain;
+}
+
+.writing-idea-bulb__dot {
+  position: absolute;
+  top: 8px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.writing-idea-bulb--list .writing-idea-bulb__dot {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .writing-idea-bulb,
+  .writing-idea-bulb__dot {
+    transition: none;
+  }
+}
