@@ -34,6 +34,19 @@ import OnboardingHelpButton from '../../Components/OnboardingHelpButton/Onboardi
 import JournalMemoryChip from '../../Components/JournalMemoryChip/JournalMemoryChip.jsx';
 import JournalMemorySheet from '../../Components/JournalMemorySheet/JournalMemorySheet.jsx';
 import JournalSummaryLoadingScreen from '../../Components/JournalSummaryLoadingScreen/JournalSummaryLoadingScreen.jsx';
+import WritingIdeaBulb from '../../Components/WritingIdeaBulb/WritingIdeaBulb.jsx';
+import {
+  createWritingIdea,
+  deleteWritingIdea,
+  fetchWritingIdeas,
+} from '../../api/writingIdeas.js';
+import {
+  WRITING_IDEA_MAX_CHARS,
+  WRITING_IDEA_TOAST_MS,
+  showWritingIdeaCounter,
+  writingIdeaBulbMode,
+  writingIdeaLength,
+} from '../../utils/writingIdeas.js';
 import JournalOnboarding, {
   JOURNAL_ONBOARDING_SEEN_KEY,
 } from '../../Components/JournalOnboarding/JournalOnboarding.jsx';
@@ -75,6 +88,9 @@ const Journal = () => {
   const [journalMemory, setJournalMemory] = useState(null);
   const [memorySeen, setMemorySeen] = useState(false);
   const [showMemory, setShowMemory] = useState(false);
+  // Kept in sync on load, save and undo; the bulb's 'list' state and the ideas sheet (#195) read it.
+  const [, setWritingIdeas] = useState([]);
+  const [savingIdea, setSavingIdea] = useState(false);
 
   const canUseImages = status === 'ready' && !!user;
   const canManageTopics = status === 'ready' && !!user;
@@ -84,6 +100,8 @@ const Journal = () => {
   const guestCharCount = text.trim().length;
   const canRequestReflection = guestCharCount >= FIRST_REFLECTION_MIN_CHARS;
   const topicLimitReached = selectedTopics.length >= MAX_JOURNAL_TOPICS;
+  const signedIn = status === 'ready' && !!user;
+  const bulbMode = writingIdeaBulbMode({ signedIn, text });
 
   const resizeTextarea = () => {
     const el = textareaRef.current;
@@ -132,6 +150,20 @@ const Journal = () => {
       }
     };
     loadMemory();
+    return () => {
+      cancelled = true;
+    };
+  }, [status, userId]);
+
+  // Writing Ideas load only for signed-in users; a failure just means an empty list.
+  useEffect(() => {
+    if (status !== 'ready' || !userId) return undefined;
+    let cancelled = false;
+    fetchWritingIdeas()
+      .then((ideas) => {
+        if (!cancelled) setWritingIdeas(ideas);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -317,6 +349,45 @@ const Journal = () => {
     } finally {
       setSaving(false);
     }
+  };
+
+  const undoSaveIdea = async (idea, typed) => {
+    try {
+      await deleteWritingIdea(idea.id);
+    } catch (err) {
+      emitToast(err.serverMessage || t('writingIdeas.deleteFailed'));
+      return;
+    }
+    setWritingIdeas((prev) => prev.filter((item) => item.id !== idea.id));
+    // Never drop what was typed after saving: put the idea's text back above it.
+    setText((prev) => (prev.trim() ? `${typed.trimEnd()}\n${prev}` : typed));
+  };
+
+  const saveIdea = async () => {
+    if (bulbMode !== 'save' || savingIdea || busy) return;
+    const typed = text;
+    setSavingIdea(true);
+    try {
+      const idea = await createWritingIdea(typed.trim());
+      setWritingIdeas((prev) => [idea, ...prev]);
+      setText('');
+      emitToast(t('writingIdeas.saved'), {
+        durationMs: WRITING_IDEA_TOAST_MS,
+        action: {
+          label: t('writingIdeas.undo'),
+          onAction: () => undoSaveIdea(idea, typed),
+        },
+      });
+    } catch (err) {
+      // The text stays in the composer whatever went wrong.
+      emitToast(err.serverMessage || t('writingIdeas.saveFailed'));
+    } finally {
+      setSavingIdea(false);
+    }
+  };
+
+  const handleBulb = () => {
+    if (bulbMode === 'save') saveIdea();
   };
 
   const handleComplete = () => {
@@ -576,14 +647,37 @@ const Journal = () => {
             </div>
           )}
 
-          <button
-            type="button"
-            className="journal-page__complete-button"
-            onClick={handleComplete}
-            disabled={!text.trim() || busy || status === 'loading'}
-          >
-            {saving ? t('journal.saving') : t('journal.complete')}
-          </button>
+          {signedIn && showWritingIdeaCounter(text) && (
+            <p
+              className={`journal-page__idea-counter${
+                writingIdeaLength(text) > WRITING_IDEA_MAX_CHARS
+                  ? ' journal-page__idea-counter--over'
+                  : ''
+              }`}
+            >
+              {t('writingIdeas.counter', {
+                count: writingIdeaLength(text),
+                max: WRITING_IDEA_MAX_CHARS,
+              })}
+            </p>
+          )}
+
+          <div className="journal-page__complete-row">
+            <button
+              type="button"
+              className="journal-page__complete-button"
+              onClick={handleComplete}
+              disabled={!text.trim() || busy || status === 'loading'}
+            >
+              {saving ? t('journal.saving') : t('journal.complete')}
+            </button>
+            <WritingIdeaBulb
+              mode={bulbMode}
+              label={t('writingIdeas.save')}
+              onClick={handleBulb}
+              disabled={busy || savingIdea}
+            />
+          </div>
           <Link
             to="/journal/history"
             className="journal-page__history-link"

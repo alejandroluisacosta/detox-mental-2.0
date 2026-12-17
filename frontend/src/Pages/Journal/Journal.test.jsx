@@ -657,3 +657,237 @@ describe('Journal "on this day" memory chip', () => {
     expect(memoryRequests()).toEqual([`${MEMORY_PATH}?date=2027-11-19`]);
   });
 });
+
+describe('Journal writing ideas', () => {
+  const IDEAS_PATH = '/auth/me/writing-ideas';
+  const SAVED_IDEA = {
+    id: 'idea-1',
+    content: 'The talk with Marta about moving',
+    createdAt: '2026-12-17T09:00:00.000Z',
+    updatedAt: '2026-12-17T09:00:00.000Z',
+  };
+
+  const json = (status, body) =>
+    Promise.resolve({ ok: status >= 200 && status < 300, status, json: async () => body });
+
+  /** Routes the stubbed fetch: ideas endpoints by method, anything else answers {}. */
+  const stubApi = ({ list = () => json(200, { ideas: [] }), create, remove } = {}) => {
+    apiFetch.mockImplementation((path, options = {}) => {
+      const method = options.method ?? 'GET';
+      if (path === IDEAS_PATH && method === 'GET') return list();
+      if (path === IDEAS_PATH && method === 'POST') return create(options.body);
+      if (path.startsWith(`${IDEAS_PATH}/`) && method === 'DELETE') return remove(path);
+      return json(200, {});
+    });
+  };
+
+  const ideaRequests = () =>
+    apiFetch.mock.calls
+      .filter(([path]) => path.startsWith(IDEAS_PATH))
+      .map(([path, options = {}]) => ({ method: options.method ?? 'GET', path, body: options.body }));
+
+  // The composer has a single textbox; its name depends on the locale.
+  const textbox = () => screen.getByRole('textbox');
+  const type = (value) => fireEvent.change(textbox(), { target: { value } });
+  const bulb = (name = 'Save as a writing idea') => screen.getByRole('button', { name });
+  const lastToast = () => emitToast.mock.calls.at(-1);
+
+  const renderSignedIn = async (locale = 'en') => {
+    renderJournal(locale);
+    await act(async () => {});
+  };
+
+  beforeEach(() => {
+    mockUseAuth.mockReset();
+    mockUseDemoMode.mockReset();
+    mockUseJournalTopics.mockReset();
+    apiFetch.mockReset();
+    emitToast.mockReset();
+    mockUseDemoMode.mockReturnValue({ demoMode: false, toggleDemoMode: vi.fn() });
+    mockUseJournalTopics.mockReturnValue(defaultTopicsValue);
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+    global.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    };
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  test('visitors see no bulb and their ideas are never requested', async () => {
+    mockUseAuth.mockReturnValue({ user: null, status: 'ready' });
+    stubApi();
+    renderJournal();
+    await act(async () => {});
+    type('a thought for later');
+
+    expect(screen.queryByRole('button', { name: /writing idea/i })).toBeNull();
+    expect(ideaRequests()).toEqual([]);
+  });
+
+  test("a signed-in user's ideas are loaded once", async () => {
+    stubApi();
+    await renderSignedIn();
+    expect(ideaRequests()).toEqual([{ method: 'GET', path: IDEAS_PATH, body: undefined }]);
+  });
+
+  test('the bulb is faded and inert when the field is empty or over 280 characters', async () => {
+    stubApi({ create: () => json(201, { idea: SAVED_IDEA }) });
+    await renderSignedIn();
+
+    expect(bulb()).toBeDisabled();
+    type('   ');
+    expect(bulb()).toBeDisabled();
+    type('x'.repeat(280));
+    expect(bulb()).toBeEnabled();
+    type('x'.repeat(281));
+    expect(bulb()).toBeDisabled();
+
+    fireEvent.click(bulb());
+    expect(ideaRequests().filter((r) => r.method === 'POST')).toEqual([]);
+  });
+
+  test('the counter appears within 40 characters of the limit', async () => {
+    stubApi();
+    await renderSignedIn();
+
+    type('x'.repeat(240));
+    expect(screen.queryByText(/for an idea/)).toBeNull();
+    type('x'.repeat(241));
+    expect(screen.getByText('241 / 280 for an idea')).toBeTruthy();
+    type('x'.repeat(300));
+    expect(screen.getByText('300 / 280 for an idea')).toBeTruthy();
+    type('short again');
+    expect(screen.queryByText(/for an idea/)).toBeNull();
+  });
+
+  test('Spanish shows the Spanish label and counter', async () => {
+    stubApi();
+    await renderSignedIn('es');
+    expect(bulb('Guardar como idea para escribir')).toBeTruthy();
+    type('x'.repeat(250));
+    expect(screen.getByText('250 / 280 para una idea')).toBeTruthy();
+  });
+
+  test('saving sends the trimmed text, clears the field and offers Undo, which brings the text back', async () => {
+    stubApi({
+      create: () => json(201, { idea: SAVED_IDEA }),
+      remove: () => Promise.resolve({ ok: true, status: 204, json: async () => ({}) }),
+    });
+    await renderSignedIn();
+    type('  The talk with Marta about moving\n');
+
+    await act(async () => {
+      fireEvent.click(bulb());
+    });
+
+    expect(ideaRequests().at(-1)).toEqual({
+      method: 'POST',
+      path: IDEAS_PATH,
+      body: { content: 'The talk with Marta about moving' },
+    });
+    expect(textbox().value).toBe('');
+    expect(bulb()).toBeDisabled();
+
+    const [message, options] = lastToast();
+    expect(message).toBe('Idea saved');
+    expect(options.action.label).toBe('Undo');
+    expect(options.durationMs).toBe(5000);
+
+    await act(async () => {
+      options.action.onAction();
+    });
+
+    expect(ideaRequests().at(-1)).toEqual({
+      method: 'DELETE',
+      path: `${IDEAS_PATH}/idea-1`,
+      body: undefined,
+    });
+    expect(textbox().value).toBe('  The talk with Marta about moving\n');
+  });
+
+  test('Undo keeps anything typed since saving', async () => {
+    stubApi({
+      create: () => json(201, { idea: SAVED_IDEA }),
+      remove: () => Promise.resolve({ ok: true, status: 204, json: async () => ({}) }),
+    });
+    await renderSignedIn();
+    type('first thought');
+    await act(async () => {
+      fireEvent.click(bulb());
+    });
+    type('second thought');
+
+    await act(async () => {
+      lastToast()[1].action.onAction();
+    });
+
+    expect(textbox().value).toContain('first thought');
+    expect(textbox().value).toContain('second thought');
+  });
+
+  test('when Undo cannot delete the idea, the field is left alone and the failure is shown', async () => {
+    stubApi({
+      create: () => json(201, { idea: SAVED_IDEA }),
+      remove: () => json(500, { message: 'Could not delete the idea.' }),
+    });
+    await renderSignedIn();
+    type('a thought');
+    await act(async () => {
+      fireEvent.click(bulb());
+    });
+    const undo = lastToast()[1].action.onAction;
+
+    await act(async () => {
+      undo();
+    });
+
+    expect(textbox().value).toBe('');
+    expect(lastToast()[0]).toBe('Could not delete the idea.');
+  });
+
+  test('at the cap the server message is shown and the text stays in the field', async () => {
+    const capMessage = 'Tienes 20 ideas. Escribe o borra alguna para guardar más.';
+    stubApi({ create: () => json(400, { code: 'writing_ideas_full', message: capMessage }) });
+    await renderSignedIn('es');
+    type('una idea más');
+
+    await act(async () => {
+      fireEvent.click(bulb('Guardar como idea para escribir'));
+    });
+
+    expect(lastToast()).toEqual([capMessage]);
+    expect(textbox().value).toBe('una idea más');
+  });
+
+  test('a network failure keeps the text and says the idea was not saved', async () => {
+    stubApi({ create: () => Promise.reject(new TypeError('Failed to fetch')) });
+    await renderSignedIn();
+    type('a thought');
+
+    await act(async () => {
+      fireEvent.click(bulb());
+    });
+
+    expect(lastToast()).toEqual(['Could not save the idea.']);
+    expect(textbox().value).toBe('a thought');
+  });
+
+  test('a failed load of ideas stays silent and saving still works', async () => {
+    stubApi({
+      list: () => Promise.reject(new TypeError('Failed to fetch')),
+      create: () => json(201, { idea: SAVED_IDEA }),
+    });
+    await renderSignedIn();
+    expect(emitToast).not.toHaveBeenCalled();
+
+    type('a thought');
+    await act(async () => {
+      fireEvent.click(bulb());
+    });
+    expect(lastToast()[0]).toBe('Idea saved');
+  });
+});
