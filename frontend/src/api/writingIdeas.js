@@ -32,6 +32,16 @@ export const createWritingIdea = async (content) => {
   return data.idea;
 };
 
+export const updateWritingIdea = async (id, content) => {
+  const res = await apiFetch(`${IDEAS_PATH}/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: { content },
+  });
+  if (!res.ok) throw await failure(res);
+  const data = await res.json();
+  return data.idea;
+};
+
 /** Resolves when the idea is gone, including when it was already gone (404). */
 export const deleteWritingIdea = async (id) => {
   const res = await apiFetch(`${IDEAS_PATH}/${encodeURIComponent(id)}`, { method: 'DELETE' });

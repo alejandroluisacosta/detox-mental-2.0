@@ -41,6 +41,7 @@ import {
   deleteWritingIdea,
   fetchWritingIdeas,
   restoreWritingIdea,
+  updateWritingIdea,
 } from '../../api/writingIdeas.js';
 import {
   WRITING_IDEA_MAX_CHARS,
@@ -389,10 +390,53 @@ const Journal = () => {
     setText((prev) => (prev.trim() ? `${typed.trimEnd()}\n${prev}` : typed));
   };
 
-  // #197: with `openedIdeaId` set, the bulb should update that idea (PATCH) instead of creating one.
+  const replaceIdea = (updated) =>
+    setWritingIdeas((prev) =>
+      prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
+    );
+
+  const undoUpdateIdea = async (id, oldContent, typed) => {
+    try {
+      replaceIdea(await updateWritingIdea(id, oldContent));
+    } catch (err) {
+      emitToast(err.serverMessage || t('writingIdeas.updateFailed'));
+      return;
+    }
+    // The edited text goes back in the field with the idea opened again; keep anything typed since.
+    setText((prev) => (prev.trim() ? `${typed.trimEnd()}\n${prev}` : typed));
+    setOpenedIdeaId(id);
+    caretToEndRef.current = true;
+  };
+
+  // With an idea opened, the bulb rewords it instead of creating a new one.
+  const updateIdea = async (id, typed) => {
+    const oldContent = writingIdeas.find((item) => item.id === id)?.content;
+    setSavingIdea(true);
+    try {
+      replaceIdea(await updateWritingIdea(id, typed.trim()));
+      // Clearing the field releases the idea; keep anything typed while the request was in flight.
+      if (textareaRef.current?.value === typed) {
+        setText('');
+        setOpenedIdeaId(null);
+      }
+      emitToast(t('writingIdeas.updated'), {
+        durationMs: WRITING_IDEA_TOAST_MS,
+        action: oldContent
+          ? { label: t('writingIdeas.undo'), onAction: () => undoUpdateIdea(id, oldContent, typed) }
+          : undefined,
+      });
+    } catch (err) {
+      // The text stays in the composer and the idea stays opened whatever went wrong.
+      emitToast(err.serverMessage || t('writingIdeas.updateFailed'));
+    } finally {
+      setSavingIdea(false);
+    }
+  };
+
   const saveIdea = async () => {
     if (bulbMode !== 'save' || savingIdea || busy) return;
     const typed = text;
+    if (openedIdeaId) return updateIdea(openedIdeaId, typed);
     setSavingIdea(true);
     try {
       const idea = await createWritingIdea(typed.trim());
@@ -472,7 +516,9 @@ const Journal = () => {
   const bulbLabel =
     bulbMode === 'list'
       ? t('writingIdeas.showList', { count: writingIdeas.length })
-      : t('writingIdeas.save');
+      : openedIdeaId
+        ? t('writingIdeas.update')
+        : t('writingIdeas.save');
 
   const handleComplete = () => {
     if (!text.trim() || busy || status === 'loading') return;

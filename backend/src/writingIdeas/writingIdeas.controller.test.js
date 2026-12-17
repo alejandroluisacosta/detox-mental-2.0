@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   deleteWritingIdea,
   getWritingIdeas,
+  patchWritingIdea,
   postWritingIdea,
   restoreWritingIdea,
 } from './writingIdeas.controller.js';
@@ -302,6 +303,77 @@ test('a database failure during restore answers 500 without leaking the error', 
       createdAt: '2026-12-01T09:00:00.000Z',
       updatedAt: '2026-12-01T09:00:00.000Z',
     });
+    assert.equal(res.statusCode, 500);
+    assert.doesNotMatch(res.body.message, /secret-host/);
+  } finally {
+    console.error = originalError;
+  }
+});
+
+// ---- rewording (PATCH /me/writing-ideas/:id) ----
+
+const reword = (db, id, content, options = {}) =>
+  call(patchWritingIdea, { db, params: { id }, body: { content }, ...options });
+
+test('rewording an idea trims it, answers 200 and keeps its place in the list', async () => {
+  const db = memoryWritingIdeasDb();
+  const older = await create(db, 'first draft of a thought');
+  await create(db, 'a newer idea');
+
+  const res = await reword(db, older.body.idea.id, '  a sharper thought  ');
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.idea.id, older.body.idea.id);
+  assert.equal(res.body.idea.content, 'a sharper thought');
+  assert.equal(res.body.idea.createdAt, older.body.idea.createdAt);
+  assert.ok(res.body.idea.updatedAt > older.body.idea.updatedAt);
+  assert.deepEqual(
+    (await list(db)).map((idea) => idea.content),
+    ['a newer idea', 'a sharper thought'],
+  );
+});
+
+test('rewording to empty, blank or 281 characters is 400 and leaves the idea as it was; 280 is accepted', async () => {
+  const db = memoryWritingIdeasDb();
+  const idea = await create(db, 'original wording');
+
+  for (const content of ['', '   ', undefined, 42, 'x'.repeat(281)]) {
+    const res = await reword(db, idea.body.idea.id, content);
+    assert.equal(res.statusCode, 400, `content ${JSON.stringify(content)}`);
+    assert.ok(res.body.message);
+  }
+  assert.deepEqual((await list(db)).map((i) => i.content), ['original wording']);
+
+  const ok = await reword(db, idea.body.idea.id, 'x'.repeat(280));
+  assert.equal(ok.statusCode, 200);
+});
+
+for (const [label, id] of [
+  ['a missing id', MISSING_ID],
+  ['a malformed id', 'not-a-uuid'],
+]) {
+  test(`rewording ${label} is 404`, async () => {
+    const res = await reword(memoryWritingIdeasDb(), id, 'new words');
+    assert.equal(res.statusCode, 404);
+    assert.ok(res.body.message);
+  });
+}
+
+test("user A gets 404 rewording user B's idea, and B's idea is unchanged", async () => {
+  const db = memoryWritingIdeasDb();
+  const theirs = await create(db, "B's private thought", { userId: USER_B });
+
+  const res = await reword(db, theirs.body.idea.id, 'overwritten by A', { userId: USER_A });
+
+  assert.equal(res.statusCode, 404);
+  assert.deepEqual(await list(db, USER_B), [theirs.body.idea]);
+});
+
+test('a database failure while rewording answers 500 without leaking the error', async () => {
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    const res = await reword(memoryWritingIdeasDb({ fail: true }), MISSING_ID, 'new words');
     assert.equal(res.statusCode, 500);
     assert.doesNotMatch(res.body.message, /secret-host/);
   } finally {

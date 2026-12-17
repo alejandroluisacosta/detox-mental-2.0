@@ -31,6 +31,7 @@ test('the writing ideas endpoints reject requests without a session', async () =
     ['POST', '/auth/me/writing-ideas'],
     ['DELETE', '/auth/me/writing-ideas/c0000000-0000-4000-8000-00000000000c'],
     ['POST', '/auth/me/writing-ideas/c0000000-0000-4000-8000-00000000000c/restore'],
+    ['PATCH', '/auth/me/writing-ideas/c0000000-0000-4000-8000-00000000000c'],
   ]) {
     const res = await requestWithoutSession(path, { method });
     assert.equal(res.status, 401, `${method} ${path}`);

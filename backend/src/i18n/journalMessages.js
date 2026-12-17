@@ -81,6 +81,7 @@ const messages = {
     writingIdeaDeleteFailed: 'Could not delete the idea.',
     writingIdeaRestoreInvalid: 'That idea cannot be brought back.',
     writingIdeaRestoreFailed: 'Could not bring the idea back.',
+    writingIdeaUpdateFailed: 'Could not update the idea.',
   },
   es: {
     topicsMustBeList: 'Los temas deben enviarse como una lista.',
@@ -164,6 +165,7 @@ const messages = {
     writingIdeaDeleteFailed: 'No se pudo borrar la idea.',
     writingIdeaRestoreInvalid: 'Esa idea no se puede recuperar.',
     writingIdeaRestoreFailed: 'No se pudo recuperar la idea.',
+    writingIdeaUpdateFailed: 'No se pudo actualizar la idea.',
   },
 };
 

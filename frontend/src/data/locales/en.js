@@ -105,6 +105,10 @@ export const en = {
   'writingIdeas.deleteIdea': 'Delete idea',
   'writingIdeas.deleted': 'Idea deleted',
   'writingIdeas.restoreFailed': 'Could not bring the idea back.',
+  // #197
+  'writingIdeas.update': 'Update writing idea',
+  'writingIdeas.updated': 'Idea updated',
+  'writingIdeas.updateFailed': 'Could not update the idea.',
   'journal.imageMissing': 'Select an image.',
   'journal.imageUnsupported': 'Unsupported format. Use JPG, PNG, or WebP.',
   'journal.imageProcessFailed': 'Could not process the image.',
