@@ -43,3 +43,35 @@ export const deleteWritingIdeaForUser = async ({ userId, ideaId }, db = pool) =>
   );
   return rows[0]?.id ?? null;
 };
+
+/**
+ * Put a deleted idea back with its original id and timestamps, so it sorts
+ * where it was. Still capped at `limit`. Never touches another user's row:
+ * an id that belongs to someone else reads as not found.
+ * @returns {Promise<{ status: 'restored' | 'present', idea: object }
+ *   | { status: 'not_found' | 'full' }>}
+ */
+export const restoreWritingIdeaForUser = async (
+  { userId, ideaId, content, createdAt, updatedAt, limit },
+  db = pool,
+) => {
+  const inserted = await db.query(
+    `INSERT INTO writing_ideas (id, user_id, content, created_at, updated_at)
+     SELECT $2, $1, $3, $4, $5
+     WHERE (SELECT COUNT(*) FROM writing_ideas WHERE user_id = $1) < $6
+     ON CONFLICT (id) DO NOTHING
+     RETURNING ${COLUMNS}`,
+    [userId, ideaId, content, createdAt, updatedAt, limit],
+  );
+  if (inserted.rows[0]) return { status: 'restored', idea: mapIdea(inserted.rows[0]) };
+
+  const existing = await db.query(
+    `SELECT ${COLUMNS}, user_id = $1 AS owned FROM writing_ideas
+     WHERE id = $2`,
+    [userId, ideaId],
+  );
+  const row = existing.rows[0];
+  if (row?.owned) return { status: 'present', idea: mapIdea(row) };
+  if (row) return { status: 'not_found' };
+  return { status: 'full' };
+};

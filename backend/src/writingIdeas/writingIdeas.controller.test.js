@@ -4,6 +4,7 @@ import {
   deleteWritingIdea,
   getWritingIdeas,
   postWritingIdea,
+  restoreWritingIdea,
 } from './writingIdeas.controller.js';
 import { memoryWritingIdeasDb } from './writingIdeas.testDb.js';
 
@@ -188,6 +189,121 @@ test('a database failure answers 500 without leaking the error', async () => {
       assert.equal(res.statusCode, 500);
       assert.doesNotMatch(res.body.message, /secret-host/);
     }
+  } finally {
+    console.error = originalError;
+  }
+});
+
+// ---- restore (undo of a delete) ----
+
+const remove = (db, idea, options = {}) =>
+  call(deleteWritingIdea, { db, params: { id: idea.id }, ...options });
+
+const restore = (db, idea, options = {}) =>
+  call(restoreWritingIdea, {
+    db,
+    params: { id: idea.id },
+    body: { content: idea.content, createdAt: idea.createdAt, updatedAt: idea.updatedAt },
+    ...options,
+  });
+
+test('a deleted idea is restored with its id and creation time, back in its old position', async () => {
+  const db = memoryWritingIdeasDb();
+  await create(db, 'oldest');
+  const middle = (await create(db, 'middle')).body.idea;
+  await create(db, 'newest');
+
+  assert.equal((await remove(db, middle)).statusCode, 204);
+  const res = await restore(db, middle);
+
+  assert.equal(res.statusCode, 201);
+  assert.deepEqual(res.body.idea, middle);
+  assert.deepEqual(
+    (await list(db)).map((idea) => idea.content),
+    ['newest', 'middle', 'oldest'],
+  );
+});
+
+test('restoring an idea that is already back answers 200 and does not duplicate it', async () => {
+  const db = memoryWritingIdeasDb();
+  const idea = (await create(db, 'only once')).body.idea;
+  await remove(db, idea);
+  await restore(db, idea);
+
+  const again = await restore(db, idea);
+
+  assert.equal(again.statusCode, 200);
+  assert.deepEqual(again.body.idea, idea);
+  assert.equal((await list(db)).length, 1);
+});
+
+test('a restore that would make a 21st idea is refused with the cap message', async () => {
+  const db = memoryWritingIdeasDb();
+  for (let i = 1; i <= 20; i += 1) await create(db, `idea ${i}`);
+  const [newest] = await list(db);
+  await remove(db, newest);
+  await create(db, 'saved in the meantime');
+
+  const res = await restore(db, newest, { locale: 'es' });
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.code, 'writing_ideas_full');
+  assert.equal(res.body.message, 'Tienes 20 ideas. Escribe o borra alguna para guardar más.');
+  assert.equal((await list(db)).length, 20);
+  assert.ok(!(await list(db)).some((idea) => idea.id === newest.id));
+});
+
+test('a restore with blank content, a bad or future creation time, or a malformed id is refused', async () => {
+  const db = memoryWritingIdeasDb();
+  const idea = (await create(db, 'an idea')).body.idea;
+  await remove(db, idea);
+  const future = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+  for (const body of [
+    { ...idea, content: '   ' },
+    { ...idea, content: 'x'.repeat(281) },
+    { ...idea, createdAt: 'yesterday' },
+    { ...idea, createdAt: undefined },
+    { ...idea, createdAt: future },
+  ]) {
+    const res = await call(restoreWritingIdea, { db, params: { id: idea.id }, body });
+    assert.equal(res.statusCode, 400, JSON.stringify(body));
+    assert.ok(res.body.message);
+  }
+  const malformed = await call(restoreWritingIdea, {
+    db,
+    params: { id: 'not-a-uuid' },
+    body: idea,
+  });
+  assert.equal(malformed.statusCode, 404);
+  assert.deepEqual(await list(db), []);
+});
+
+test("user A gets 404 restoring user B's idea, and B's idea is untouched", async () => {
+  const db = memoryWritingIdeasDb();
+  const theirs = (await create(db, "B's private thought", { userId: USER_B })).body.idea;
+
+  const res = await restore(db, { ...theirs, content: 'overwritten by A' }, { userId: USER_A });
+
+  assert.equal(res.statusCode, 404);
+  assert.doesNotMatch(JSON.stringify(res.body), /private thought/);
+  assert.deepEqual(await list(db, USER_A), []);
+  assert.deepEqual(await list(db, USER_B), [theirs]);
+});
+
+test('a database failure during restore answers 500 without leaking the error', async () => {
+  const db = memoryWritingIdeasDb({ fail: true });
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    const res = await restore(db, {
+      id: MISSING_ID,
+      content: 'an idea',
+      createdAt: '2026-12-01T09:00:00.000Z',
+      updatedAt: '2026-12-01T09:00:00.000Z',
+    });
+    assert.equal(res.statusCode, 500);
+    assert.doesNotMatch(res.body.message, /secret-host/);
   } finally {
     console.error = originalError;
   }

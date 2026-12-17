@@ -5,8 +5,13 @@ import {
   createWritingIdea,
   deleteWritingIdeaForUser,
   listWritingIdeas,
+  restoreWritingIdeaForUser,
 } from './writingIdeas.service.js';
-import { WRITING_IDEA_LIMITS, parseWritingIdeaContent } from './parseWritingIdea.js';
+import {
+  WRITING_IDEA_LIMITS,
+  parseRestoredWritingIdea,
+  parseWritingIdeaContent,
+} from './parseWritingIdea.js';
 
 const dbFor = (req) => req.db ?? pool;
 
@@ -71,5 +76,43 @@ export const deleteWritingIdea = async (req, res) => {
   } catch (err) {
     console.error('[writing-ideas DELETE]', err);
     return res.status(500).json({ message: journalMessage(locale, 'writingIdeaDeleteFailed') });
+  }
+};
+
+/** Undo of a delete: re-insert the idea as the client last saw it. */
+export const restoreWritingIdea = async (req, res) => {
+  const locale = localeFromRequest(req);
+  const ideaId = idParam(req);
+  if (!ideaId) return ideaNotFound(res, locale);
+  const parsed = parseRestoredWritingIdea(req.body);
+  if (!parsed.ok) {
+    return res.status(400).json({
+      message: journalMessage(locale, parsed.messageKey, { max: WRITING_IDEA_LIMITS.chars }),
+    });
+  }
+
+  try {
+    const result = await restoreWritingIdeaForUser(
+      {
+        userId: req.user.id,
+        ideaId,
+        content: parsed.content,
+        createdAt: parsed.createdAt,
+        updatedAt: parsed.updatedAt,
+        limit: WRITING_IDEA_LIMITS.ideas,
+      },
+      dbFor(req),
+    );
+    if (result.status === 'not_found') return ideaNotFound(res, locale);
+    if (result.status === 'full') {
+      return res.status(400).json({
+        code: 'writing_ideas_full',
+        message: journalMessage(locale, 'writingIdeasFull', { max: WRITING_IDEA_LIMITS.ideas }),
+      });
+    }
+    return res.status(result.status === 'restored' ? 201 : 200).json({ idea: result.idea });
+  } catch (err) {
+    console.error('[writing-ideas RESTORE]', err);
+    return res.status(500).json({ message: journalMessage(locale, 'writingIdeaRestoreFailed') });
   }
 };

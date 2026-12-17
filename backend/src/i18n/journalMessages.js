@@ -79,6 +79,8 @@ const messages = {
     writingIdeaNotFound: 'That idea is no longer saved.',
     writingIdeaSaveFailed: 'Could not save the idea.',
     writingIdeaDeleteFailed: 'Could not delete the idea.',
+    writingIdeaRestoreInvalid: 'That idea cannot be brought back.',
+    writingIdeaRestoreFailed: 'Could not bring the idea back.',
   },
   es: {
     topicsMustBeList: 'Los temas deben enviarse como una lista.',
@@ -160,6 +162,8 @@ const messages = {
     writingIdeaNotFound: 'Esa idea ya no está guardada.',
     writingIdeaSaveFailed: 'No se pudo guardar la idea.',
     writingIdeaDeleteFailed: 'No se pudo borrar la idea.',
+    writingIdeaRestoreInvalid: 'Esa idea no se puede recuperar.',
+    writingIdeaRestoreFailed: 'No se pudo recuperar la idea.',
   },
 };
 

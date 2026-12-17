@@ -49,6 +49,19 @@ export const DELETE_SQL = squash(`
   RETURNING id
 `);
 
+export const RESTORE_SQL = squash(`
+  INSERT INTO writing_ideas (id, user_id, content, created_at, updated_at)
+  SELECT $2, $1, $3, $4, $5
+  WHERE (SELECT COUNT(*) FROM writing_ideas WHERE user_id = $1) < $6
+  ON CONFLICT (id) DO NOTHING
+  RETURNING ${COLUMNS}
+`);
+
+export const OWNED_BY_ID_SQL = squash(`
+  SELECT ${COLUMNS}, user_id = $1 AS owned FROM writing_ideas
+  WHERE id = $2
+`);
+
 // The journal entry insert, for writing up an idea (POST /me/journal-entries).
 export const ENTRY_INSERT_SQL = squash(`
   INSERT INTO journal_entries (user_id, content, topics)
@@ -138,6 +151,33 @@ export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = fa
       if (!row) return { rows: [] };
       rows = rows.filter((r) => r !== row);
       return { rows: [{ id: row.id }] };
+    }
+
+    if (text === RESTORE_SQL) {
+      const [userId, ideaId, content, createdAt, updatedAt, limit] = params;
+      assertUuid(ideaId);
+      const owned = rows.filter((row) => row.user_id === userId).length;
+      if (owned >= limit) return { rows: [] };
+      if (rows.some((row) => row.id === ideaId)) return { rows: [] };
+      checkContent(content);
+      const row = {
+        id: ideaId,
+        user_id: userId,
+        content,
+        created_at: new Date(createdAt),
+        updated_at: new Date(updatedAt),
+      };
+      rows.push(row);
+      return { rows: [clone(row)] };
+    }
+
+    if (text === OWNED_BY_ID_SQL) {
+      const [userId, ideaId] = params;
+      assertUuid(ideaId);
+      const row = rows.find((r) => r.id === ideaId);
+      if (!row) return { rows: [] };
+      const { user_id: owner, ...columns } = clone(row);
+      return { rows: [{ ...columns, owned: owner === userId }] };
     }
 
     throw new Error(`memoryWritingIdeasDb: unexpected query: ${text}`);
