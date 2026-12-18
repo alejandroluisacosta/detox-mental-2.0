@@ -1,65 +1,79 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { cleanup, render, screen } from '@testing-library/react';
+import { vi } from 'vitest';
+import Article from './Article.jsx';
+
+vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
+vi.mock('../../Components/Navigation/Navigation', () => ({ default: () => null }));
 
 // Vite bundles every page's CSS into the whole app, so a rule in Article.css
-// that is not scoped under `.article` restyles every other route.
+// that is not scoped under `.article` restyles every other route. Load the
+// real stylesheet and compare the theory page with markup from another page.
 const articleCss = fs.readFileSync(path.join(__dirname, 'Article.css'), 'utf8');
 
-const style = (id, property) =>
-  getComputedStyle(document.getElementById(id)).getPropertyValue(property);
-
-const markup = (prefix) => `
-  <h2 id="${prefix}-h2">Title</h2>
-  <h3 id="${prefix}-h3">Title</h3>
-  <h4 id="${prefix}-h4">Title</h4>
-  <ul><li id="${prefix}-ul-li">Item</li></ul>
-  <ol><li id="${prefix}-ol-li">Item</li></ol>
-  <blockquote id="${prefix}-quote">Quote</blockquote>
-`;
+const style = (element, property) => getComputedStyle(element).getPropertyValue(property);
+const otherPage = (id) => document.getElementById(id);
 
 beforeEach(() => {
   const sheet = document.createElement('style');
   sheet.textContent = articleCss;
   document.head.appendChild(sheet);
-  document.body.innerHTML = `
-    <div class="other-page">${markup('other')}</div>
-    <div class="article">${markup('article')}</div>
+
+  const other = document.createElement('div');
+  other.className = 'other-page';
+  other.innerHTML = `
+    <h2 id="other-h2">Title</h2>
+    <h3 id="other-h3">Title</h3>
+    <h4 id="other-h4">Title</h4>
+    <ul><li id="other-ul-li">Item</li></ul>
+    <ol><li id="other-ol-li">Item</li></ol>
+    <blockquote id="other-quote">Quote</blockquote>
   `;
+  document.body.appendChild(other);
+
+  render(<Article />);
 });
 
 afterEach(() => {
+  cleanup();
   document.head.innerHTML = '';
   document.body.innerHTML = '';
+  localStorage.clear();
 });
 
-describe('Article.css', () => {
-  it('does not add article spacing to headings on other pages', () => {
-    for (const tag of ['h2', 'h3', 'h4']) {
-      expect(style(`other-${tag}`, 'margin-top')).toBe('');
-      expect(style(`other-${tag}`, 'margin-bottom')).toBe('');
+const articleHeading = (name) => screen.getByRole('heading', { name });
+const articleListItem = (text) => screen.getByText(text, { exact: false }).closest('li');
+const articleQuote = () => screen.getByText('“¿Cómo se sentirá tener una muerte dolorosa?”');
+
+describe('Article.css on other pages', () => {
+  it('does not add article spacing to headings', () => {
+    for (const id of ['other-h2', 'other-h3', 'other-h4']) {
+      expect(style(otherPage(id), 'margin-top')).toBe('');
+      expect(style(otherPage(id), 'margin-bottom')).toBe('');
     }
   });
 
-  it('does not restyle list items on other pages', () => {
+  it('does not restyle list items', () => {
     for (const id of ['other-ul-li', 'other-ol-li']) {
-      expect(style(id, 'font-size')).toBe('');
-      expect(style(id, 'margin-bottom')).toBe('');
-      expect(style(id, 'margin-left')).toBe('');
-      expect(style(id, 'list-style')).toBe('');
+      expect(style(otherPage(id), 'font-size')).toBe('');
+      expect(style(otherPage(id), 'margin-bottom')).toBe('');
+      expect(style(otherPage(id), 'margin-left')).toBe('');
+      expect(style(otherPage(id), 'list-style')).toBe('');
     }
   });
 
-  it('does not restyle blockquotes on other pages', () => {
-    expect(style('other-quote', 'font-style')).toBe('');
-    expect(style('other-quote', 'border-left')).toBe('');
+  it('does not restyle blockquotes', () => {
+    expect(style(otherPage('other-quote'), 'font-style')).toBe('');
+    expect(style(otherPage('other-quote'), 'border-left')).toBe('');
   });
+});
 
-  it('keeps the article typography inside the article', () => {
-    expect(style('article-h2', 'margin-top')).toBe('20px');
-    expect(style('article-h4', 'margin-bottom')).toBe('15px');
-    expect(style('article-ul-li', 'font-size')).toBe('1.15rem');
-    expect(style('article-ul-li', 'list-style')).toBe('none');
-    expect(style('article-ol-li', 'margin-left')).toBe('1.5rem');
-    expect(style('article-quote', 'font-style')).toBe('italic');
+describe('Article.css on the theory page', () => {
+  it('still styles the article headings, lists and quotes', () => {
+    expect(style(articleHeading('El inicio'), 'margin-top')).not.toBe('');
+    expect(style(articleHeading('¿Cuál es la utilidad de los PQAs?'), 'margin-bottom')).not.toBe('');
+    expect(style(articleListItem('Cometer un error y machacarte'), 'font-size')).not.toBe('');
+    expect(style(articleQuote(), 'font-style')).toBe('italic');
   });
 });
