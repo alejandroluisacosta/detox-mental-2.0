@@ -5,6 +5,7 @@ const messages = {
     topicsMustBeList: 'Topics must be sent as a list.',
     tooManyTopics: 'You can select up to {max} topics per entry.',
     invalidTopic: 'One or more topics are not valid.',
+    invalidPrompt: 'The question must be text of up to {max} characters.',
     duplicateTopic: 'You cannot repeat the same topic.',
     entriesLoadFailed: 'Error loading the journal.',
     memoryLoadFailed: 'Could not load your entries from this day.',
@@ -34,6 +35,16 @@ const messages = {
     unsupportedImageFormat: 'Unsupported image format. Use JPG, PNG, or WebP.',
     invalidImage: 'The file does not appear to be a valid image.',
     summaryLoadFailed: 'Error loading the summary.',
+    monthlyReflectionLoadFailed: 'Error loading your monthly reflection.',
+    monthlyReflectionNeedEntries:
+      'You need at least {minEntries} entries this month for your monthly reflection.',
+    monthlyReflectionQuotaExhausted:
+      'You have used both monthly reflections for this month.',
+    monthlyReflectionTimeout: 'Your monthly reflection took too long to write.',
+    monthlyReflectionGenerateFailed:
+      'Could not write your monthly reflection. Try again in a few moments.',
+    monthlyReflectionCreateFailed: 'Error creating your monthly reflection.',
+    monthlyReflectionAcknowledgeFailed: 'Could not save your acknowledgement. Try again.',
     needEntries:
       'You need at least {minEntries} entries in the last 7 days to create the summary.',
     summaryServiceUnconfigured: 'The summary service is not configured.',
@@ -77,6 +88,7 @@ const messages = {
     topicsMustBeList: 'Los temas deben enviarse como una lista.',
     tooManyTopics: 'Puedes seleccionar hasta {max} temas por entrada.',
     invalidTopic: 'Uno o más temas no son válidos.',
+    invalidPrompt: 'La pregunta debe ser un texto de hasta {max} caracteres.',
     duplicateTopic: 'No puedes repetir el mismo tema.',
     entriesLoadFailed: 'Error al cargar el diario.',
     memoryLoadFailed: 'No se pudieron cargar tus entradas de este día.',
@@ -108,6 +120,16 @@ const messages = {
       'Formato de imagen no admitido. Usa JPG, PNG o WebP.',
     invalidImage: 'El archivo no parece ser una imagen válida.',
     summaryLoadFailed: 'Error al cargar el resumen.',
+    monthlyReflectionLoadFailed: 'Error al cargar tu reflexión mensual.',
+    monthlyReflectionNeedEntries:
+      'Necesitas al menos {minEntries} entradas este mes para tu reflexión mensual.',
+    monthlyReflectionQuotaExhausted:
+      'Ya has usado las dos reflexiones mensuales de este mes.',
+    monthlyReflectionTimeout: 'Tu reflexión mensual tardó demasiado en escribirse.',
+    monthlyReflectionGenerateFailed:
+      'No se pudo escribir tu reflexión mensual. Inténtalo de nuevo en unos momentos.',
+    monthlyReflectionCreateFailed: 'Error al crear tu reflexión mensual.',
+    monthlyReflectionAcknowledgeFailed: 'No se pudo guardar tu confirmación. Inténtalo de nuevo.',
     needEntries:
       'Necesitas al menos {minEntries} entradas en los últimos 7 días para crear el resumen.',
     summaryServiceUnconfigured: 'El servicio de resumen no está configurado.',

@@ -1,0 +1,18 @@
+/* Low specificity so Article.css paragraph styles (#152) don't win. */
+:where(p).not-therapy-notice {
+  margin: 0;
+  padding: 0;
+  font-size: 0.75rem;
+  font-style: italic;
+  line-height: 1.45;
+  text-align: left;
+}
+
+.not-therapy-notice--muted {
+  color: #8a7b70;
+}
+
+.not-therapy-notice--light {
+  color: inherit;
+  opacity: 0.75;
+}

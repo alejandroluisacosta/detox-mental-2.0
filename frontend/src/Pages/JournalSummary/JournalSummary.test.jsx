@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LocaleProvider } from '../../Context/LocaleContext.jsx';
 import { writeStoredLocale } from '../../utils/locale.js';
 import JournalSummary from './JournalSummary.jsx';
@@ -12,7 +12,7 @@ const mockUseDemoMode = vi.fn();
 let lastLoadingScreenProps = null;
 
 vi.mock('react-router-dom', () => ({
-  Link: ({ children, to }) => <a href={to}>{children}</a>,
+  Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
 }));
 
 vi.mock('../../Context/AuthContext.jsx', () => ({
@@ -84,6 +84,52 @@ describe('JournalSummary page states', () => {
     expect(
       screen.getByText(/Sign in to view or create your weekly summary/i),
     ).toBeTruthy();
+  });
+
+  test('marks Weekly as the current view and links to Monthly', () => {
+    mockUseAuth.mockReturnValue({ user: null, status: 'ready' });
+    renderSummary();
+    const toggle = screen.getByRole('navigation', { name: 'Reflection period' });
+    expect(within(toggle).getByRole('link', { name: 'Weekly' }).getAttribute('aria-current')).toBe('page');
+    expect(within(toggle).getByRole('link', { name: 'Monthly' }).getAttribute('href')).toBe(
+      '/journal/summary/monthly',
+    );
+  });
+
+  test('marks Monthly with a New dot when a monthly reflection waits to be generated', async () => {
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+    const monthly = (reflection) => ({
+      month: '2026-07',
+      availability: { canGenerate: true, reason: null },
+      quota: { limit: 2, used: 0, remaining: 2 },
+      reflection,
+    });
+    const route = (monthlyPayload) =>
+      apiFetch.mockImplementation((path) =>
+        Promise.resolve({
+          ok: true,
+          json: async () =>
+            path === '/auth/me/monthly-reflections/current'
+              ? monthlyPayload
+              : { weekStart: '2026-07-23', weekEnd: '2026-07-29', quota: quota(0), entryCount: 0, minEntries: 2, summary: null },
+        }),
+      );
+
+    route(monthly(null));
+    renderSummary();
+    const toggle = screen.getByRole('navigation', { name: 'Reflection period' });
+    await waitFor(() =>
+      expect(within(toggle).getByRole('link', { name: /Monthly/ }).textContent).toContain('New'),
+    );
+    cleanup();
+
+    route(monthly({ opening: 'Already opened.' }));
+    renderSummary();
+    await waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith('/auth/me/monthly-reflections/current'),
+    );
+    const again = screen.getByRole('navigation', { name: 'Reflection period' });
+    expect(within(again).getByRole('link', { name: /Monthly/ }).textContent).not.toContain('New');
   });
 
   test('offers guests a free first-entry preview', () => {

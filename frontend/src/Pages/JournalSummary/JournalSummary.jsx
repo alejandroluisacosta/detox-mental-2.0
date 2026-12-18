@@ -4,12 +4,14 @@ import CompassNudge from '../../Components/CompassNudge/CompassNudge.jsx';
 import CompassSuggestions from '../../Components/CompassSuggestions/CompassSuggestions.jsx';
 import DemoModeToggle from '../../Components/DemoModeToggle/DemoModeToggle.jsx';
 import Navigation from '../../Components/Navigation/Navigation.jsx';
+import ReflectionsToggle from '../../Components/ReflectionsToggle/ReflectionsToggle.jsx';
 import SummaryCommentModal from '../../Components/SummaryCommentModal/SummaryCommentModal.jsx';
 import SummaryCommentTarget from '../../Components/SummaryCommentTarget/SummaryCommentTarget.jsx';
 import { useAuth } from '../../Context/AuthContext.jsx';
 import { useDemoMode } from '../../Context/DemoModeContext.jsx';
 import { useLocale } from '../../Context/LocaleContext.jsx';
 import { apiFetch } from '../../api/client.js';
+import { fetchCurrentMonthlyReflection } from '../../api/monthlyReflections.js';
 import { getDemoSummaryPayload } from '../../data/demoJournal.js';
 import { emitToast } from '../../lib/toastBus.js';
 import JournalSummaryLoadingScreen from '../../Components/JournalSummaryLoadingScreen/JournalSummaryLoadingScreen.jsx';
@@ -129,6 +131,24 @@ const JournalSummary = () => {
       setLoading(false);
     }
   }, [demoMode, status, t, user]);
+
+  // The monthly tab gets the new-reflection dot while a Monthly Reflection waits to be generated.
+  const [monthlyNew, setMonthlyNew] = useState(false);
+  useEffect(() => {
+    if (demoMode || status !== 'ready' || !user) {
+      setMonthlyNew(false);
+      return undefined;
+    }
+    let cancelled = false;
+    fetchCurrentMonthlyReflection()
+      .then((data) => {
+        if (!cancelled) setMonthlyNew(Boolean(!data?.reflection && data?.availability?.canGenerate));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [demoMode, status, user]);
 
   useEffect(() => {
     loadCurrent();
@@ -508,9 +528,10 @@ const JournalSummary = () => {
       <main className="journal-page__main journal-summary__main">
         <header className="journal-summary__header journal-summary__header--with-actions">
           <div className="journal-summary__header-top">
-            <h1 className="journal-summary__title">{t('summary.title')}</h1>
+            <h1 className="journal-summary__title">{t('reflections.title')}</h1>
             <DemoModeToggle />
           </div>
+          <ReflectionsToggle current="weekly" monthlyNew={monthlyNew} />
           <div className="journal-summary__header-actions">
             {!hasQueuedComments && (
               <Link

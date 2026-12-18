@@ -1,0 +1,350 @@
+.monthly-reflection {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  color: var(--dark-brown);
+}
+
+/* Article.css styles headings and paragraphs app-wide (#152); keep this reset low-specificity. */
+.monthly-reflection :where(h2, h3, p, ol, ul, blockquote, q) {
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+}
+
+.monthly-reflection :where(blockquote) {
+  border: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
+.monthly-reflection__hero {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px 22px;
+  border-radius: 24px;
+  background: var(--dark-brown);
+  color: var(--background);
+}
+
+.monthly-reflection__hero-stat {
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.monthly-reflection__lede {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.2rem;
+  line-height: 1.5;
+}
+
+.monthly-reflection__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+}
+
+.monthly-reflection__chip {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(244, 242, 240, 0.14);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.monthly-reflection__divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--accent);
+}
+
+.monthly-reflection__divider span {
+  flex: 1;
+  height: 1px;
+  background: rgba(132, 93, 67, 0.25);
+}
+
+.monthly-reflection__divider b {
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+
+.monthly-reflection__section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+
+.monthly-reflection__kicker {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.monthly-reflection__section-title {
+  font-size: 1.4rem;
+  font-weight: 900;
+}
+
+.monthly-reflection__patterns,
+.monthly-reflection__timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  list-style: none;
+}
+
+.monthly-reflection__pattern {
+  display: flex;
+  gap: 14px;
+}
+
+.monthly-reflection__pattern-num {
+  flex: none;
+  font-size: 2rem;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--accent);
+}
+
+.monthly-reflection__pattern-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.monthly-reflection__pattern-title {
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+
+.monthly-reflection__pattern-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.monthly-reflection__dots {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.monthly-reflection__dots i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(132, 93, 67, 0.35);
+}
+
+.monthly-reflection__dots i.monthly-reflection__dot--on {
+  background: #b8603e;
+  border-color: #b8603e;
+}
+
+.monthly-reflection__pattern-detail {
+  line-height: 1.55;
+}
+
+.monthly-reflection__week {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 16px;
+  border-left: 2px solid rgba(132, 93, 67, 0.25);
+}
+
+.monthly-reflection__week-label {
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.monthly-reflection__week-count {
+  font-weight: 700;
+}
+
+.monthly-reflection__week-pattern {
+  font-size: 0.92rem;
+}
+
+.monthly-reflection__week-pattern b {
+  color: var(--accent);
+}
+
+.monthly-reflection button.monthly-reflection__expand {
+  align-self: stretch;
+  width: 100%;
+  padding: 14px 18px;
+  border: 1.5px solid var(--accent);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.monthly-reflection__letter {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 16px;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.05rem;
+  line-height: 1.65;
+}
+
+.monthly-reflection__highlights,
+.monthly-reflection__goals {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+  list-style: none;
+}
+
+.monthly-reflection__highlight {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 16px;
+  border-left: 3px solid var(--accent);
+}
+
+.monthly-reflection__highlight-quote {
+  margin: 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  font-size: 1.15rem;
+  line-height: 1.45;
+}
+
+.monthly-reflection__highlight-meta {
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.monthly-reflection a.monthly-reflection__link {
+  align-self: flex-start;
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.monthly-reflection__goal {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1.5px solid #d6beae;
+  border-radius: 16px;
+}
+
+.monthly-reflection__goal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.monthly-reflection__goal-head strong {
+  flex: 1;
+  min-width: 0;
+  font-weight: 800;
+}
+
+.monthly-reflection__goal-status {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.monthly-reflection__goal--advanced .monthly-reflection__goal-status {
+  background: #6f8a6a;
+  color: #fff;
+}
+
+.monthly-reflection__goal--no_news .monthly-reflection__goal-status {
+  border: 1.5px solid #d6beae;
+  color: #8a7b70;
+}
+
+.monthly-reflection__goal-line {
+  line-height: 1.5;
+}
+
+.monthly-reflection__goal-quote {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  color: var(--accent);
+}
+
+.monthly-reflection__compass {
+  scroll-margin-top: 24px;
+}
+
+/* Socrates pull-quote */
+.monthly-reflection__socrates {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.monthly-reflection__socrates-avatar {
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: 50% 28%;
+  background: #f7f3ee;
+  box-shadow: 0 0 0 4px rgba(214, 190, 174, 0.35);
+}
+
+.monthly-reflection p.monthly-reflection__socrates-question {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  font-size: 1.4rem;
+  line-height: 1.35;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.monthly-reflection button.monthly-reflection__socrates-write {
+  padding: 12px 22px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.92rem;
+  font-weight: 800;
+}

@@ -62,7 +62,7 @@ const USER_B = 'user-b';
  * filter, the day window, or the ordering fails these tests.
  */
 const MEMORY_SQL =
-  'SELECT id, content, topics, created_at FROM journal_entries ' +
+  'SELECT id, content, topics, prompt, created_at FROM journal_entries ' +
   'WHERE user_id = $1 AND created_at >= $2 AND created_at < $3 ' +
   'ORDER BY created_at ASC';
 
@@ -143,6 +143,7 @@ test('journal memory returns entries from exactly one year ago, oldest first, ov
     'content',
     'createdAt',
     'id',
+    'prompt',
     'topics',
   ]);
   assert.equal(res.body.memory.entries[0].content, 'morning');
@@ -296,4 +297,131 @@ test('a database failure is a localized 500 that leaks no internals', async () =
   } finally {
     console.error = originalError;
   }
+});
+
+// ---- The question a Write-composer entry answers (`prompt`) ----
+
+/**
+ * In-memory journal_entries + journal_custom_topics. INSERT maps parameters
+ * by the column list the SQL names, so a dropped column is a dropped value.
+ * It enforces the content CHECK, user scoping on reads and newest-first order.
+ */
+const promptEntriesDb = ({ customTopics = [] } = {}) => {
+  const rows = [];
+  let seq = 0;
+  return {
+    rows,
+    async query(sql, params = []) {
+      const text = sql.replace(/\s+/g, ' ').trim();
+      if (/^SELECT id, name, created_at FROM journal_custom_topics WHERE user_id = \$1/.test(text)) {
+        return {
+          rows: customTopics
+            .filter((topic) => topic.userId === params[0])
+            .map((topic) => ({ id: topic.name, name: topic.name, created_at: new Date() })),
+        };
+      }
+      const insert = text.match(/^INSERT INTO journal_entries \(([^)]+)\) VALUES \(([^)]+)\) RETURNING (.+)$/);
+      if (insert) {
+        const columns = insert[1].split(',').map((c) => c.trim());
+        const row = { id: `entry-${++seq}`, prompt: null, topics: [], created_at: new Date(Date.UTC(2026, 11, 1, 0, seq)) };
+        columns.forEach((column, i) => {
+          row[column] = params[i];
+        });
+        if (typeof row.content !== 'string' || row.content.trim().length === 0) {
+          throw Object.assign(new Error('journal_entries_content_not_empty'), { code: '23514' });
+        }
+        rows.push(row);
+        const returned = insert[3].split(',').map((c) => c.trim());
+        return { rows: [Object.fromEntries(returned.map((c) => [c, row[c]]))] };
+      }
+      const select = text.match(/^SELECT (.+) FROM journal_entries WHERE user_id = \$1 ORDER BY created_at DESC$/);
+      if (select) {
+        const columns = select[1].split(',').map((c) => c.trim());
+        return {
+          rows: rows
+            .filter((row) => row.user_id === params[0])
+            .sort((a, b) => b.created_at - a.created_at)
+            .map((row) => Object.fromEntries(columns.map((c) => [c, row[c]]))),
+        };
+      }
+      throw new Error(`unexpected SQL: ${text}`);
+    },
+  };
+};
+
+const postEntry = async (db, body, { userId = USER_A } = {}) => {
+  const res = mockRes();
+  await postJournalEntry({ user: { id: userId }, db, body, headers: { 'accept-language': 'en' } }, res);
+  return res;
+};
+
+const listEntries = async (db, { userId = USER_A } = {}) => {
+  const res = mockRes();
+  await getJournalEntries({ user: { id: userId }, db, query: {}, headers: { 'accept-language': 'en' } }, res);
+  return res;
+};
+
+test('an entry saved with the question it answers returns that question, and History lists it', async () => {
+  const db = promptEntriesDb();
+
+  const created = await postEntry(db, {
+    content: 'I think that I avoid the hard call.',
+    topics: ['reflection'],
+    prompt: '  What would you do if nobody watched?  ',
+  });
+
+  assert.equal(created.statusCode, 201);
+  assert.equal(created.body.entry.prompt, 'What would you do if nobody watched?');
+  assert.deepEqual(created.body.entry.topics, ['reflection']);
+
+  const listed = await listEntries(db);
+  assert.equal(listed.statusCode, 200);
+  assert.equal(listed.body.entries[0].prompt, 'What would you do if nobody watched?');
+  assert.equal(listed.body.entries[0].content, 'I think that I avoid the hard call.');
+});
+
+test('an entry without a question, or with a blank one, has a null prompt', async () => {
+  const db = promptEntriesDb();
+
+  const plain = await postEntry(db, { content: 'A normal day.' });
+  const blank = await postEntry(db, { content: 'Another day.', prompt: '   ' });
+
+  assert.equal(plain.body.entry.prompt, null);
+  assert.equal(blank.body.entry.prompt, null);
+  const listed = await listEntries(db);
+  assert.deepEqual(listed.body.entries.map((entry) => entry.prompt), [null, null]);
+});
+
+test('a question that is not a string, or longer than 500 characters, is a 400 and saves nothing', async () => {
+  const db = promptEntriesDb();
+
+  for (const prompt of [42, ['why?'], { text: 'why?' }, 'x'.repeat(501)]) {
+    const res = await postEntry(db, { content: 'Text.', prompt });
+    assert.equal(res.statusCode, 400, `expected 400 for ${JSON.stringify(prompt).slice(0, 30)}`);
+    assert.ok(res.body.message.length > 0);
+  }
+  assert.equal(db.rows.length, 0);
+
+  const atLimit = await postEntry(db, { content: 'Text.', prompt: 'q'.repeat(500) });
+  assert.equal(atLimit.statusCode, 201);
+});
+
+test("user B never reads user A's answered question", async () => {
+  const db = promptEntriesDb();
+  await postEntry(db, { content: 'A private answer.', prompt: 'A private question?' });
+
+  const asB = await listEntries(db, { userId: USER_B });
+
+  assert.equal(asB.statusCode, 200);
+  assert.deepEqual(asB.body.entries, []);
+});
+
+test("a custom topic is accepted only for the user who owns it", async () => {
+  const db = promptEntriesDb({ customTopics: [{ userId: USER_A, name: 'stoic' }] });
+
+  const own = await postEntry(db, { content: 'Mine.', topics: ['stoic'], prompt: 'Q?' });
+  const other = await postEntry(db, { content: 'Theirs.', topics: ['stoic'], prompt: 'Q?' }, { userId: USER_B });
+
+  assert.equal(own.statusCode, 201);
+  assert.equal(other.statusCode, 400);
 });

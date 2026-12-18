@@ -156,4 +156,70 @@ describe('JournalHistory page states', () => {
     expect(screen.getByText('Work')).toBeTruthy();
     expect(screen.getByText('Reflection')).toBeTruthy();
   });
+
+  test('a link to #entry-<id> opens that entry in full and scrolls to it', async () => {
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+    const longText = `${'word '.repeat(60)}THE-END`;
+    apiFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        entries: [
+          { id: 'e1', content: `${'other '.repeat(60)}OTHER-END`, topics: [], createdAt: '2026-11-02T12:00:00.000Z' },
+          { id: 'e2', content: longText, topics: [], createdAt: '2026-11-01T12:00:00.000Z' },
+        ],
+      }),
+    });
+    const scrolled = [];
+    // jsdom has no scrollIntoView; record which element is brought into view.
+    Element.prototype.scrollIntoView = function record() {
+      scrolled.push(this);
+    };
+    window.location.hash = '#entry-e2';
+
+    try {
+      renderHistory();
+
+      expect(await screen.findByText(/THE-END/)).toBeTruthy();
+      expect(screen.queryByText(/OTHER-END/)).toBeNull();
+      await waitFor(() => expect(scrolled).toHaveLength(1));
+      expect(scrolled[0].textContent).toContain('THE-END');
+    } finally {
+      delete Element.prototype.scrollIntoView;
+      window.location.hash = '';
+    }
+  });
+
+  test('shows the question an entry answers above its text, and nothing extra for a plain entry', async () => {
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+    apiFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        entries: [
+          {
+            id: 'e1',
+            content: 'I think that I protect my calm.',
+            topics: ['reflection'],
+            prompt: 'What are you protecting when you say yes?',
+            createdAt: '2026-11-27T12:00:00.000Z',
+          },
+          {
+            id: 'e2',
+            content: 'A plain entry.',
+            topics: [],
+            prompt: null,
+            createdAt: '2026-11-26T12:00:00.000Z',
+          },
+        ],
+      }),
+    });
+
+    renderHistory();
+
+    const answer = await screen.findByText('I think that I protect my calm.');
+    const question = screen.getByText('What are you protecting when you say yes?');
+    expect(question.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(question.closest('li')).toBe(answer.closest('li'));
+    const plain = screen.getByText('A plain entry.').closest('li');
+    expect(plain.querySelector('.journal-history__prompt')).toBeNull();
+  });
 });

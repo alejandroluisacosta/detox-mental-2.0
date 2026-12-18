@@ -5,6 +5,7 @@ import { useAuth } from '../../Context/AuthContext.jsx';
 import { useJournalTopics } from '../../Context/JournalTopicsContext.jsx';
 import { useLocale } from '../../Context/LocaleContext.jsx';
 import { apiFetch } from '../../api/client.js';
+import { saveJournalEntry } from '../../api/journalEntries.js';
 import { emitToast } from '../../lib/toastBus.js';
 import {
   validateImageFile,
@@ -301,14 +302,7 @@ const Journal = () => {
 
     setSaving(true);
     try {
-      const res = await apiFetch('/auth/me/journal-entries', {
-        method: 'POST',
-        body: { content, topics: selectedTopics },
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.message || t('journal.saveFailed'));
-      }
+      await saveJournalEntry({ content, topics: selectedTopics });
       clearComposer();
       emitToast(t('journal.saveSuccess'));
     } catch (err) {
