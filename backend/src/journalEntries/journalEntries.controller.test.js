@@ -5,6 +5,7 @@ import {
   getJournalMemory,
   postJournalEntry,
 } from './journalEntries.controller.js';
+import { memoryJournalDb } from './journalEntries.testDb.js';
 
 const mockRes = () => {
   const res = {
@@ -56,42 +57,27 @@ const USER_A = 'user-a';
 const USER_B = 'user-b';
 
 /**
- * In-memory journal_entries table for the memory lookup. It only answers the
- * exact query shape the service must send: entries owned by $1 whose created_at
- * falls in [$2, $3), oldest first. Any other SQL throws, so dropping the user
- * filter, the day window, or the ordering fails these tests.
+ * The shared in-memory journal tables, seeded for the memory lookup. The fake
+ * answers only the exact query shape the service must send (entries owned by
+ * $1 whose created_at falls in [$2, $3), oldest first, with their Source); any
+ * other SQL throws, so dropping the user filter, the day window, or the
+ * ordering fails these tests.
  */
-const MEMORY_SQL =
-  'SELECT id, content, topics, created_at FROM journal_entries ' +
-  'WHERE user_id = $1 AND created_at >= $2 AND created_at < $3 ' +
-  'ORDER BY created_at ASC';
-
 const memoryEntriesDb = (seed = [], { fail = false } = {}) => {
-  const rows = seed.map((row, index) => ({
-    id: row.id ?? `entry-${index + 1}`,
-    user_id: row.userId ?? USER_A,
-    content: row.content ?? `entry ${index + 1}`,
-    topics: row.topics ?? [],
-    created_at: new Date(row.createdAt),
-  }));
+  const db = memoryJournalDb();
+  seed.forEach((row, index) =>
+    db.seedEntry({
+      id: row.id ?? `entry-${index + 1}`,
+      userId: row.userId ?? USER_A,
+      content: row.content ?? `entry ${index + 1}`,
+      topics: row.topics ?? [],
+      createdAt: row.createdAt,
+    }),
+  );
   return {
-    async query(sql, params = []) {
+    async query(sql, params) {
       if (fail) throw new Error('connection refused: secret-host:5432');
-      const text = sql.replace(/\s+/g, ' ').trim();
-      if (text !== MEMORY_SQL) throw new Error(`unexpected SQL: ${text}`);
-      const [userId, from, to] = params;
-      const fromTime = new Date(from).getTime();
-      const toTime = new Date(to).getTime();
-      return {
-        rows: rows
-          .filter(
-            (row) =>
-              row.user_id === userId &&
-              row.created_at.getTime() >= fromTime &&
-              row.created_at.getTime() < toTime,
-          )
-          .sort((a, b) => a.created_at - b.created_at),
-      };
+      return db.query(sql, params);
     },
   };
 };
@@ -143,6 +129,7 @@ test('journal memory returns entries from exactly one year ago, oldest first, ov
     'content',
     'createdAt',
     'id',
+    'source',
     'topics',
   ]);
   assert.equal(res.body.memory.entries[0].content, 'morning');

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   deleteJournalEntry,
   getJournalEntries,
+  getJournalMemory,
   patchJournalEntryTopics,
   postJournalEntry,
 } from './journalEntries.controller.js';
@@ -61,6 +62,15 @@ const patch = async (db, userId, id, topics) => {
   const res = mockRes();
   await patchJournalEntryTopics(
     { user: { id: userId }, db, params: { id }, body: { topics }, headers: { 'accept-language': 'en' } },
+    res,
+  );
+  return res;
+};
+
+const memory = async (db, userId, now) => {
+  const res = mockRes();
+  await getJournalMemory(
+    { user: { id: userId }, db, now, query: {}, headers: { 'accept-language': 'en' } },
     res,
   );
   return res;
@@ -318,4 +328,46 @@ test('changing topics returns the entry with its Source, and not to another user
   const own = await patch(db, USER_A, id, ['books', 'work']);
   assert.equal(own.statusCode, 200);
   assert.equal(own.body.entry.source.title, 'Meditations');
+});
+
+test('"On this day" entries come back with their Source, or null, and never another user\'s', async () => {
+  const db = memoryJournalDb();
+  const yearAgo = '2025-11-19T09:00:00.000Z';
+  db.seedEntry({
+    userId: USER_A,
+    content: 'book entry',
+    topics: ['books'],
+    source: { kind: 'book', title: 'Meditations', author: 'Marcus Aurelius', episode: null },
+    createdAt: yearAgo,
+  });
+  db.seedEntry({
+    userId: USER_A,
+    content: 'podcast entry',
+    topics: ['podcasts'],
+    source: { kind: 'podcast', title: 'Founders', author: null, episode: '#312' },
+    createdAt: '2025-11-19T10:00:00.000Z',
+  });
+  db.seedEntry({ userId: USER_A, content: 'plain entry', createdAt: '2025-11-19T11:00:00.000Z' });
+  db.seedEntry({
+    userId: USER_B,
+    topics: ['books'],
+    source: { kind: 'book', title: 'Secret Book', author: 'B', episode: null },
+    createdAt: yearAgo,
+  });
+
+  const res = await memory(db, USER_A, new Date('2026-11-19T15:00:00.000Z'));
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(
+    res.body.memory.entries.map(({ content, source }) => ({ content, source })),
+    [
+      {
+        content: 'book entry',
+        source: { kind: 'book', title: 'Meditations', author: 'Marcus Aurelius' },
+      },
+      { content: 'podcast entry', source: { kind: 'podcast', show: 'Founders', episode: '#312' } },
+      { content: 'plain entry', source: null },
+    ],
+  );
+  assert.doesNotMatch(JSON.stringify(res.body), /Secret Book/);
 });

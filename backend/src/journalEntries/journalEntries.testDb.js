@@ -110,6 +110,27 @@ export const memoryJournalDb = ({
       };
     }
 
+    if (
+      /^SELECT e\.id, e\.content, e\.topics, e\.created_at, s\.kind AS source_kind, s\.title AS source_title, s\.author AS source_author, s\.episode AS source_episode FROM journal_entries e LEFT JOIN journal_entry_sources s ON s\.entry_id = e\.id WHERE e\.user_id = \$1 AND e\.created_at >= \$2 AND e\.created_at < \$3 ORDER BY e\.created_at ASC$/.test(
+        text,
+      )
+    ) {
+      const [userId, start, end] = params;
+      const from = new Date(start).getTime();
+      const to = new Date(end).getTime();
+      return {
+        rows: state.entries
+          .filter(
+            (e) =>
+              e.user_id === userId &&
+              e.created_at.getTime() >= from &&
+              e.created_at.getTime() < to,
+          )
+          .sort((a, b) => a.created_at - b.created_at)
+          .map(joined),
+      };
+    }
+
     if (/^DELETE FROM journal_entries WHERE id = \$1 AND user_id = \$2 RETURNING id$/.test(text)) {
       const [entryId, userId] = params;
       const index = state.entries.findIndex((e) => e.id === entryId && e.user_id === userId);
@@ -149,9 +170,9 @@ export const memoryJournalDb = ({
     entries: () => clone(state.entries),
     sources: () => clone(state.sources),
     /** Seed an entry directly, bypassing the service. */
-    seedEntry({ userId, content = 'seeded', topics = [], source = null, createdAt }) {
+    seedEntry({ id, userId, content = 'seeded', topics = [], source = null, createdAt }) {
       const entry = {
-        id: crypto.randomUUID(),
+        id: id ?? crypto.randomUUID(),
         user_id: userId,
         content,
         topics,
