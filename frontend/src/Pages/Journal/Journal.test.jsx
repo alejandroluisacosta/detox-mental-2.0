@@ -657,3 +657,193 @@ describe('Journal "on this day" memory chip', () => {
     expect(memoryRequests()).toEqual([`${MEMORY_PATH}?date=2027-11-19`]);
   });
 });
+
+describe('Journal Books and Podcasts source', () => {
+  const chipButton = (name) => screen.getByRole('button', { name });
+  const pressed = (name) => chipButton(name).getAttribute('aria-pressed');
+  const type = (label, value) =>
+    fireEvent.change(screen.getByRole('textbox', { name: label }), { target: { value } });
+  const writeEntry = (value = 'Reading before bed.') => type('Journal text', value);
+  // The composer also loads "On this day" over GET; only the POSTs save entries.
+  const savedRequests = () => apiFetch.mock.calls.filter(([, options]) => options?.method === 'POST');
+  const complete = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'COMPLETE' }));
+    });
+  };
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    apiFetch.mockReset();
+    apiFetch.mockResolvedValue({ ok: true, json: async () => ({}) });
+    emitToast.mockReset();
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+    mockUseDemoMode.mockReturnValue({ demoMode: false, toggleDemoMode: vi.fn() });
+    mockUseJournalTopics.mockReturnValue(defaultTopicsValue);
+    global.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    };
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  test('the Books and Podcasts chips sit right before Private', () => {
+    renderJournal();
+    const labels = screen
+      .getAllByRole('button')
+      .map((button) => button.textContent)
+      .filter((label) => ['Meditations', 'Books', 'Podcasts', 'Private'].includes(label));
+    expect(labels).toEqual(['Meditations', 'Books', 'Podcasts', 'Private']);
+  });
+
+  test('selecting Books shows the title page with no extra tap and focuses the title when the entry is empty', () => {
+    renderJournal();
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+
+    fireEvent.click(chipButton('Books'));
+
+    expect(screen.getByRole('textbox', { name: 'Title' })).toBe(document.activeElement);
+    expect(screen.getByRole('textbox', { name: 'Author' })).toBeTruthy();
+  });
+
+  test('selecting Books leaves the cursor alone when the entry already has text', () => {
+    renderJournal();
+    writeEntry();
+    screen.getByRole('textbox', { name: 'Journal text' }).focus();
+
+    fireEvent.click(chipButton('Books'));
+
+    expect(screen.getByRole('textbox', { name: 'Title' })).toBeTruthy();
+    expect(document.activeElement).not.toBe(screen.getByRole('textbox', { name: 'Title' }));
+  });
+
+  test('selecting Podcasts while Books is selected switches the chip and the title page, discarding what was typed', () => {
+    renderJournal();
+    fireEvent.click(chipButton('Books'));
+    type('Title', 'Meditations');
+
+    fireEvent.click(chipButton('Podcasts'));
+
+    expect(pressed('Books')).toBe('false');
+    expect(pressed('Podcasts')).toBe('true');
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Show' }).value).toBe('');
+
+    fireEvent.click(chipButton('Books'));
+    expect(screen.getByRole('textbox', { name: 'Title' }).value).toBe('');
+  });
+
+  test('deselecting the topic removes the title page and discards its text', () => {
+    renderJournal();
+    fireEvent.click(chipButton('Books'));
+    type('Title', 'Meditations');
+
+    fireEvent.click(chipButton('Books'));
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+
+    fireEvent.click(chipButton('Books'));
+    expect(screen.getByRole('textbox', { name: 'Title' }).value).toBe('');
+  });
+
+  test('Books counts toward the three-topic limit but can still be swapped for Podcasts', () => {
+    renderJournal();
+    fireEvent.click(chipButton('Work'));
+    fireEvent.click(chipButton('Wisdom'));
+    fireEvent.click(chipButton('Books'));
+
+    expect(chipButton('Private').disabled).toBe(true);
+    expect(chipButton('Podcasts').disabled).toBe(false);
+
+    fireEvent.click(chipButton('Podcasts'));
+    expect(pressed('Podcasts')).toBe('true');
+    expect(pressed('Books')).toBe('false');
+    expect(pressed('Work')).toBe('true');
+    expect(pressed('Wisdom')).toBe('true');
+  });
+
+  test('the inputs enforce the same limits as the server', () => {
+    renderJournal();
+    fireEvent.click(chipButton('Books'));
+    expect(screen.getByRole('textbox', { name: 'Title' }).maxLength).toBe(120);
+    expect(screen.getByRole('textbox', { name: 'Author' }).maxLength).toBe(80);
+
+    fireEvent.click(chipButton('Podcasts'));
+    expect(screen.getByRole('textbox', { name: 'Show' }).maxLength).toBe(120);
+    expect(screen.getByRole('textbox', { name: 'Episode' }).maxLength).toBe(80);
+  });
+
+  test('Complete sends the entry and its book Source in one request', async () => {
+    renderJournal();
+    writeEntry('A line that stayed with me.');
+    fireEvent.click(chipButton('Books'));
+    type('Title', 'Meditations');
+    type('Author', 'Marcus Aurelius');
+
+    await complete();
+
+    expect(savedRequests()).toEqual([
+      [
+        '/auth/me/journal-entries',
+        {
+          method: 'POST',
+          body: {
+            content: 'A line that stayed with me.',
+            topics: ['books'],
+            source: { title: 'Meditations', author: 'Marcus Aurelius' },
+          },
+        },
+      ],
+    ]);
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+  });
+
+  test('Complete sends the podcast Source as show and episode', async () => {
+    renderJournal();
+    writeEntry();
+    fireEvent.click(chipButton('Podcasts'));
+    type('Show', ' Founders ');
+    type('Episode', '#312');
+
+    await complete();
+
+    expect(savedRequests()[0][1].body).toEqual({
+      content: 'Reading before bed.',
+      topics: ['podcasts'],
+      source: { show: 'Founders', episode: '#312' },
+    });
+  });
+
+  test('an untouched title page sends no source at all', async () => {
+    renderJournal();
+    writeEntry();
+    fireEvent.click(chipButton('Books'));
+    type('Title', '   ');
+
+    await complete();
+
+    expect(savedRequests()[0][1].body).toEqual({
+      content: 'Reading before bed.',
+      topics: ['books'],
+    });
+  });
+
+  test('a Source typed and then discarded by deselecting is not sent', async () => {
+    renderJournal();
+    writeEntry();
+    fireEvent.click(chipButton('Books'));
+    type('Title', 'Meditations');
+    fireEvent.click(chipButton('Books'));
+    fireEvent.click(chipButton('Work'));
+
+    await complete();
+
+    expect(savedRequests()[0][1].body).toEqual({
+      content: 'Reading before bed.',
+      topics: ['work'],
+    });
+  });
+});

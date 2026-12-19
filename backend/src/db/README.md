@@ -303,6 +303,20 @@ Changes to Compass suggested by a weekly summary (generate or revise). Nothing r
 
 ---
 
+### 12. `journal_entry_sources`
+
+The book or podcast episode a journal entry draws on (added in `023`). At most one per entry; it exists only while the entry is tagged `books` or `podcasts`.
+
+**Columns:**
+- `entry_id` (UUID, PK, FK → journal_entries.id, ON DELETE CASCADE): No `user_id`; ownership always goes through the entry
+- `kind` (TEXT, NOT NULL): `book` or `podcast`, set by the server from the topic
+- `title` (TEXT, nullable): Book title, or podcast show
+- `author` (TEXT, nullable): Books only
+- `episode` (TEXT, nullable): Podcasts only
+- `created_at` (TIMESTAMP WITH TIME ZONE): Defaults to `NOW()`
+
+---
+
 ## Relationships Diagram
 
 ```
@@ -310,7 +324,7 @@ users (1) ──────< (N) magic_link_tokens
   │
   ├──────< (N) user_unblocked_sessions >────── (1) course_sessions (1) ────── (0..1) session_unlock_codes
   │
-  ├──────< (N) journal_entries
+  ├──────< (N) journal_entries (1) ────── (0..1) journal_entry_sources
   │
   ├──────< (N) journal_custom_topics
   │

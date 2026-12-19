@@ -91,6 +91,9 @@ When a ticket's implementation passes review, write the PR body with the `pr` sk
   English. User-facing product copy may remain in Spanish when that is an
   intentional product choice; keep those strings in UI/copy layers, not in
   prompts, comments, or backend logic.
+- Write a comment only when the code cannot say it: a non-obvious reason, a
+  constraint, or a trap. Do not restate what the code does, describe
+  parameters a name already explains, or narrate changes.
 - Do not introduce a dependency unless its long-term value clearly outweighs
   its maintenance cost.
 - Do not add or edit ADRs in `docs/adr/` unless the user asks.

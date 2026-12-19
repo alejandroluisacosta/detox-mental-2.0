@@ -9,6 +9,8 @@ export const JOURNAL_TOPIC_IDS = [
   'wisdom',
   'worries',
   'meditations',
+  'books',
+  'podcasts',
   'private',
 ];
 
@@ -24,6 +26,15 @@ export const RESERVED_TOPIC_NAMES = [
   'preocupaciones',
   'meditations',
   'meditaciones',
+  'books',
+  'libros',
+  'podcasts',
   'private',
   'privado',
 ];
+
+export const SOURCE_TOPIC_IDS = ['books', 'podcasts'];
+
+// Must match the backend journal entries controller.
+export const MAX_SOURCE_TITLE_CHARS = 120;
+export const MAX_SOURCE_PERSON_CHARS = 80;
