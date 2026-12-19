@@ -1,7 +1,9 @@
+import pool from '../db/db.js';
 import {
   countCustomTopicsForUser,
   createCustomTopic,
-  listCustomTopicsForUser,
+  deleteCustomTopic,
+  listCustomTopicsWithEntryCounts,
   renameCustomTopic,
 } from './journalTopics.service.js';
 import {
@@ -18,7 +20,7 @@ const nameError = (locale, messageKey) =>
 export const getCustomTopics = async (req, res) => {
   const locale = localeFromRequest(req);
   try {
-    const topics = await listCustomTopicsForUser(req.user.id);
+    const topics = await listCustomTopicsWithEntryCounts(req.user.id, req.db);
     return res.status(200).json({ topics });
   } catch (err) {
     console.error('[journal-topics GET]', err);
@@ -78,5 +80,24 @@ export const patchCustomTopic = async (req, res) => {
     }
     console.error('[journal-topics PATCH]', err);
     return res.status(500).json({ message: journalMessage(locale, 'topicRenameFailed') });
+  }
+};
+
+export const removeCustomTopic = async (req, res) => {
+  const locale = localeFromRequest(req);
+  const topicId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+  const notFound = () =>
+    res.status(404).json({ message: journalMessage(locale, 'customTopicNotFound') });
+  if (!topicId) return notFound();
+
+  try {
+    const deleted = await deleteCustomTopic(req.user.id, topicId, req.db ?? pool);
+    if (!deleted) return notFound();
+    return res.status(204).end();
+  } catch (err) {
+    // 22P02: the id is not a valid UUID, so no topic can match it.
+    if (err.code === '22P02') return notFound();
+    console.error('[journal-topics DELETE]', err);
+    return res.status(500).json({ message: journalMessage(locale, 'topicDeleteFailed') });
   }
 };
