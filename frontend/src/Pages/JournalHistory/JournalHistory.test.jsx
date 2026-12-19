@@ -102,6 +102,24 @@ describe('JournalHistory page states', () => {
     expect(apiFetch).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ['en', 'Meditations', 'Marcus Aurelius'],
+    ['es', 'Meditaciones', 'Marco Aurelio'],
+  ])(
+    'demo mode (%s) shows a book and a podcast title page',
+    (locale, book, author) => {
+      mockUseAuth.mockReturnValue({ user: null, status: 'ready' });
+      mockUseDemoMode.mockReturnValue({ demoMode: true, toggleDemoMode: vi.fn() });
+
+      renderHistory(locale);
+
+      const pages = document.querySelectorAll('.journal-source-page--view');
+      const text = Array.from(pages).map((p) => p.textContent);
+      expect(text.some((t) => t.includes(book) && t.includes(author))).toBe(true);
+      expect(text.some((t) => t.includes('Huberman Lab') && t.includes('#'))).toBe(true);
+    },
+  );
+
   test('shows a spinner above the auth loading copy', () => {
     mockUseAuth.mockReturnValue({ user: null, status: 'loading' });
     renderHistory();
