@@ -2,6 +2,16 @@ import { SUMMARY_GENERATIONS_PER_WEEK } from './summaryWeek.js';
 
 const MAX_INPUT_CHARS = 10000;
 
+const formatSource = (source) => {
+  if (!source) return null;
+  const parts =
+    source.kind === 'book'
+      ? [source.title, source.author && `by ${source.author}`]
+      : [source.show, source.episode && `episode ${source.episode}`];
+  const label = parts.filter(Boolean).join(' ');
+  return label ? `${source.kind}: ${label}` : null;
+};
+
 const formatEntryBlock = (entry, index) => {
   const topics =
     Array.isArray(entry.topics) && entry.topics.length > 0
@@ -10,11 +20,13 @@ const formatEntryBlock = (entry, index) => {
   const when = entry.createdAt
     ? new Date(entry.createdAt).toISOString()
     : 'unknown date';
+  const source = formatSource(entry.source);
   return [
     `### Entry ${index + 1}`,
     `id: ${entry.id}`,
     `date: ${when}`,
     `topics: ${topics}`,
+    ...(source ? [`source: ${source}`] : []),
     'text:',
     entry.content,
   ].join('\n');

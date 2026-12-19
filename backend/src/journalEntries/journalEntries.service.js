@@ -30,7 +30,7 @@ const columnsToSource = (columns) => {
   return source;
 };
 
-const mapJoinedRow = (row) => ({
+export const mapJoinedRow = (row) => ({
   ...mapRow(row),
   source: row.source_kind
     ? columnsToSource({
@@ -42,7 +42,7 @@ const mapJoinedRow = (row) => ({
     : null,
 });
 
-const JOINED_SELECT = `SELECT e.id, e.content, e.topics, e.created_at,
+export const JOINED_SELECT = `SELECT e.id, e.content, e.topics, e.created_at,
          s.kind AS source_kind, s.title AS source_title,
          s.author AS source_author, s.episode AS source_episode
   FROM journal_entries e
