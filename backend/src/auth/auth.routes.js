@@ -37,6 +37,13 @@ import {
   patchCompassItem,
   postCompassItem,
 } from '../compass/compass.controller.js';
+import {
+  deleteWritingIdea,
+  getWritingIdeas,
+  patchWritingIdea,
+  postWritingIdea,
+  restoreWritingIdea,
+} from '../writingIdeas/writingIdeas.controller.js';
 import { requireAuth } from './auth.middleware.js';
 
 const router = express.Router();
@@ -99,6 +106,11 @@ router.post(
   requireAuth,
   dismissCompassSuggestion,
 );
+router.get('/me/writing-ideas', requireAuth, getWritingIdeas);
+router.post('/me/writing-ideas', requireAuth, postWritingIdea);
+router.delete('/me/writing-ideas/:id', requireAuth, deleteWritingIdea);
+router.post('/me/writing-ideas/:id/restore', requireAuth, restoreWritingIdea);
+router.patch('/me/writing-ideas/:id', requireAuth, patchWritingIdea);
 router.get('/me', requireAuth, me);
 
 export default router;

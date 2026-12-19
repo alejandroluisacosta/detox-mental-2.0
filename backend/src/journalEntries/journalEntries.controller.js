@@ -1,5 +1,6 @@
 import {
   createJournalEntry,
+  createJournalEntryFromIdea,
   listJournalEntriesForUser,
   listJournalEntriesInWindowForUser,
   deleteJournalEntryForUser,
@@ -16,6 +17,14 @@ import {
   utcDayWindow,
 } from './journalMemoryDates.js';
 
+const dbFor = (req) => req.db ?? pool;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Optional Writing Idea id. Anything that is not a UUID can match no idea, so it is ignored. */
+const writingIdeaIdFrom = (raw) =>
+  typeof raw === 'string' && UUID_RE.test(raw.trim()) ? raw.trim() : null;
+
 export const ALLOWED_JOURNAL_TOPICS = [
   'work',
   'interpersonal',
@@ -30,7 +39,7 @@ const MAX_TOPICS = 3;
 // Bounds storage and the text each weekly summary sends to the model.
 export const MAX_ENTRY_CHARS = 10000;
 
-const parseTopics = async (raw, locale, userId) => {
+const parseTopics = async (raw, locale, userId, db = pool) => {
   if (raw === undefined || raw === null) {
     return { ok: true, topics: [] };
   }
@@ -46,7 +55,7 @@ const parseTopics = async (raw, locale, userId) => {
     };
   }
 
-  const custom = await listCustomTopicsForUser(userId);
+  const custom = await listCustomTopicsForUser(userId, db);
   const allowed = new Set([
     ...ALLOWED_JOURNAL_TOPICS,
     ...custom.map((topic) => topic.name),
@@ -105,12 +114,19 @@ export const postJournalEntry = async (req, res) => {
   }
 
   try {
-    const parsedTopics = await parseTopics(req.body?.topics, locale, req.user.id);
+    const db = dbFor(req);
+    const parsedTopics = await parseTopics(req.body?.topics, locale, req.user.id, db);
     if (!parsedTopics.ok) {
       return res.status(400).json({ message: parsedTopics.message });
     }
 
-    const entry = await createJournalEntry(req.user.id, content, parsedTopics.topics);
+    const writingIdeaId = writingIdeaIdFrom(req.body?.writingIdeaId);
+    const entry = writingIdeaId
+      ? await createJournalEntryFromIdea(
+          { userId: req.user.id, content, topics: parsedTopics.topics, writingIdeaId },
+          db,
+        )
+      : await createJournalEntry(req.user.id, content, parsedTopics.topics, db);
     return res.status(201).json({ entry });
   } catch (err) {
     console.error('[journal-entries POST]', err);
