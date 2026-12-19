@@ -159,7 +159,10 @@ characters for the title or show and 80 for the author or episode. A `source`
 without its topic, or with fields of the other kind, is **400**; an all-empty
 `source` stores nothing. The entry and its Source are inserted in one
 transaction, in `journal_entry_sources` (a podcast's show is stored in
-`title`), and deleting the entry deletes its Source. Every entry the list,
+`title`), and deleting the entry deletes its Source. A topics `PATCH` that
+removes Books or Podcasts, or swaps one for the other, deletes the entry's
+Source in the same transaction, and the response then carries `source: null`.
+Every entry the list,
 `POST`, `PATCH`, and `GET /auth/me/journal-memory` ("On this day") return has
 `source`: `{ kind: 'book', title, author }`,
 `{ kind: 'podcast', show, episode }` (empty fields `null`), or `null`.

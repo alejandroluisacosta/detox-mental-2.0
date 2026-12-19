@@ -21,6 +21,7 @@ import {
   EMPTY_SOURCE_FIELDS,
   buildSourcePayload,
   fieldsFromSavedSource,
+  sourceKindOfTopic,
 } from '../../utils/journalSource.js';
 import { getTopicsFadeEdges } from '../../utils/journalTopicsFade.js';
 import {
@@ -94,7 +95,7 @@ const Journal = () => {
   const guestCharCount = text.trim().length;
   const canRequestReflection = guestCharCount >= FIRST_REFLECTION_MIN_CHARS;
   const sourceTopic = sourceTopicOf(selectedTopics);
-  const sourceKind = sourceTopic && (sourceTopic === 'books' ? 'book' : 'podcast');
+  const sourceKind = sourceKindOfTopic(sourceTopic);
 
   const resizeTextarea = () => {
     const el = textareaRef.current;

@@ -1,8 +1,24 @@
-export const EMPTY_SOURCE_FIELDS = { title: '', author: '', show: '', episode: '' };
+// The dropdown offers a show without its episode: the episode belongs to one entry.
+export const SOURCE_KINDS = {
+  book: { kind: 'book', topic: 'books', primary: 'title', secondary: 'author', savedFields: ['title', 'author'] },
+  podcast: { kind: 'podcast', topic: 'podcasts', primary: 'show', secondary: 'episode', savedFields: ['show'] },
+};
+
+const fieldsOf = ({ primary, secondary }) => [primary, secondary];
+
+export const sourceKindOfTopic = (topic) =>
+  Object.values(SOURCE_KINDS).find((config) => config.topic === topic)?.kind ?? null;
+
+export const sourceTopicOfKind = (kind) => SOURCE_KINDS[kind].topic;
+
+export const EMPTY_SOURCE_FIELDS = Object.fromEntries(
+  Object.values(SOURCE_KINDS).flatMap(fieldsOf).map((field) => [field, '']),
+);
 
 export const buildSourcePayload = (sourceTopic, fields) => {
-  const names = sourceTopic === 'books' ? ['title', 'author'] : ['show', 'episode'];
-  if (!sourceTopic) return undefined;
+  const kind = sourceKindOfTopic(sourceTopic);
+  if (!kind) return undefined;
+  const names = fieldsOf(SOURCE_KINDS[kind]);
   const payload = {};
   for (const name of names) payload[name] = fields[name].trim();
   return names.some((name) => payload[name]) ? payload : undefined;
@@ -11,7 +27,7 @@ export const buildSourcePayload = (sourceTopic, fields) => {
 const foldText = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 const searchableFields = (source) =>
-  source.kind === 'book' ? [source.title, source.author] : [source.show];
+  SOURCE_KINDS[source.kind].savedFields.map((field) => source[field]);
 
 export const filterSavedSources = (sources, query) => {
   const needle = foldText(query.trim());
@@ -21,21 +37,19 @@ export const filterSavedSources = (sources, query) => {
   );
 };
 
-export const savedSourceLabel = (source) =>
-  source.kind === 'book'
-    ? { main: source.title, detail: source.author }
-    : { main: source.show, detail: null };
+export const savedSourceLabel = (source) => {
+  const { primary, secondary, savedFields } = SOURCE_KINDS[source.kind];
+  return {
+    main: source[primary],
+    detail: savedFields.includes(secondary) ? source[secondary] : null,
+  };
+};
 
 export const fieldsFromSavedSource = (source) =>
-  source.kind === 'book' ? { title: source.title, author: source.author ?? '' } : { show: source.show };
-
-const TOPIC_OF_KIND = { book: 'books', podcast: 'podcasts' };
-const SUMMARY_FIELDS = { book: ['title', 'author'], podcast: ['show', 'episode'] };
-
-export const sourceTopicOfKind = (kind) => TOPIC_OF_KIND[kind];
+  Object.fromEntries(SOURCE_KINDS[source.kind].savedFields.map((field) => [field, source[field] ?? '']));
 
 export const sourceSummary = (source) =>
-  SUMMARY_FIELDS[source.kind]
+  fieldsOf(SOURCE_KINDS[source.kind])
     .map((field) => source[field])
     .filter(Boolean)
     .join(' · ');

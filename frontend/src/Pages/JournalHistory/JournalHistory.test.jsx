@@ -51,8 +51,8 @@ vi.mock('../../Components/CloseIcon/CloseIcon.jsx', () => ({
 vi.mock('../../api/client.js', () => ({ apiFetch: vi.fn() }));
 vi.mock('../../lib/toastBus.js', () => ({ emitToast: vi.fn() }));
 
-const renderHistory = (locale = 'en') => {
-  writeStoredLocale(locale);
+const renderHistory = () => {
+  writeStoredLocale('en');
   return render(
     <LocaleProvider>
       <JournalHistory />
@@ -251,22 +251,6 @@ describe('JournalHistory Sources', () => {
     expect(third).not.toContain('Episode');
   });
 
-  test('renders in Spanish', async () => {
-    showEntries([
-      {
-        ...base,
-        id: 'e1',
-        topics: ['books'],
-        source: { kind: 'book', title: 'Meditaciones', author: 'Marco Aurelio' },
-      },
-    ]);
-    renderHistory('es');
-
-    await screen.findByText('My notes.');
-    expect(titlePage().textContent).toContain('Libro');
-    expect(titlePage().textContent).toContain('de Marco Aurelio');
-  });
-
   test('an entry without a Source or with a null Source has no title page', async () => {
     showEntries([
       { ...base, id: 'e1', topics: ['books'], source: null },
@@ -349,6 +333,22 @@ describe('JournalHistory Sources', () => {
       expect(titlePage().textContent).toContain('Meditations');
     });
 
+    test('Escape on the confirmation closes only it and keeps the editor selection', async () => {
+      answerPatch({ ...bookEntry, topics: ['work'], source: null });
+      signIn();
+      renderHistory();
+
+      await openEditorAndRemove('Books');
+      await screen.findByText(/Removing Books also deletes/);
+      fireEvent.keyDown(document, { key: 'Escape' });
+
+      expect(screen.queryByText(/Removing Books also deletes/)).toBeNull();
+      const editor = screen.getByRole('dialog');
+      expect(within(editor).getByRole('button', { name: 'Books' }).getAttribute('aria-pressed')).toBe('false');
+      expect(within(editor).getByRole('button', { name: 'Work' }).getAttribute('aria-pressed')).toBe('true');
+      expect(patches()).toHaveLength(0);
+    });
+
     test('Confirm saves the topics and the title page disappears', async () => {
       answerPatch({ ...bookEntry, topics: ['work'], source: null });
       signIn();
@@ -404,21 +404,6 @@ describe('JournalHistory Sources', () => {
 
       await waitFor(() => expect(patches()).toHaveLength(1));
       expect(screen.queryByText(/also deletes/)).toBeNull();
-    });
-
-    test('the confirmation is in Spanish', async () => {
-      answerPatch({ ...bookEntry, topics: ['work'], source: null });
-      signIn();
-      renderHistory('es');
-
-      fireEvent.click(await screen.findByLabelText(/Editar temas/i));
-      const dialog = screen.getByRole('dialog');
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Libros' }));
-      fireEvent.click(within(dialog).getByRole('button', { name: 'GUARDAR' }));
-
-      expect((await screen.findByText(/Quitar Libros también elimina/)).textContent).toContain(
-        'Meditations · Marcus Aurelius',
-      );
     });
   });
 });

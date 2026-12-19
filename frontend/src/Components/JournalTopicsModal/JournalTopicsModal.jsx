@@ -6,7 +6,7 @@ import { MAX_JOURNAL_TOPICS } from '../../data/journalTopics.js';
 import { canSelectJournalTopic, toggleJournalTopic } from '../../utils/journalTopics.js';
 import './JournalTopicsModal.css';
 
-const JournalTopicsModal = ({ initialTopics, onClose, onSave, saving }) => {
+const JournalTopicsModal = ({ initialTopics, onClose, onSave, saving, ignoreEscape = false }) => {
   const { t, topicLabel } = useLocale();
   const { allTopics } = useJournalTopics();
   const [selectedTopics, setSelectedTopics] = useState(() =>
@@ -20,12 +20,12 @@ const JournalTopicsModal = ({ initialTopics, onClose, onSave, saving }) => {
 
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (e.key !== 'Escape' || saving) return;
+      if (e.key !== 'Escape' || saving || ignoreEscape) return;
       onClose();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onClose, saving]);
+  }, [onClose, saving, ignoreEscape]);
 
   const toggleTopic = (topic) => {
     if (saving) return;

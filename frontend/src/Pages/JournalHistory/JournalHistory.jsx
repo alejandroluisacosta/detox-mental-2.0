@@ -375,6 +375,7 @@ const JournalHistory = () => {
           onClose={closeTopicsModal}
           onSave={requestSaveEntryTopics}
           saving={savingTopics}
+          ignoreEscape={!!topicsAwaitingConfirm}
         />
       )}
 

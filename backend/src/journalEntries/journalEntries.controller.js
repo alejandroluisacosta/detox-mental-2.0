@@ -5,6 +5,7 @@ import {
   deleteJournalEntryForUser,
   updateJournalEntryTopicsForUser,
   listSavedSourcesForUser,
+  SOURCE_KINDS,
 } from './journalEntries.service.js';
 import pool from '../db/db.js';
 import { listCustomTopicsForUser } from '../journalTopics/journalTopics.service.js';
@@ -30,23 +31,10 @@ export const ALLOWED_JOURNAL_TOPICS = [
 ];
 
 // Must match the composer inputs' maxLength.
-const MAX_SOURCE_TITLE_CHARS = 120;
-const MAX_SOURCE_PERSON_CHARS = 80;
+const MAX_SOURCE_CHARS = { title: 120, author: 80, show: 120, episode: 80 };
 
-const SOURCE_KINDS = {
-  books: {
-    kind: 'book',
-    fields: { title: { max: MAX_SOURCE_TITLE_CHARS }, author: { max: MAX_SOURCE_PERSON_CHARS } },
-    foreign: ['show', 'episode'],
-  },
-  podcasts: {
-    kind: 'podcast',
-    fields: { show: { max: MAX_SOURCE_TITLE_CHARS }, episode: { max: MAX_SOURCE_PERSON_CHARS } },
-    foreign: ['title', 'author'],
-  },
-};
-
-const SAVED_SOURCE_KINDS = Object.values(SOURCE_KINDS).map(({ kind }) => kind);
+const sourceKindOfTopics = (topics) =>
+  Object.keys(SOURCE_KINDS).find((kind) => topics.includes(SOURCE_KINDS[kind].topic));
 
 const MAX_TOPICS = 3;
 // Bounds storage and the text each weekly summary sends to the model.
@@ -95,19 +83,22 @@ const parseTopics = async (raw, locale, userId, db) => {
 const parseSource = (raw, topics, locale) => {
   if (raw === undefined || raw === null) return { ok: true, source: null };
 
-  const config = SOURCE_KINDS[topics.find((topic) => SOURCE_KINDS[topic])];
-  if (!config) {
+  const kind = sourceKindOfTopics(topics);
+  if (!kind) {
     return { ok: false, message: journalMessage(locale, 'sourceNeedsTopic') };
   }
   if (typeof raw !== 'object' || Array.isArray(raw)) {
     return { ok: false, message: journalMessage(locale, 'sourceInvalid') };
   }
-  if (config.foreign.some((field) => raw[field] !== undefined && raw[field] !== null)) {
+  const fields = Object.keys(SOURCE_KINDS[kind].columns);
+  const foreign = Object.keys(MAX_SOURCE_CHARS).filter((field) => !fields.includes(field));
+  if (foreign.some((field) => raw[field] !== undefined && raw[field] !== null)) {
     return { ok: false, message: journalMessage(locale, 'sourceInvalid') };
   }
 
   const values = {};
-  for (const [field, { max }] of Object.entries(config.fields)) {
+  for (const field of fields) {
+    const max = MAX_SOURCE_CHARS[field];
     const value = raw[field];
     if (value !== undefined && value !== null && typeof value !== 'string') {
       return { ok: false, message: journalMessage(locale, 'sourceInvalid') };
@@ -123,7 +114,7 @@ const parseSource = (raw, topics, locale) => {
     return { ok: true, source: null };
   }
 
-  return { ok: true, source: { kind: config.kind, ...values } };
+  return { ok: true, source: { kind, ...values } };
 };
 
 export const getJournalEntries = async (req, res) => {
@@ -247,7 +238,7 @@ export const patchJournalEntryTopics = async (req, res) => {
 export const getSavedSources = async (req, res) => {
   const locale = localeFromRequest(req);
   const kind = req.query?.kind;
-  if (!SAVED_SOURCE_KINDS.includes(kind)) {
+  if (!Object.keys(SOURCE_KINDS).includes(kind)) {
     return res.status(400).json({ message: journalMessage(locale, 'sourceKindInvalid') });
   }
 

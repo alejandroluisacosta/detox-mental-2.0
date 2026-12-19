@@ -3,21 +3,18 @@ import {
   MAX_SOURCE_PERSON_CHARS,
   MAX_SOURCE_TITLE_CHARS,
 } from '../../data/journalTopics.js';
+import { SOURCE_KINDS } from '../../utils/journalSource.js';
 import JournalSourceCombobox from '../JournalSourceCombobox/JournalSourceCombobox.jsx';
 import './JournalSourcePage.css';
 
-const KINDS = {
+const LABELS = {
   book: {
     kicker: 'journal.source.book',
-    main: 'title',
-    second: 'author',
     byline: 'journal.source.by',
     saved: 'journal.source.savedBooks',
   },
   podcast: {
     kicker: 'journal.source.podcast',
-    main: 'show',
-    second: 'episode',
     byline: 'journal.source.episode',
     saved: 'journal.source.savedShows',
   },
@@ -34,7 +31,8 @@ const JournalSourcePage = ({
   disabled,
 }) => {
   const { t } = useLocale();
-  const { kicker, main, second, byline, saved } = KINDS[kind];
+  const { kicker, byline, saved } = LABELS[kind];
+  const { primary: main, secondary: second } = SOURCE_KINDS[kind];
 
   if (readOnly) {
     return (

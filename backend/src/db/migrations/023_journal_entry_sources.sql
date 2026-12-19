@@ -9,11 +9,8 @@ CREATE TABLE journal_entry_sources (
     entry_id UUID PRIMARY KEY,
     -- Set by the server from the entry's Books / Podcasts topic.
     kind TEXT NOT NULL,
-    -- Book title, or podcast show.
     title TEXT,
-    -- Books only.
     author TEXT,
-    -- Podcasts only.
     episode TEXT,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
 

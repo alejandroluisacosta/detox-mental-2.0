@@ -157,7 +157,7 @@ Stores free-form journal entries for the user diary (`/journal`).
 - `id` (UUID, PK): Unique entry identifier
 - `user_id` (UUID, FK → users.id): Author
 - `content` (TEXT): Journal text
-- `topics` (TEXT[]): Optional topic tags (default empty). Chosen when writing or edited later from History. Each value is either a built-in English slug (`work`, `interpersonal`, `reflection`, `wisdom`, `worries`, `meditations`, `private`) or the literal name of a user-created topic from `journal_custom_topics`.
+- `topics` (TEXT[]): Optional topic tags (default empty). Chosen when writing or edited later from History. Each value is either a built-in English slug (`work`, `interpersonal`, `reflection`, `wisdom`, `worries`, `meditations`, `books`, `podcasts`, `private`) or the literal name of a user-created topic from `journal_custom_topics`.
 - `created_at` (TIMESTAMP WITH TIME ZONE): When the entry was saved
 
 **Constraints:**
@@ -525,7 +525,7 @@ For questions or issues related to the database schema, please refer to:
 ---
 
 **Last Updated**: September 2026
-**Schema Version**: 020
+**Schema Version**: 023
 **Seed Version**: 002
 
 Course sessions are seeded by `002_seed_course_sessions.sql`. Unlock codes are seeded by `backend/scripts/seedSessionUnlockCodes.js` (see above).
