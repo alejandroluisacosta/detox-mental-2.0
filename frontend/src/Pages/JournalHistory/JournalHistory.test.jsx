@@ -333,6 +333,22 @@ describe('JournalHistory Sources', () => {
       expect(titlePage().textContent).toContain('Meditations');
     });
 
+    test('Escape on the confirmation closes only it and keeps the editor selection', async () => {
+      answerPatch({ ...bookEntry, topics: ['work'], source: null });
+      signIn();
+      renderHistory();
+
+      await openEditorAndRemove('Books');
+      await screen.findByText(/Removing Books also deletes/);
+      fireEvent.keyDown(document, { key: 'Escape' });
+
+      expect(screen.queryByText(/Removing Books also deletes/)).toBeNull();
+      const editor = screen.getByRole('dialog');
+      expect(within(editor).getByRole('button', { name: 'Books' }).getAttribute('aria-pressed')).toBe('false');
+      expect(within(editor).getByRole('button', { name: 'Work' }).getAttribute('aria-pressed')).toBe('true');
+      expect(patches()).toHaveLength(0);
+    });
+
     test('Confirm saves the topics and the title page disappears', async () => {
       answerPatch({ ...bookEntry, topics: ['work'], source: null });
       signIn();
