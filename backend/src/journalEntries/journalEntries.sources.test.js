@@ -537,3 +537,87 @@ test('saved Sources need kind book or podcast', async () => {
     assert.equal(res.statusCode, 400, JSON.stringify(query));
   }
 });
+
+const seedBookEntry = (db, userId = USER_A, topics = ['books', 'work']) =>
+  db.seedEntry({
+    userId,
+    topics,
+    source: { kind: 'book', title: 'Meditations', author: 'Marcus Aurelius', episode: null },
+  });
+
+test('removing Books from an entry deletes its Source and returns source null', async () => {
+  const db = memoryJournalDb();
+  const id = seedBookEntry(db);
+
+  const res = await patch(db, USER_A, id, ['work']);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body.entry.topics, ['work']);
+  assert.equal(res.body.entry.source, null);
+  assert.equal(db.sources().length, 0);
+});
+
+test('switching Books for Podcasts deletes the Source, and so does switching back', async () => {
+  const db = memoryJournalDb();
+  const bookId = seedBookEntry(db, USER_A, ['books']);
+  const podcastId = db.seedEntry({
+    userId: USER_A,
+    topics: ['podcasts'],
+    source: { kind: 'podcast', title: 'Founders', author: null, episode: '#312' },
+  });
+
+  const toPodcasts = await patch(db, USER_A, bookId, ['podcasts']);
+  const toBooks = await patch(db, USER_A, podcastId, ['books']);
+
+  assert.equal(toPodcasts.body.entry.source, null);
+  assert.equal(toBooks.body.entry.source, null);
+  assert.equal(db.sources().length, 0);
+});
+
+test('changing other topics keeps the Source', async () => {
+  const db = memoryJournalDb();
+  const id = seedBookEntry(db, USER_A, ['books', 'work']);
+
+  const res = await patch(db, USER_A, id, ['books', 'wisdom']);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body.entry.source, {
+    kind: 'book',
+    title: 'Meditations',
+    author: 'Marcus Aurelius',
+  });
+  assert.equal(db.sources().length, 1);
+});
+
+test('removing Books from an entry without a Source succeeds', async () => {
+  const db = memoryJournalDb();
+  const id = db.seedEntry({ userId: USER_A, topics: ['books'] });
+
+  const res = await patch(db, USER_A, id, ['work']);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.entry.source, null);
+});
+
+test('when deleting the Source fails the topic change is rolled back too', async () => {
+  const db = memoryJournalDb();
+  const id = seedBookEntry(db, USER_A, ['books', 'work']);
+  db.failOn(/DELETE FROM journal_entry_sources/);
+
+  const res = await silenced(() => patch(db, USER_A, id, ['work']));
+
+  assert.equal(res.statusCode, 500);
+  assert.deepEqual(db.entries()[0].topics, ['books', 'work']);
+  assert.equal(db.sources().length, 1);
+});
+
+test("user A cannot change B's topics or delete B's Source", async () => {
+  const db = memoryJournalDb();
+  const id = seedBookEntry(db, USER_B, ['books']);
+
+  const res = await patch(db, USER_A, id, ['work']);
+
+  assert.equal(res.statusCode, 404);
+  assert.deepEqual(db.entries()[0].topics, ['books']);
+  assert.equal(db.sources().length, 1);
+});

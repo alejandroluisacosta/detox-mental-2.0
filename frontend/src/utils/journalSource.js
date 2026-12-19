@@ -28,3 +28,14 @@ export const savedSourceLabel = (source) =>
 
 export const fieldsFromSavedSource = (source) =>
   source.kind === 'book' ? { title: source.title, author: source.author ?? '' } : { show: source.show };
+
+const TOPIC_OF_KIND = { book: 'books', podcast: 'podcasts' };
+const SUMMARY_FIELDS = { book: ['title', 'author'], podcast: ['show', 'episode'] };
+
+export const sourceTopicOfKind = (kind) => TOPIC_OF_KIND[kind];
+
+export const sourceSummary = (source) =>
+  SUMMARY_FIELDS[source.kind]
+    .map((field) => source[field])
+    .filter(Boolean)
+    .join(' · ');

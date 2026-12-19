@@ -189,6 +189,9 @@ export const es = {
   'history.topicsSaving': 'GUARDANDO...',
   'history.topicsUpdateSuccess': 'Temas actualizados.',
   'history.topicsUpdateFailed': 'No se pudieron actualizar los temas.',
+  'history.sourceDeleteTitle': '¿Quitar {topic}?',
+  'history.sourceDeleteText': 'Quitar {topic} también elimina «{source}».',
+  'history.sourceDeleteConfirm': 'QUITAR',
 
   'meditations.title': 'Meditaciones',
   'meditations.loading': 'Cargando…',

@@ -294,4 +294,131 @@ describe('JournalHistory Sources', () => {
       });
     });
   });
+
+  describe('removing the topic of an entry that has a Source', () => {
+    const bookEntry = {
+      ...base,
+      id: 'e1',
+      topics: ['books', 'work'],
+      source: { kind: 'book', title: 'Meditations', author: 'Marcus Aurelius' },
+    };
+    const signIn = () => {
+      mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+      mockUseDemoMode.mockReturnValue({ demoMode: false, toggleDemoMode: vi.fn() });
+    };
+    const patches = () => apiFetch.mock.calls.filter(([, options]) => options?.method === 'PATCH');
+
+    const openEditorAndRemove = async (name) => {
+      fireEvent.click(await screen.findByLabelText(/Edit topics/i));
+      const dialog = screen.getByRole('dialog');
+      fireEvent.click(within(dialog).getByRole('button', { name }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'SAVE' }));
+    };
+
+    const answerPatch = (entry) =>
+      apiFetch.mockImplementation((path, options = {}) =>
+        Promise.resolve({
+          ok: true,
+          json: async () => (options.method === 'PATCH' ? { entry } : { entries: [bookEntry] }),
+        }),
+      );
+
+    test('asks first, naming the Source, and sends nothing until confirmed', async () => {
+      answerPatch({ ...bookEntry, topics: ['work'], source: null });
+      signIn();
+      renderHistory();
+
+      await openEditorAndRemove('Books');
+
+      const confirm = await screen.findByText(/Removing Books also deletes/);
+      expect(confirm.textContent).toContain('Meditations · Marcus Aurelius');
+      expect(patches()).toHaveLength(0);
+    });
+
+    test('Cancel changes nothing', async () => {
+      answerPatch({ ...bookEntry, topics: ['work'], source: null });
+      signIn();
+      renderHistory();
+
+      await openEditorAndRemove('Books');
+      const confirm = (await screen.findByText(/Removing Books also deletes/)).closest('[role="dialog"]');
+      fireEvent.click(within(confirm).getByRole('button', { name: 'CANCEL' }));
+
+      expect(screen.queryByText(/Removing Books also deletes/)).toBeNull();
+      expect(patches()).toHaveLength(0);
+      expect(titlePage().textContent).toContain('Meditations');
+    });
+
+    test('Confirm saves the topics and the title page disappears', async () => {
+      answerPatch({ ...bookEntry, topics: ['work'], source: null });
+      signIn();
+      renderHistory();
+
+      await openEditorAndRemove('Books');
+      await screen.findByText(/Removing Books also deletes/);
+      fireEvent.click(screen.getByRole('button', { name: 'REMOVE' }));
+
+      await waitFor(() => expect(titlePage()).toBeNull());
+      expect(patches()).toEqual([
+        ['/auth/me/journal-entries/e1', { method: 'PATCH', body: { topics: ['work'] } }],
+      ]);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    test('swapping Books for Podcasts asks too', async () => {
+      answerPatch({ ...bookEntry, topics: ['podcasts', 'work'], source: null });
+      signIn();
+      renderHistory();
+
+      await openEditorAndRemove('Podcasts');
+
+      await screen.findByText(/Removing Books also deletes/);
+      expect(patches()).toHaveLength(0);
+    });
+
+    test('changing other topics saves straight away and keeps the Source', async () => {
+      answerPatch({ ...bookEntry, topics: ['books', 'work', 'wisdom'] });
+      signIn();
+      renderHistory();
+
+      await openEditorAndRemove('Wisdom');
+
+      await waitFor(() => expect(patches()).toHaveLength(1));
+      expect(screen.queryByText(/also deletes/)).toBeNull();
+      expect(titlePage().textContent).toContain('Meditations');
+    });
+
+    test('an entry with no Source saves without asking when Books is removed', async () => {
+      const plain = { ...bookEntry, source: null };
+      apiFetch.mockImplementation((path, options = {}) =>
+        Promise.resolve({
+          ok: true,
+          json: async () =>
+            options.method === 'PATCH' ? { entry: { ...plain, topics: ['work'] } } : { entries: [plain] },
+        }),
+      );
+      signIn();
+      renderHistory();
+
+      await openEditorAndRemove('Books');
+
+      await waitFor(() => expect(patches()).toHaveLength(1));
+      expect(screen.queryByText(/also deletes/)).toBeNull();
+    });
+
+    test('the confirmation is in Spanish', async () => {
+      answerPatch({ ...bookEntry, topics: ['work'], source: null });
+      signIn();
+      renderHistory('es');
+
+      fireEvent.click(await screen.findByLabelText(/Editar temas/i));
+      const dialog = screen.getByRole('dialog');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Libros' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'GUARDAR' }));
+
+      expect((await screen.findByText(/Quitar Libros también elimina/)).textContent).toContain(
+        'Meditations · Marcus Aurelius',
+      );
+    });
+  });
 });
