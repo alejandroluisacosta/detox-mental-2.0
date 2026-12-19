@@ -152,6 +152,18 @@ The unfiltered list returns all of the user's entries newest first (`created_at 
 Any other `topic` value returns **400**. Topics on an existing entry are updated with `PATCH /auth/me/journal-entries/:id`
 (`{ topics }`); `content` is immutable after create.
 
+An entry tagged `books` or `podcasts` (never both) can carry a Source. `POST`
+accepts an optional `source`: `{ title, author }` with `books`, or
+`{ show, episode }` with `podcasts`. Fields are trimmed and limited to 120
+characters for the title or show and 80 for the author or episode. A `source`
+without its topic, or with fields of the other kind, is **400**; an all-empty
+`source` stores nothing. The entry and its Source are inserted in one
+transaction, in `journal_entry_sources` (a podcast's show is stored in
+`title`), and deleting the entry deletes its Source. Every entry the list,
+`POST`, `PATCH`, and `GET /auth/me/journal-memory` ("On this day") return has
+`source`: `{ kind: 'book', title, author }`,
+`{ kind: 'podcast', show, episode }` (empty fields `null`), or `null`.
+
 Custom topics are listed, created, and renamed under `/auth/me/journal-topics`.
 A rename also rewrites matching strings in that user's `journal_entries.topics`.
 Entry `POST`/`PATCH` topic validation accepts the built-in slugs plus the
