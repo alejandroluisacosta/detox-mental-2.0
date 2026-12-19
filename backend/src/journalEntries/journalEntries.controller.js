@@ -28,11 +28,10 @@ export const ALLOWED_JOURNAL_TOPICS = [
   'private',
 ];
 
-// Source field limits; the composer inputs carry the same maxLength.
+// Must match the composer inputs' maxLength.
 const MAX_SOURCE_TITLE_CHARS = 120;
 const MAX_SOURCE_PERSON_CHARS = 80;
 
-// Fields a Source of each kind accepts, with their limits.
 const SOURCE_KINDS = {
   books: {
     kind: 'book',

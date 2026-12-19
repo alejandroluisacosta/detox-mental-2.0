@@ -33,9 +33,8 @@ export const RESERVED_TOPIC_NAMES = [
   'privado',
 ];
 
-// Topics that carry a Source. An entry has at most one of them.
 export const SOURCE_TOPIC_IDS = ['books', 'podcasts'];
 
-// Field limits; must match the backend journal entries controller.
+// Must match the backend journal entries controller.
 export const MAX_SOURCE_TITLE_CHARS = 120;
 export const MAX_SOURCE_PERSON_CHARS = 80;

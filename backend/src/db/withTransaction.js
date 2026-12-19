@@ -1,8 +1,4 @@
-/**
- * Run `fn` inside a transaction on one client. A db without `connect`
- * (a single client) runs the statements on itself. Returning
- * `{ rollback: true }` from `fn` rolls back without throwing.
- */
+// Returning `{ rollback: true }` from `fn` rolls back without throwing.
 export const withTransaction = async (db, fn) => {
   const client = typeof db.connect === 'function' ? await db.connect() : db;
   try {

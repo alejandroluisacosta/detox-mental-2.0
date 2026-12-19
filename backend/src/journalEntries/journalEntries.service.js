@@ -8,14 +8,12 @@ const mapRow = (row) => ({
   createdAt: row.created_at,
 });
 
-// The storage column behind each API field of a Source, per kind. A Source row
-// has `title`, `author` and `episode`; a podcast's show lives in `title`.
+// A podcast's show is stored in the `title` column.
 const SOURCE_COLUMNS = {
   book: { title: 'title', author: 'author' },
   podcast: { show: 'title', episode: 'episode' },
 };
 
-/** API Source (`{ kind, ...fields }`) to its `journal_entry_sources` columns. */
 const sourceToColumns = ({ kind, ...fields }) => {
   const columns = { kind, title: null, author: null, episode: null };
   for (const [field, column] of Object.entries(SOURCE_COLUMNS[kind])) {
@@ -24,7 +22,6 @@ const sourceToColumns = ({ kind, ...fields }) => {
   return columns;
 };
 
-/** `journal_entry_sources` columns back to the API Source of their kind. */
 const columnsToSource = (columns) => {
   const source = { kind: columns.kind };
   for (const [field, column] of Object.entries(SOURCE_COLUMNS[columns.kind])) {
@@ -61,11 +58,6 @@ const insertEntry = async (client, userId, content, topics) => {
   return mapRow(rows[0]);
 };
 
-/**
- * Saves an entry. With `source` (`{ kind: 'book', title, author }` or
- * `{ kind: 'podcast', show, episode }`) the entry and its Source are inserted
- * in one transaction.
- */
 export const createJournalEntry = async (
   userId,
   content,

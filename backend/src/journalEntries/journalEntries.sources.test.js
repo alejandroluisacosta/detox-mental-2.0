@@ -120,7 +120,6 @@ test('a Podcasts entry stores the show and episode', async () => {
 
   assert.equal(res.statusCode, 201);
   assert.deepEqual(res.body.entry.source, { kind: 'podcast', show: 'Founders', episode: '#312' });
-  // A podcast's show is stored in the `title` column.
   assert.deepEqual(
     db.sources().map(({ kind, title, author, episode }) => ({ kind, title, author, episode })),
     [{ kind: 'podcast', title: 'Founders', author: null, episode: '#312' }],

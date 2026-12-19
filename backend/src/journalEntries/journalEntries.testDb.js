@@ -1,14 +1,6 @@
 import crypto from 'node:crypto';
 
-/**
- * In-memory stand-in for journal_entries, journal_entry_sources and
- * journal_custom_topics. It answers only the query shapes the journal entries
- * service sends (any other SQL throws) and enforces what Postgres enforces for
- * them: user_id scoping, the entry_id primary key, the foreign key to entries,
- * the kind CHECK, ON DELETE CASCADE from entries to sources, and transaction
- * rollback. `failOn` makes statements matching a regex throw, to prove that a
- * failed Source insert does not leave the entry behind.
- */
+// Answers only the SQL the service sends; any other query throws.
 
 const pgError = (code, message) => Object.assign(new Error(message), { code });
 
@@ -169,7 +161,6 @@ export const memoryJournalDb = ({
     },
     entries: () => clone(state.entries),
     sources: () => clone(state.sources),
-    /** Seed an entry directly, bypassing the service. */
     seedEntry({ id, userId, content = 'seeded', topics = [], source = null, createdAt }) {
       const entry = {
         id: id ?? crypto.randomUUID(),

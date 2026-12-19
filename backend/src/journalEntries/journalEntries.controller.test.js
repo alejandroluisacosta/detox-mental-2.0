@@ -56,13 +56,6 @@ test('postJournalEntry rejects an entry over 10,000 characters before touching t
 const USER_A = 'user-a';
 const USER_B = 'user-b';
 
-/**
- * The shared in-memory journal tables, seeded for the memory lookup. The fake
- * answers only the exact query shape the service must send (entries owned by
- * $1 whose created_at falls in [$2, $3), oldest first, with their Source); any
- * other SQL throws, so dropping the user filter, the day window, or the
- * ordering fails these tests.
- */
 const memoryEntriesDb = (seed = [], { fail = false } = {}) => {
   const db = memoryJournalDb();
   seed.forEach((row, index) =>
