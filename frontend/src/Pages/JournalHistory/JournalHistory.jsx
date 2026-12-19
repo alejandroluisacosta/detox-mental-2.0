@@ -9,6 +9,8 @@ import { apiFetch } from '../../api/client.js';
 import { getDemoEntries } from '../../data/demoJournal.js';
 import { emitToast } from '../../lib/toastBus.js';
 import { formatLocaleDate } from '../../utils/locale.js';
+import { sourceSummary, sourceTopicOfKind } from '../../utils/journalSource.js';
+import JournalSourcePage from '../../Components/JournalSourcePage/JournalSourcePage.jsx';
 import JournalConfirmModal from '../../Components/JournalConfirmModal/JournalConfirmModal.jsx';
 import JournalTopicsModal from '../../Components/JournalTopicsModal/JournalTopicsModal.jsx';
 import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
@@ -45,6 +47,7 @@ const JournalHistory = () => {
   const [deleting, setDeleting] = useState(false);
   const [entryPendingTopics, setEntryPendingTopics] = useState(null);
   const [savingTopics, setSavingTopics] = useState(false);
+  const [topicsAwaitingConfirm, setTopicsAwaitingConfirm] = useState(null);
   const visibleEntries = demoMode ? getDemoEntries(locale) : entries;
 
   useEffect(() => {
@@ -116,6 +119,22 @@ const JournalHistory = () => {
   const closeTopicsModal = () => {
     if (savingTopics) return;
     setEntryPendingTopics(null);
+  };
+
+  const requestSaveEntryTopics = (topics) => {
+    if (!entryPendingTopics || savingTopics) return;
+    const source = entryPendingTopics.source;
+    if (source && !topics.includes(sourceTopicOfKind(source.kind))) {
+      setTopicsAwaitingConfirm(topics);
+      return;
+    }
+    saveEntryTopics(topics);
+  };
+
+  const confirmSourceRemoval = async () => {
+    const topics = topicsAwaitingConfirm;
+    await saveEntryTopics(topics);
+    setTopicsAwaitingConfirm(null);
   };
 
   const saveEntryTopics = async (topics) => {
@@ -301,6 +320,9 @@ const JournalHistory = () => {
                       ))}
                     </ul>
                   )}
+                  {entry.source && (
+                    <JournalSourcePage kind={entry.source.kind} values={entry.source} readOnly />
+                  )}
                   {expandable ? (
                     <p
                       className="journal-history__excerpt journal-history__excerpt--toggleable"
@@ -351,8 +373,33 @@ const JournalHistory = () => {
           key={entryPendingTopics.id}
           initialTopics={entryPendingTopics.topics}
           onClose={closeTopicsModal}
-          onSave={saveEntryTopics}
+          onSave={requestSaveEntryTopics}
           saving={savingTopics}
+          ignoreEscape={!!topicsAwaitingConfirm}
+        />
+      )}
+
+      {entryPendingTopics?.source && topicsAwaitingConfirm && (
+        <JournalConfirmModal
+          labelledById="journal-source-delete-modal-title"
+          title={t('history.sourceDeleteTitle', {
+            topic: topicLabel(sourceTopicOfKind(entryPendingTopics.source.kind)),
+          })}
+          text={t('history.sourceDeleteText', {
+            topic: topicLabel(sourceTopicOfKind(entryPendingTopics.source.kind)),
+            source: sourceSummary(entryPendingTopics.source),
+          })}
+          onClose={() => !savingTopics && setTopicsAwaitingConfirm(null)}
+          primary={{
+            label: savingTopics ? t('history.topicsSaving') : t('history.sourceDeleteConfirm'),
+            onClick: confirmSourceRemoval,
+            disabled: savingTopics,
+          }}
+          secondary={{
+            label: t('history.cancel'),
+            onClick: () => setTopicsAwaitingConfirm(null),
+            disabled: savingTopics,
+          }}
         />
       )}
 

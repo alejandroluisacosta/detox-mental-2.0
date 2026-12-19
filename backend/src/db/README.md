@@ -157,7 +157,7 @@ Stores free-form journal entries for the user diary (`/journal`).
 - `id` (UUID, PK): Unique entry identifier
 - `user_id` (UUID, FK → users.id): Author
 - `content` (TEXT): Journal text
-- `topics` (TEXT[]): Optional topic tags (default empty). Chosen when writing or edited later from History. Each value is either a built-in English slug (`work`, `interpersonal`, `reflection`, `wisdom`, `worries`, `meditations`, `private`) or the literal name of a user-created topic from `journal_custom_topics`.
+- `topics` (TEXT[]): Optional topic tags (default empty). Chosen when writing or edited later from History. Each value is either a built-in English slug (`work`, `interpersonal`, `reflection`, `wisdom`, `worries`, `meditations`, `books`, `podcasts`, `private`) or the literal name of a user-created topic from `journal_custom_topics`.
 - `created_at` (TIMESTAMP WITH TIME ZONE): When the entry was saved
 
 **Constraints:**
@@ -303,6 +303,20 @@ Changes to Compass suggested by a weekly summary (generate or revise). Nothing r
 
 ---
 
+### 12. `journal_entry_sources`
+
+The book or podcast episode a journal entry draws on (added in `023`). At most one per entry; it exists only while the entry is tagged `books` or `podcasts`.
+
+**Columns:**
+- `entry_id` (UUID, PK, FK → journal_entries.id, ON DELETE CASCADE): No `user_id`; ownership always goes through the entry
+- `kind` (TEXT, NOT NULL): `book` or `podcast`, set by the server from the topic
+- `title` (TEXT, nullable): Book title, or podcast show
+- `author` (TEXT, nullable): Books only
+- `episode` (TEXT, nullable): Podcasts only
+- `created_at` (TIMESTAMP WITH TIME ZONE): Defaults to `NOW()`
+
+---
+
 ## Relationships Diagram
 
 ```
@@ -310,7 +324,7 @@ users (1) ──────< (N) magic_link_tokens
   │
   ├──────< (N) user_unblocked_sessions >────── (1) course_sessions (1) ────── (0..1) session_unlock_codes
   │
-  ├──────< (N) journal_entries
+  ├──────< (N) journal_entries (1) ────── (0..1) journal_entry_sources
   │
   ├──────< (N) journal_custom_topics
   │
@@ -511,7 +525,7 @@ For questions or issues related to the database schema, please refer to:
 ---
 
 **Last Updated**: September 2026
-**Schema Version**: 020
+**Schema Version**: 023
 **Seed Version**: 002
 
 Course sessions are seeded by `002_seed_course_sessions.sql`. Unlock codes are seeded by `backend/scripts/seedSessionUnlockCodes.js` (see above).

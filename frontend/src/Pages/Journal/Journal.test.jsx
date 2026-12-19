@@ -657,3 +657,422 @@ describe('Journal "on this day" memory chip', () => {
     expect(memoryRequests()).toEqual([`${MEMORY_PATH}?date=2027-11-19`]);
   });
 });
+
+describe('Journal Books and Podcasts source', () => {
+  const chipButton = (name) => screen.getByRole('button', { name });
+  const pressed = (name) => chipButton(name).getAttribute('aria-pressed');
+  const type = (label, value) =>
+    fireEvent.change(screen.getByRole('textbox', { name: label }), { target: { value } });
+  const writeEntry = (value = 'Reading before bed.') => type('Journal text', value);
+  // The composer also loads "On this day" over GET; only the POSTs save entries.
+  const savedRequests = () => apiFetch.mock.calls.filter(([, options]) => options?.method === 'POST');
+  const complete = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'COMPLETE' }));
+    });
+  };
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    apiFetch.mockReset();
+    apiFetch.mockResolvedValue({ ok: true, json: async () => ({}) });
+    emitToast.mockReset();
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+    mockUseDemoMode.mockReturnValue({ demoMode: false, toggleDemoMode: vi.fn() });
+    mockUseJournalTopics.mockReturnValue(defaultTopicsValue);
+    global.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    };
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  test('the Books and Podcasts chips sit right before Private', () => {
+    renderJournal();
+    const labels = screen
+      .getAllByRole('button')
+      .map((button) => button.textContent)
+      .filter((label) => ['Meditations', 'Books', 'Podcasts', 'Private'].includes(label));
+    expect(labels).toEqual(['Meditations', 'Books', 'Podcasts', 'Private']);
+  });
+
+  test('selecting Books shows the title page with no extra tap and focuses the title when the entry is empty', () => {
+    renderJournal();
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+
+    fireEvent.click(chipButton('Books'));
+
+    expect(screen.getByRole('textbox', { name: 'Title' })).toBe(document.activeElement);
+    expect(screen.getByRole('textbox', { name: 'Author' })).toBeTruthy();
+  });
+
+  test('selecting Books leaves the cursor alone when the entry already has text', () => {
+    renderJournal();
+    writeEntry();
+    screen.getByRole('textbox', { name: 'Journal text' }).focus();
+
+    fireEvent.click(chipButton('Books'));
+
+    expect(screen.getByRole('textbox', { name: 'Title' })).toBeTruthy();
+    expect(document.activeElement).not.toBe(screen.getByRole('textbox', { name: 'Title' }));
+  });
+
+  test('selecting Podcasts while Books is selected switches the chip and the title page, discarding what was typed', () => {
+    renderJournal();
+    fireEvent.click(chipButton('Books'));
+    type('Title', 'Meditations');
+
+    fireEvent.click(chipButton('Podcasts'));
+
+    expect(pressed('Books')).toBe('false');
+    expect(pressed('Podcasts')).toBe('true');
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Show' }).value).toBe('');
+
+    fireEvent.click(chipButton('Books'));
+    expect(screen.getByRole('textbox', { name: 'Title' }).value).toBe('');
+  });
+
+  test('deselecting the topic removes the title page and discards its text', () => {
+    renderJournal();
+    fireEvent.click(chipButton('Books'));
+    type('Title', 'Meditations');
+
+    fireEvent.click(chipButton('Books'));
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+
+    fireEvent.click(chipButton('Books'));
+    expect(screen.getByRole('textbox', { name: 'Title' }).value).toBe('');
+  });
+
+  test('Books counts toward the three-topic limit but can still be swapped for Podcasts', () => {
+    renderJournal();
+    fireEvent.click(chipButton('Work'));
+    fireEvent.click(chipButton('Wisdom'));
+    fireEvent.click(chipButton('Books'));
+
+    expect(chipButton('Private').disabled).toBe(true);
+    expect(chipButton('Podcasts').disabled).toBe(false);
+
+    fireEvent.click(chipButton('Podcasts'));
+    expect(pressed('Podcasts')).toBe('true');
+    expect(pressed('Books')).toBe('false');
+    expect(pressed('Work')).toBe('true');
+    expect(pressed('Wisdom')).toBe('true');
+  });
+
+  test('the inputs enforce the same limits as the server', () => {
+    renderJournal();
+    fireEvent.click(chipButton('Books'));
+    expect(screen.getByRole('textbox', { name: 'Title' }).maxLength).toBe(120);
+    expect(screen.getByRole('textbox', { name: 'Author' }).maxLength).toBe(80);
+
+    fireEvent.click(chipButton('Podcasts'));
+    expect(screen.getByRole('textbox', { name: 'Show' }).maxLength).toBe(120);
+    expect(screen.getByRole('textbox', { name: 'Episode' }).maxLength).toBe(80);
+  });
+
+  test('Complete sends the entry and its book Source in one request', async () => {
+    renderJournal();
+    writeEntry('A line that stayed with me.');
+    fireEvent.click(chipButton('Books'));
+    type('Title', 'Meditations');
+    type('Author', 'Marcus Aurelius');
+
+    await complete();
+
+    expect(savedRequests()).toEqual([
+      [
+        '/auth/me/journal-entries',
+        {
+          method: 'POST',
+          body: {
+            content: 'A line that stayed with me.',
+            topics: ['books'],
+            source: { title: 'Meditations', author: 'Marcus Aurelius' },
+          },
+        },
+      ],
+    ]);
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+  });
+
+  test('Complete sends the podcast Source as show and episode', async () => {
+    renderJournal();
+    writeEntry();
+    fireEvent.click(chipButton('Podcasts'));
+    type('Show', ' Founders ');
+    type('Episode', '#312');
+
+    await complete();
+
+    expect(savedRequests()[0][1].body).toEqual({
+      content: 'Reading before bed.',
+      topics: ['podcasts'],
+      source: { show: 'Founders', episode: '#312' },
+    });
+  });
+
+  test('an untouched title page sends no source at all', async () => {
+    renderJournal();
+    writeEntry();
+    fireEvent.click(chipButton('Books'));
+    type('Title', '   ');
+
+    await complete();
+
+    expect(savedRequests()[0][1].body).toEqual({
+      content: 'Reading before bed.',
+      topics: ['books'],
+    });
+  });
+
+  test('a Source typed and then discarded by deselecting is not sent', async () => {
+    renderJournal();
+    writeEntry();
+    fireEvent.click(chipButton('Books'));
+    type('Title', 'Meditations');
+    fireEvent.click(chipButton('Books'));
+    fireEvent.click(chipButton('Work'));
+
+    await complete();
+
+    expect(savedRequests()[0][1].body).toEqual({
+      content: 'Reading before bed.',
+      topics: ['work'],
+    });
+  });
+});
+
+describe('Journal saved-sources dropdown', () => {
+  const SAVED = {
+    book: [
+      { kind: 'book', title: 'El Príncipe', author: 'Nicolás Maquiavelo' },
+      { kind: 'book', title: 'Meditations', author: 'Marcus Aurelius' },
+    ],
+    podcast: [
+      { kind: 'podcast', show: 'Founders' },
+      { kind: 'podcast', show: 'Lex Fridman Podcast' },
+    ],
+  };
+  const SOURCES_PATH = '/auth/me/journal-sources';
+  let saved;
+
+  const chipButton = (name) => screen.getByRole('button', { name });
+  const sourcesRequests = () =>
+    apiFetch.mock.calls.map(([path]) => path).filter((path) => path.startsWith(SOURCES_PATH));
+  const selectTopic = async (name) => {
+    await act(async () => {
+      fireEvent.click(chipButton(name));
+    });
+  };
+  const optionLabels = () => screen.getAllByRole('option').map((option) => option.textContent);
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    saved = SAVED;
+    apiFetch.mockReset();
+    apiFetch.mockImplementation(async (path) => {
+      const kind = new URLSearchParams(path.split('?')[1]).get('kind');
+      if (path.startsWith(SOURCES_PATH)) {
+        return { ok: true, json: async () => ({ sources: saved[kind] }) };
+      }
+      return { ok: true, json: async () => ({}) };
+    });
+    emitToast.mockReset();
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+    mockUseDemoMode.mockReturnValue({ demoMode: false, toggleDemoMode: vi.fn() });
+    mockUseJournalTopics.mockReturnValue(defaultTopicsValue);
+    global.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    };
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  test('the chevron opens the books already used, in the order the server sent them', async () => {
+    renderJournal();
+    await selectTopic('Books');
+
+    expect(sourcesRequests()).toEqual([`${SOURCES_PATH}?kind=book`]);
+    expect(screen.queryByRole('listbox')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show saved books' }));
+
+    expect(screen.getByRole('listbox', { name: 'Saved books' })).toBeTruthy();
+    expect(optionLabels()).toEqual([
+      'El Príncipe · Nicolás Maquiavelo',
+      'Meditations · Marcus Aurelius',
+    ]);
+  });
+
+  test('the chevron stays hidden until there is a saved Source of that kind', async () => {
+    saved = { book: SAVED.book, podcast: [] };
+    renderJournal();
+    await selectTopic('Podcasts');
+
+    expect(sourcesRequests()).toEqual([`${SOURCES_PATH}?kind=podcast`]);
+    expect(screen.queryByRole('button', { name: 'Show saved shows' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Show' })).toBeTruthy();
+
+    await selectTopic('Books');
+    expect(screen.getByRole('button', { name: 'Show saved books' })).toBeTruthy();
+  });
+
+  test('guests never ask for saved Sources and get no chevron', async () => {
+    mockUseAuth.mockReturnValue({ user: null, status: 'ready' });
+    renderJournal();
+    await selectTopic('Books');
+
+    expect(sourcesRequests()).toEqual([]);
+    expect(screen.queryByRole('button', { name: 'Show saved books' })).toBeNull();
+  });
+
+  test('picking a book fills title and author, overwriting both, and Complete sends them', async () => {
+    renderJournal();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Journal text' }), {
+      target: { value: 'On power.' },
+    });
+    await selectTopic('Books');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Title' }), { target: { value: 'Draft' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Author' }), { target: { value: 'Someone' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show saved books' }));
+    fireEvent.click(screen.getByRole('option', { name: /El Príncipe/ }));
+
+    expect(screen.getByRole('combobox', { name: 'Title' }).value).toBe('El Príncipe');
+    expect(screen.getByRole('textbox', { name: 'Author' }).value).toBe('Nicolás Maquiavelo');
+    expect(screen.queryByRole('listbox')).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'COMPLETE' }));
+    });
+    const posted = apiFetch.mock.calls.filter(([, options]) => options?.method === 'POST');
+    expect(posted).toEqual([
+      [
+        '/auth/me/journal-entries',
+        {
+          method: 'POST',
+          body: {
+            content: 'On power.',
+            topics: ['books'],
+            source: { title: 'El Príncipe', author: 'Nicolás Maquiavelo' },
+          },
+        },
+      ],
+    ]);
+  });
+
+  test('picking a show fills only the show and keeps the episode', async () => {
+    renderJournal();
+    await selectTopic('Podcasts');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Episode' }), { target: { value: '#312' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show saved shows' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Founders' }));
+
+    expect(screen.getByRole('combobox', { name: 'Show' }).value).toBe('Founders');
+    expect(screen.getByRole('textbox', { name: 'Episode' }).value).toBe('#312');
+  });
+
+  test('typing filters saved books by title or author, ignoring case and accents', async () => {
+    saved = {
+      ...SAVED,
+      book: [...SAVED.book, { kind: 'book', title: 'Discourses', author: 'Epictetus' }],
+    };
+    renderJournal();
+    await selectTopic('Books');
+    const title = screen.getByRole('combobox', { name: 'Title' });
+
+    fireEvent.change(title, { target: { value: 'PRINC' } });
+    expect(optionLabels()).toEqual(['El Príncipe · Nicolás Maquiavelo']);
+
+    fireEvent.change(title, { target: { value: 'aurel' } });
+    expect(optionLabels()).toEqual(['Meditations · Marcus Aurelius']);
+
+    fireEvent.change(title, { target: { value: 'nicolas' } });
+    expect(optionLabels()).toEqual(['El Príncipe · Nicolás Maquiavelo']);
+
+    fireEvent.change(title, { target: { value: 'Nothing like it' } });
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  test('typing filters saved shows by show name', async () => {
+    renderJournal();
+    await selectTopic('Podcasts');
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Show' }), { target: { value: 'fridman' } });
+
+    expect(optionLabels()).toEqual(['Lex Fridman Podcast']);
+  });
+
+  test('the chevron shows every saved book even after one was picked', async () => {
+    renderJournal();
+    await selectTopic('Books');
+    fireEvent.click(screen.getByRole('button', { name: 'Show saved books' }));
+    fireEvent.click(screen.getByRole('option', { name: /Meditations/ }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show saved books' }));
+
+    expect(optionLabels()).toHaveLength(2);
+  });
+
+  test('arrow keys move through the saved books and Enter picks the highlighted one', async () => {
+    renderJournal();
+    await selectTopic('Books');
+    const title = screen.getByRole('combobox', { name: 'Title' });
+    const highlighted = () =>
+      document.getElementById(title.getAttribute('aria-activedescendant'))?.textContent;
+
+    fireEvent.keyDown(title, { key: 'ArrowDown' });
+    expect(title.getAttribute('aria-expanded')).toBe('true');
+    expect(highlighted()).toBe('El Príncipe · Nicolás Maquiavelo');
+
+    fireEvent.keyDown(title, { key: 'ArrowDown' });
+    expect(highlighted()).toBe('Meditations · Marcus Aurelius');
+    fireEvent.keyDown(title, { key: 'ArrowDown' });
+    expect(highlighted()).toBe('El Príncipe · Nicolás Maquiavelo');
+    fireEvent.keyDown(title, { key: 'ArrowUp' });
+    expect(highlighted()).toBe('Meditations · Marcus Aurelius');
+
+    fireEvent.keyDown(title, { key: 'Enter' });
+
+    expect(title.value).toBe('Meditations');
+    expect(screen.getByRole('textbox', { name: 'Author' }).value).toBe('Marcus Aurelius');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(title.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('Escape closes the list and keeps what was typed', async () => {
+    renderJournal();
+    await selectTopic('Books');
+    const title = screen.getByRole('combobox', { name: 'Title' });
+    fireEvent.change(title, { target: { value: 'Med' } });
+    expect(screen.getByRole('listbox')).toBeTruthy();
+
+    fireEvent.keyDown(title, { key: 'Escape' });
+
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(title.value).toBe('Med');
+  });
+
+  test('tapping outside closes the list without picking', async () => {
+    renderJournal();
+    await selectTopic('Books');
+    fireEvent.click(screen.getByRole('button', { name: 'Show saved books' }));
+    expect(screen.getByRole('listbox')).toBeTruthy();
+
+    fireEvent.pointerDown(screen.getByRole('textbox', { name: 'Journal text' }));
+
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Title' }).value).toBe('');
+  });
+});

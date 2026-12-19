@@ -1,4 +1,5 @@
 import pool from '../db/db.js';
+import { withTransaction } from '../db/withTransaction.js';
 
 const mapRow = (row) => ({
   id: row.id,
@@ -7,8 +8,49 @@ const mapRow = (row) => ({
   createdAt: row.created_at,
 });
 
-export const createJournalEntry = async (userId, content, topics = [], db = pool) => {
-  const { rows } = await db.query(
+// `columns` maps each field to its column: a podcast's show is stored in `title`.
+// The episode belongs to one entry, not to the show, so it is not a saved field.
+export const SOURCE_KINDS = {
+  book: { topic: 'books', columns: { title: 'title', author: 'author' }, savedFields: ['title', 'author'] },
+  podcast: { topic: 'podcasts', columns: { show: 'title', episode: 'episode' }, savedFields: ['show'] },
+};
+
+const sourceToColumns = ({ kind, ...fields }) => {
+  const columns = { kind, title: null, author: null, episode: null };
+  for (const [field, column] of Object.entries(SOURCE_KINDS[kind].columns)) {
+    columns[column] = fields[field] ?? null;
+  }
+  return columns;
+};
+
+const columnsToSource = (columns) => {
+  const source = { kind: columns.kind };
+  for (const [field, column] of Object.entries(SOURCE_KINDS[columns.kind].columns)) {
+    source[field] = columns[column] ?? null;
+  }
+  return source;
+};
+
+export const mapJoinedRow = (row) => ({
+  ...mapRow(row),
+  source: row.source_kind
+    ? columnsToSource({
+        kind: row.source_kind,
+        title: row.source_title,
+        author: row.source_author,
+        episode: row.source_episode,
+      })
+    : null,
+});
+
+export const JOINED_SELECT = `SELECT e.id, e.content, e.topics, e.created_at,
+         s.kind AS source_kind, s.title AS source_title,
+         s.author AS source_author, s.episode AS source_episode
+  FROM journal_entries e
+  LEFT JOIN journal_entry_sources s ON s.entry_id = e.id`;
+
+const insertEntry = async (client, userId, content, topics) => {
+  const { rows } = await client.query(
     `INSERT INTO journal_entries (user_id, content, topics)
      VALUES ($1, $2, $3)
      RETURNING id, content, topics, created_at`,
@@ -17,38 +59,58 @@ export const createJournalEntry = async (userId, content, topics = [], db = pool
   return mapRow(rows[0]);
 };
 
+export const createJournalEntry = async (
+  userId,
+  content,
+  topics = [],
+  db = pool,
+  source = null,
+) => {
+  if (!source) {
+    return { ...(await insertEntry(db, userId, content, topics)), source: null };
+  }
+
+  const columns = sourceToColumns(source);
+  return withTransaction(db, async (client) => {
+    const entry = await insertEntry(client, userId, content, topics);
+    await client.query(
+      `INSERT INTO journal_entry_sources (entry_id, kind, title, author, episode)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [entry.id, columns.kind, columns.title, columns.author, columns.episode],
+    );
+    return { ...entry, source: columnsToSource(columns) };
+  });
+};
+
 export const listJournalEntriesForUser = async (userId, db = pool, filter = null) => {
   if (filter?.topic === 'meditations') {
     const { rows } = await db.query(
-      `SELECT id, content, topics, created_at
-       FROM journal_entries
-       WHERE user_id = $1 AND $2 = ANY(topics)
-       ORDER BY created_at DESC`,
+      `${JOINED_SELECT}
+       WHERE e.user_id = $1 AND $2 = ANY(e.topics)
+       ORDER BY e.created_at DESC`,
       [userId, 'meditations'],
     );
-    return rows.map(mapRow);
+    return rows.map(mapJoinedRow);
   }
 
   const { rows } = await db.query(
-    `SELECT id, content, topics, created_at
-     FROM journal_entries
-     WHERE user_id = $1
-     ORDER BY created_at DESC`,
+    `${JOINED_SELECT}
+     WHERE e.user_id = $1
+     ORDER BY e.created_at DESC`,
     [userId],
   );
-  return rows.map(mapRow);
+  return rows.map(mapJoinedRow);
 };
 
 /** The user's entries created in `[start, end)`, oldest first. */
 export const listJournalEntriesInWindowForUser = async (userId, start, end, db = pool) => {
   const { rows } = await db.query(
-    `SELECT id, content, topics, created_at
-     FROM journal_entries
-     WHERE user_id = $1 AND created_at >= $2 AND created_at < $3
-     ORDER BY created_at ASC`,
+    `${JOINED_SELECT}
+     WHERE e.user_id = $1 AND e.created_at >= $2 AND e.created_at < $3
+     ORDER BY e.created_at ASC`,
     [userId, start, end],
   );
-  return rows.map(mapRow);
+  return rows.map(mapJoinedRow);
 };
 
 export const deleteJournalEntryForUser = async (userId, entryId, db = pool) => {
@@ -61,13 +123,53 @@ export const deleteJournalEntryForUser = async (userId, entryId, db = pool) => {
   return rows[0]?.id ?? null;
 };
 
-export const updateJournalEntryTopicsForUser = async (userId, entryId, topics, db = pool) => {
+const foldText = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** One per title (or show), newest first; the most recent spelling and author win. */
+export const listSavedSourcesForUser = async (userId, kind, db = pool) => {
   const { rows } = await db.query(
-    `UPDATE journal_entries
-     SET topics = $3
-     WHERE id = $1 AND user_id = $2
-     RETURNING id, content, topics, created_at`,
-    [entryId, userId, topics],
+    `SELECT s.kind, s.title, s.author, s.episode
+     FROM journal_entry_sources s
+     JOIN journal_entries e ON e.id = s.entry_id
+     WHERE e.user_id = $1 AND s.kind = $2 AND s.title IS NOT NULL
+     ORDER BY e.created_at DESC`,
+    [userId, kind],
   );
-  return rows[0] ? mapRow(rows[0]) : null;
+
+  const byTitle = new Map();
+  for (const row of rows) {
+    const key = foldText(row.title);
+    if (byTitle.has(key)) continue;
+    const source = columnsToSource(row);
+    byTitle.set(
+      key,
+      Object.fromEntries(['kind', ...SOURCE_KINDS[kind].savedFields].map((field) => [field, source[field]])),
+    );
+  }
+  return [...byTitle.values()];
 };
+
+export const updateJournalEntryTopicsForUser = async (userId, entryId, topics, db = pool) =>
+  withTransaction(db, async (client) => {
+    const { rows } = await client.query(
+      `UPDATE journal_entries
+       SET topics = $3
+       WHERE id = $1 AND user_id = $2
+       RETURNING id, content, topics, created_at`,
+      [entryId, userId, topics],
+    );
+    if (!rows[0]) return null;
+
+    const { rows: sources } = await client.query(
+      `SELECT kind, title, author, episode
+       FROM journal_entry_sources
+       WHERE entry_id = $1`,
+      [entryId],
+    );
+    const source = sources[0];
+    if (source && !topics.includes(SOURCE_KINDS[source.kind].topic)) {
+      await client.query(`DELETE FROM journal_entry_sources WHERE entry_id = $1`, [entryId]);
+      return { ...mapRow(rows[0]), source: null };
+    }
+    return { ...mapRow(rows[0]), source: source ? columnsToSource(source) : null };
+  });

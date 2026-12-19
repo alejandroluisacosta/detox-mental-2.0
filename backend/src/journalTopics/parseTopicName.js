@@ -13,6 +13,9 @@ export const RESERVED_TOPIC_NAMES = [
   'preocupaciones',
   'meditations',
   'meditaciones',
+  'books',
+  'libros',
+  'podcasts',
   'private',
   'privado',
 ];
