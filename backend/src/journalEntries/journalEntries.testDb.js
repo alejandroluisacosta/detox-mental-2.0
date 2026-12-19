@@ -150,6 +150,23 @@ export const memoryJournalDb = ({
       return { rows: state.sources.filter((s) => s.entry_id === params[0]).map(clone) };
     }
 
+    if (
+      /^SELECT s\.kind, s\.title, s\.author, s\.episode FROM journal_entry_sources s JOIN journal_entries e ON e\.id = s\.entry_id WHERE e\.user_id = \$1 AND s\.kind = \$2 AND s\.title IS NOT NULL ORDER BY e\.created_at DESC$/.test(
+        text,
+      )
+    ) {
+      const [userId, kind] = params;
+      return {
+        rows: state.entries
+          .filter((e) => e.user_id === userId)
+          .sort((a, b) => b.created_at - a.created_at)
+          .flatMap((e) =>
+            state.sources.filter((s) => s.entry_id === e.id && s.kind === kind && s.title !== null),
+          )
+          .map(({ kind: k, title, author, episode }) => ({ kind: k, title, author, episode })),
+      };
+    }
+
     if (/^DELETE FROM journal_entry_sources WHERE entry_id = \$1$/.test(text)) {
       state.sources = state.sources.filter((s) => s.entry_id !== params[0]);
       return { rows: [] };

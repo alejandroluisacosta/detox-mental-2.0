@@ -4,6 +4,7 @@ import {
   listJournalEntriesInWindowForUser,
   deleteJournalEntryForUser,
   updateJournalEntryTopicsForUser,
+  listSavedSourcesForUser,
 } from './journalEntries.service.js';
 import pool from '../db/db.js';
 import { listCustomTopicsForUser } from '../journalTopics/journalTopics.service.js';
@@ -44,6 +45,8 @@ const SOURCE_KINDS = {
     foreign: ['title', 'author'],
   },
 };
+
+const SAVED_SOURCE_KINDS = Object.values(SOURCE_KINDS).map(({ kind }) => kind);
 
 const MAX_TOPICS = 3;
 // Bounds storage and the text each weekly summary sends to the model.
@@ -238,6 +241,22 @@ export const patchJournalEntryTopics = async (req, res) => {
   } catch (err) {
     console.error('[journal-entries PATCH]', err);
     return res.status(500).json({ message: journalMessage(locale, 'topicsUpdateFailed') });
+  }
+};
+
+export const getSavedSources = async (req, res) => {
+  const locale = localeFromRequest(req);
+  const kind = req.query?.kind;
+  if (!SAVED_SOURCE_KINDS.includes(kind)) {
+    return res.status(400).json({ message: journalMessage(locale, 'sourceKindInvalid') });
+  }
+
+  try {
+    const sources = await listSavedSourcesForUser(req.user.id, kind, req.db ?? pool);
+    return res.status(200).json({ sources });
+  } catch (err) {
+    console.error('[journal-sources GET]', err);
+    return res.status(500).json({ message: journalMessage(locale, 'sourcesLoadFailed') });
   }
 };
 

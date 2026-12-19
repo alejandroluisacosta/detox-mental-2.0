@@ -164,6 +164,13 @@ transaction, in `journal_entry_sources` (a podcast's show is stored in
 `source`: `{ kind: 'book', title, author }`,
 `{ kind: 'podcast', show, episode }` (empty fields `null`), or `null`.
 
+`GET /auth/me/journal-sources?kind=book|podcast` lists the user's saved Sources
+for the composer's dropdown. It is derived from their own `journal_entry_sources`
+rows (no table of its own), newest entry first, one per title or show compared
+without case or accents; the most recent spelling and author win. Books come
+back as `{ kind, title, author }` and shows as `{ kind, show }`. A Source with no
+title or show is left out, and deleting the last entry that used one drops it.
+
 Custom topics are listed, created, and renamed under `/auth/me/journal-topics`.
 A rename also rewrites matching strings in that user's `journal_entries.topics`.
 Entry `POST`/`PATCH` topic validation accepts the built-in slugs plus the

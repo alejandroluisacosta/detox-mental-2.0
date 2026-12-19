@@ -24,3 +24,8 @@ test('the journal memory endpoint rejects requests without a session', async () 
   const res = await requestWithoutSession('/auth/me/journal-memory');
   assert.equal(res.status, 401);
 });
+
+test('the saved sources endpoint rejects requests without a session', async () => {
+  const res = await requestWithoutSession('/auth/me/journal-sources?kind=book');
+  assert.equal(res.status, 401);
+});

@@ -17,7 +17,11 @@ import {
   sourceTopicOf,
   toggleJournalTopic,
 } from '../../utils/journalTopics.js';
-import { EMPTY_SOURCE_FIELDS, buildSourcePayload } from '../../utils/journalSource.js';
+import {
+  EMPTY_SOURCE_FIELDS,
+  buildSourcePayload,
+  fieldsFromSavedSource,
+} from '../../utils/journalSource.js';
 import { getTopicsFadeEdges } from '../../utils/journalTopicsFade.js';
 import {
   FIRST_REFLECTION_MAX_CHARS,
@@ -64,6 +68,7 @@ const Journal = () => {
   const [text, setText] = useState('');
   const [selectedTopics, setSelectedTopics] = useState([]);
   const [sourceFields, setSourceFields] = useState(EMPTY_SOURCE_FIELDS);
+  const [savedSources, setSavedSources] = useState({ kind: null, sources: [] });
   const [saving, setSaving] = useState(false);
   const [showGuestModal, setShowGuestModal] = useState(false);
   const [imageFile, setImageFile] = useState(null);
@@ -89,6 +94,7 @@ const Journal = () => {
   const guestCharCount = text.trim().length;
   const canRequestReflection = guestCharCount >= FIRST_REFLECTION_MIN_CHARS;
   const sourceTopic = sourceTopicOf(selectedTopics);
+  const sourceKind = sourceTopic && (sourceTopic === 'books' ? 'book' : 'podcast');
 
   const resizeTextarea = () => {
     const el = textareaRef.current;
@@ -143,6 +149,25 @@ const Journal = () => {
   }, [status, userId]);
 
   useEffect(() => {
+    if (status !== 'ready' || !userId || !sourceKind) return undefined;
+    let cancelled = false;
+    const loadSavedSources = async () => {
+      try {
+        const res = await apiFetch(`/auth/me/journal-sources?kind=${sourceKind}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled) setSavedSources({ kind: sourceKind, sources: data?.sources ?? [] });
+      } catch {
+        // Without the list the field is still free text.
+      }
+    };
+    loadSavedSources();
+    return () => {
+      cancelled = true;
+    };
+  }, [status, userId, sourceKind]);
+
+  useEffect(() => {
     const el = topicsRef.current;
     if (!el) return undefined;
 
@@ -179,6 +204,9 @@ const Journal = () => {
 
   const updateSourceField = (name, value) =>
     setSourceFields((prev) => ({ ...prev, [name]: value }));
+
+  const pickSavedSource = (source) =>
+    setSourceFields((prev) => ({ ...prev, ...fieldsFromSavedSource(source) }));
 
   const handleTopicHold = (topic) => {
     if (!canManageTopics) return;
@@ -493,9 +521,11 @@ const Journal = () => {
           {sourceTopic && (
             <JournalSourcePage
               key={sourceTopic}
-              kind={sourceTopic === 'books' ? 'book' : 'podcast'}
+              kind={sourceKind}
               values={sourceFields}
               onChange={updateSourceField}
+              savedSources={savedSources.kind === sourceKind ? savedSources.sources : []}
+              onPickSaved={pickSavedSource}
               autoFocus={!text.trim()}
               disabled={busy}
             />
