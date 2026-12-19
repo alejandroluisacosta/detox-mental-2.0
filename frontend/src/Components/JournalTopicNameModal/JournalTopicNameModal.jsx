@@ -12,6 +12,7 @@ const JournalTopicNameModal = ({
   existingNames = [],
   onClose,
   onSave,
+  onDelete,
   saving,
 }) => {
   const { t } = useLocale();
@@ -102,6 +103,16 @@ const JournalTopicNameModal = ({
           >
             {saving ? t('journal.topicSaving') : submitLabel}
           </button>
+          {onDelete ? (
+            <button
+              type="button"
+              className="journal-topic-name-modal__button journal-topic-name-modal__button--secondary"
+              onClick={onDelete}
+              disabled={saving}
+            >
+              {t('journal.topicDelete')}
+            </button>
+          ) : null}
           <button
             type="button"
             className="journal-topic-name-modal__button journal-topic-name-modal__button--secondary"

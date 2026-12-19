@@ -19,6 +19,15 @@ export const JournalTopicsProvider = ({ children }) => {
   const [customTopics, setCustomTopics] = useState([]);
   const [status, setStatus] = useState('idle');
 
+  const refreshTopics = useCallback(async () => {
+    if (!user) return undefined;
+    const res = await apiFetch('/auth/me/journal-topics');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !Array.isArray(data.topics)) return undefined;
+    setCustomTopics(data.topics);
+    return data.topics;
+  }, [user]);
+
   const loadTopics = useCallback(async () => {
     if (!user) {
       setCustomTopics([]);
@@ -92,6 +101,20 @@ export const JournalTopicsProvider = ({ children }) => {
     [t],
   );
 
+  const deleteTopic = useCallback(
+    async (topicId) => {
+      const res = await apiFetch(`/auth/me/journal-topics/${topicId}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.message || t('journal.topicDeleteFailed'));
+      }
+      setCustomTopics((prev) => prev.filter((item) => item.id !== topicId));
+    },
+    [t],
+  );
+
   const value = useMemo(
     () => ({
       customTopics,
@@ -99,8 +122,10 @@ export const JournalTopicsProvider = ({ children }) => {
       status,
       createTopic,
       renameTopic,
+      deleteTopic,
+      refreshTopics,
     }),
-    [allTopics, createTopic, customTopics, renameTopic, status],
+    [allTopics, createTopic, customTopics, deleteTopic, refreshTopics, renameTopic, status],
   );
 
   return (

@@ -59,9 +59,14 @@ vi.mock('../../Components/CloseIcon/CloseIcon.jsx', () => ({
 }));
 
 vi.mock('../../Components/JournalTopicNameModal/JournalTopicNameModal.jsx', () => ({
-  default: ({ title, initialName }) => (
+  default: ({ title, initialName, onDelete }) => (
     <div role="dialog" aria-label={title}>
       <span>{initialName}</span>
+      {onDelete ? (
+        <button type="button" onClick={onDelete}>
+          Delete
+        </button>
+      ) : null}
     </div>
   ),
 }));
@@ -75,6 +80,8 @@ const defaultTopicsValue = {
   status: 'ready',
   createTopic: vi.fn(),
   renameTopic: vi.fn(),
+  deleteTopic: vi.fn(),
+  refreshTopics: vi.fn(),
 };
 
 const renderJournal = (locale = 'en', { onboardingSeen = true } = {}) => {
@@ -283,6 +290,144 @@ describe('Journal custom topics', () => {
 
     expect(emitToast).toHaveBeenCalledWith('Built-in topics cannot be renamed.');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('Journal delete custom topic', () => {
+  const familyTopics = (entryCount, overrides = {}) => ({
+    ...defaultTopicsValue,
+    customTopics: [{ id: 't1', name: 'Family', entryCount }],
+    allTopics: [...JOURNAL_TOPIC_IDS, 'Family'],
+    deleteTopic: vi.fn().mockResolvedValue(undefined),
+    refreshTopics: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  });
+
+  const openRename = () => {
+    act(() => {
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Family' }));
+      vi.advanceTimersByTime(500);
+    });
+  };
+
+  const clickDelete = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    });
+  };
+
+  beforeEach(() => {
+    mockUseAuth.mockReset();
+    mockUseDemoMode.mockReset();
+    mockUseJournalTopics.mockReset();
+    emitToast.mockReset();
+    mockUseDemoMode.mockReturnValue({ demoMode: false, toggleDemoMode: vi.fn() });
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+    global.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    };
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  test('the create modal has no delete button', () => {
+    mockUseJournalTopics.mockReturnValue(familyTopics(1));
+    renderJournal();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add topic' }));
+
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+
+  test.each([
+    [3, '3 entries will lose this topic. The entries are kept.'],
+    [1, '1 entry will lose this topic. The entries are kept.'],
+    [0, 'No entries use this topic.'],
+  ])('confirm modal for %i entries says: %s', async (count, text) => {
+    mockUseJournalTopics.mockReturnValue(familyTopics(count));
+    renderJournal();
+    openRename();
+
+    await clickDelete();
+
+    const dialog = screen.getByRole('dialog', { name: 'Delete topic?' });
+    expect(dialog.textContent).toContain(text);
+  });
+
+  test('uses the refreshed entry count in the confirm modal', async () => {
+    mockUseJournalTopics.mockReturnValue(
+      familyTopics(1, {
+        refreshTopics: vi.fn().mockResolvedValue([{ id: 't1', name: 'Family', entryCount: 4 }]),
+      }),
+    );
+    renderJournal();
+    openRename();
+
+    await clickDelete();
+
+    expect(screen.getByRole('dialog', { name: 'Delete topic?' }).textContent).toContain(
+      '4 entries will lose this topic.',
+    );
+  });
+
+  test('cancelling the confirm modal deletes nothing', async () => {
+    const value = familyTopics(3);
+    mockUseJournalTopics.mockReturnValue(value);
+    renderJournal();
+    openRename();
+    await clickDelete();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(value.deleteTopic).not.toHaveBeenCalled();
+  });
+
+  test('confirming deletes the topic, closes the modals and deselects it', async () => {
+    const value = familyTopics(3);
+    mockUseJournalTopics.mockReturnValue(value);
+    renderJournal();
+    fireEvent.click(screen.getByRole('button', { name: 'Family' }));
+    expect(screen.getByRole('button', { name: 'Family' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    openRename();
+    await clickDelete();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete topic' }));
+    });
+
+    expect(value.deleteTopic).toHaveBeenCalledWith('t1');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Family' }).getAttribute('aria-pressed')).toBe(
+      'false',
+    );
+    expect(emitToast).toHaveBeenCalledWith('Topic deleted.');
+  });
+
+  test('keeps the confirm modal open and toasts when the delete fails', async () => {
+    mockUseJournalTopics.mockReturnValue(
+      familyTopics(3, {
+        deleteTopic: vi.fn().mockRejectedValue(new Error('Could not delete the topic.')),
+      }),
+    );
+    renderJournal();
+    openRename();
+    await clickDelete();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete topic' }));
+    });
+
+    expect(emitToast).toHaveBeenCalledWith('Could not delete the topic.');
+    expect(screen.getByRole('dialog', { name: 'Delete topic?' })).toBeTruthy();
   });
 });
 
