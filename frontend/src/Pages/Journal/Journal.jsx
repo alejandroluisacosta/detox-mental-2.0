@@ -31,7 +31,7 @@ import {
   writeMemorySeenDate,
 } from '../../utils/journalMemory.js';
 import JournalConfirmModal from '../../Components/JournalConfirmModal/JournalConfirmModal.jsx';
-import { JournalSourceEditor } from '../../Components/JournalSourcePage/JournalSourcePage.jsx';
+import JournalSourcePage from '../../Components/JournalSourcePage/JournalSourcePage.jsx';
 import JournalImageSourceSheet from '../../Components/JournalImageSourceSheet/JournalImageSourceSheet.jsx';
 import JournalTopicNameModal from '../../Components/JournalTopicNameModal/JournalTopicNameModal.jsx';
 import OnboardingHelpButton from '../../Components/OnboardingHelpButton/OnboardingHelpButton.jsx';
@@ -491,9 +491,9 @@ const Journal = () => {
           </div>
 
           {sourceTopic && (
-            <JournalSourceEditor
+            <JournalSourcePage
               key={sourceTopic}
-              topic={sourceTopic}
+              kind={sourceTopic === 'books' ? 'book' : 'podcast'}
               values={sourceFields}
               onChange={updateSourceField}
               autoFocus={!text.trim()}

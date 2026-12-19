@@ -9,7 +9,7 @@ import { apiFetch } from '../../api/client.js';
 import { getDemoEntries } from '../../data/demoJournal.js';
 import { emitToast } from '../../lib/toastBus.js';
 import { formatLocaleDate } from '../../utils/locale.js';
-import { JournalSourceView } from '../../Components/JournalSourcePage/JournalSourcePage.jsx';
+import JournalSourcePage from '../../Components/JournalSourcePage/JournalSourcePage.jsx';
 import JournalConfirmModal from '../../Components/JournalConfirmModal/JournalConfirmModal.jsx';
 import JournalTopicsModal from '../../Components/JournalTopicsModal/JournalTopicsModal.jsx';
 import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
@@ -302,7 +302,9 @@ const JournalHistory = () => {
                       ))}
                     </ul>
                   )}
-                  {entry.source && <JournalSourceView source={entry.source} />}
+                  {entry.source && (
+                    <JournalSourcePage kind={entry.source.kind} values={entry.source} readOnly />
+                  )}
                   {expandable ? (
                     <p
                       className="journal-history__excerpt journal-history__excerpt--toggleable"
