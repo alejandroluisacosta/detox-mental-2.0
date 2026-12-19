@@ -15,14 +15,6 @@ const KINDS = {
   },
 };
 
-/**
- * The Source title page of a `kind` ('book' or 'podcast') entry. `values` holds
- * the fields by API name (title/author or show/episode).
- *
- * Editable by default, under the composer chips: remount it (key by topic) to
- * start from a clean page; `autoFocus` only takes effect on mount. With
- * `readOnly` it is History's view, and empty lines are left out.
- */
 const JournalSourcePage = ({ kind, values, readOnly = false, onChange, autoFocus, disabled }) => {
   const { t } = useLocale();
   const { kicker, main, second, byline } = KINDS[kind];

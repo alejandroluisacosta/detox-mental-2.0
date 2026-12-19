@@ -90,11 +90,6 @@ const parseTopics = async (raw, locale, userId, db) => {
   return { ok: true, topics };
 };
 
-/**
- * Validates the optional `source` of a new entry against its topics. Returns
- * `{ ok: true, source }` where `source` is null (nothing to store) or the API
- * shape: `{ kind: 'book', title, author }` or `{ kind: 'podcast', show, episode }`.
- */
 const parseSource = (raw, topics, locale) => {
   if (raw === undefined || raw === null) return { ok: true, source: null };
 
