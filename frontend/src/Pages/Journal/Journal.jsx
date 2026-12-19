@@ -11,12 +11,12 @@ import {
   prepareImageForUpload,
   MAX_UPLOAD_BYTES,
 } from '../../utils/journalImage.js';
+import { MAX_CUSTOM_JOURNAL_TOPICS } from '../../data/journalTopics.js';
 import {
-  MAX_CUSTOM_JOURNAL_TOPICS,
   canSelectJournalTopic,
   sourceTopicOf,
   toggleJournalTopic,
-} from '../../data/journalTopics.js';
+} from '../../utils/journalTopics.js';
 import { EMPTY_SOURCE_FIELDS, buildSourcePayload } from '../../utils/journalSource.js';
 import { getTopicsFadeEdges } from '../../utils/journalTopicsFade.js';
 import {

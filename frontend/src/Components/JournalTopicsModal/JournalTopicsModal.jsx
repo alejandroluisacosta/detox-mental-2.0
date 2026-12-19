@@ -2,11 +2,8 @@ import { useEffect, useState } from 'react';
 import CloseIcon from '../CloseIcon/CloseIcon.jsx';
 import { useLocale } from '../../Context/LocaleContext.jsx';
 import { useJournalTopics } from '../../Context/JournalTopicsContext.jsx';
-import {
-  MAX_JOURNAL_TOPICS,
-  canSelectJournalTopic,
-  toggleJournalTopic,
-} from '../../data/journalTopics.js';
+import { MAX_JOURNAL_TOPICS } from '../../data/journalTopics.js';
+import { canSelectJournalTopic, toggleJournalTopic } from '../../utils/journalTopics.js';
 import './JournalTopicsModal.css';
 
 const JournalTopicsModal = ({ initialTopics, onClose, onSave, saving }) => {
