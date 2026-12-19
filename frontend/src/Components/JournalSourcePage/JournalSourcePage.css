@@ -83,7 +83,7 @@ input.journal-source-page__byline-input:focus-visible {
 
 .journal-source-page__rule {
   width: 40px;
-  margin: 10px 0 2px;
+  margin: 10px 0;
   border: 0;
   border-top: 1.5px solid var(--light-brown);
 }
