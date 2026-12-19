@@ -32,7 +32,7 @@ export const ALLOWED_JOURNAL_TOPICS = [
 const MAX_SOURCE_TITLE_CHARS = 120;
 const MAX_SOURCE_PERSON_CHARS = 80;
 
-// Fields a Source of each kind accepts, with their limits and storage column.
+// Fields a Source of each kind accepts, with their limits.
 const SOURCE_KINDS = {
   books: {
     kind: 'book',
@@ -92,8 +92,8 @@ const parseTopics = async (raw, locale, userId, db) => {
 
 /**
  * Validates the optional `source` of a new entry against its topics. Returns
- * `{ ok: true, source }` where `source` is null (nothing to store) or
- * `{ kind, title, author, episode }` ready for storage.
+ * `{ ok: true, source }` where `source` is null (nothing to store) or the API
+ * shape: `{ kind: 'book', title, author }` or `{ kind: 'podcast', show, episode }`.
  */
 const parseSource = (raw, topics, locale) => {
   if (raw === undefined || raw === null) return { ok: true, source: null };
@@ -126,13 +126,7 @@ const parseSource = (raw, topics, locale) => {
     return { ok: true, source: null };
   }
 
-  return {
-    ok: true,
-    source:
-      config.kind === 'book'
-        ? { kind: 'book', title: values.title, author: values.author, episode: null }
-        : { kind: 'podcast', title: values.show, author: null, episode: values.episode },
-  };
+  return { ok: true, source: { kind: config.kind, ...values } };
 };
 
 export const getJournalEntries = async (req, res) => {

@@ -8,16 +8,35 @@ const mapRow = (row) => ({
   createdAt: row.created_at,
 });
 
-// A Source is stored as { kind, title, author, episode }: a podcast's show lives in `title`.
-const mapSource = ({ kind, title, author, episode }) =>
-  kind === 'podcast'
-    ? { kind, show: title ?? null, episode: episode ?? null }
-    : { kind, title: title ?? null, author: author ?? null };
+// The storage column behind each API field of a Source, per kind. A Source row
+// has `title`, `author` and `episode`; a podcast's show lives in `title`.
+const SOURCE_COLUMNS = {
+  book: { title: 'title', author: 'author' },
+  podcast: { show: 'title', episode: 'episode' },
+};
+
+/** API Source (`{ kind, ...fields }`) to its `journal_entry_sources` columns. */
+const sourceToColumns = ({ kind, ...fields }) => {
+  const columns = { kind, title: null, author: null, episode: null };
+  for (const [field, column] of Object.entries(SOURCE_COLUMNS[kind])) {
+    columns[column] = fields[field] ?? null;
+  }
+  return columns;
+};
+
+/** `journal_entry_sources` columns back to the API Source of their kind. */
+const columnsToSource = (columns) => {
+  const source = { kind: columns.kind };
+  for (const [field, column] of Object.entries(SOURCE_COLUMNS[columns.kind])) {
+    source[field] = columns[column] ?? null;
+  }
+  return source;
+};
 
 const mapJoinedRow = (row) => ({
   ...mapRow(row),
   source: row.source_kind
-    ? mapSource({
+    ? columnsToSource({
         kind: row.source_kind,
         title: row.source_title,
         author: row.source_author,
@@ -43,8 +62,9 @@ const insertEntry = async (client, userId, content, topics) => {
 };
 
 /**
- * Saves an entry. With `source` ({ kind, title, author, episode }) the entry and
- * its Source are inserted in one transaction.
+ * Saves an entry. With `source` (`{ kind: 'book', title, author }` or
+ * `{ kind: 'podcast', show, episode }`) the entry and its Source are inserted
+ * in one transaction.
  */
 export const createJournalEntry = async (
   userId,
@@ -57,14 +77,15 @@ export const createJournalEntry = async (
     return { ...(await insertEntry(db, userId, content, topics)), source: null };
   }
 
+  const columns = sourceToColumns(source);
   return withTransaction(db, async (client) => {
     const entry = await insertEntry(client, userId, content, topics);
     await client.query(
       `INSERT INTO journal_entry_sources (entry_id, kind, title, author, episode)
        VALUES ($1, $2, $3, $4, $5)`,
-      [entry.id, source.kind, source.title ?? null, source.author ?? null, source.episode ?? null],
+      [entry.id, columns.kind, columns.title, columns.author, columns.episode],
     );
-    return { ...entry, source: mapSource(source) };
+    return { ...entry, source: columnsToSource(columns) };
   });
 };
 
@@ -124,5 +145,5 @@ export const updateJournalEntryTopicsForUser = async (userId, entryId, topics, d
      WHERE entry_id = $1`,
     [entryId],
   );
-  return { ...mapRow(rows[0]), source: sources[0] ? mapSource(sources[0]) : null };
+  return { ...mapRow(rows[0]), source: sources[0] ? columnsToSource(sources[0]) : null };
 };
