@@ -4,6 +4,7 @@ import {
   deleteJournalEntry,
   getJournalEntries,
   getJournalMemory,
+  getSavedSources,
   patchJournalEntryTopics,
   postJournalEntry,
 } from './journalEntries.controller.js';
@@ -373,4 +374,166 @@ test('"On this day" entries come back with their Source, or null, and never anot
     ],
   );
   assert.doesNotMatch(JSON.stringify(res.body), /Secret Book/);
+});
+
+const savedSources = async (db, userId, query) => {
+  const res = mockRes();
+  await getSavedSources(
+    { user: { id: userId }, db, query, headers: { 'accept-language': 'en' } },
+    res,
+  );
+  return res;
+};
+
+const book = (title, author = null) => ({ kind: 'book', title, author, episode: null });
+const podcast = (show, episode = null) => ({ kind: 'podcast', title: show, author: null, episode });
+
+test('saved books come from the user\'s own entries, most recently used first', async () => {
+  const db = memoryJournalDb();
+  db.seedEntry({
+    userId: USER_A,
+    topics: ['books'],
+    source: book('Meditations', 'Marcus Aurelius'),
+    createdAt: '2026-11-01T10:00:00.000Z',
+  });
+  db.seedEntry({
+    userId: USER_A,
+    topics: ['books'],
+    source: book('Antifragile', 'Nassim Taleb'),
+    createdAt: '2026-11-20T10:00:00.000Z',
+  });
+
+  const res = await savedSources(db, USER_A, { kind: 'book' });
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body.sources, [
+    { kind: 'book', title: 'Antifragile', author: 'Nassim Taleb' },
+    { kind: 'book', title: 'Meditations', author: 'Marcus Aurelius' },
+  ]);
+});
+
+test('saved books with the same title, ignoring case and accents, merge into the most recent one', async () => {
+  const db = memoryJournalDb();
+  db.seedEntry({
+    userId: USER_A,
+    topics: ['books'],
+    source: book('El Príncipe', null),
+    createdAt: '2026-11-01T10:00:00.000Z',
+  });
+  db.seedEntry({
+    userId: USER_A,
+    topics: ['books'],
+    source: book('Meditations', 'Marcus'),
+    createdAt: '2026-11-05T10:00:00.000Z',
+  });
+  db.seedEntry({
+    userId: USER_A,
+    topics: ['books'],
+    source: book('el principe', 'Maquiavelo'),
+    createdAt: '2026-11-10T10:00:00.000Z',
+  });
+  db.seedEntry({
+    userId: USER_A,
+    topics: ['books'],
+    source: book('MEDITATIONS', 'Marcus Aurelius'),
+    createdAt: '2026-11-03T10:00:00.000Z',
+  });
+
+  const res = await savedSources(db, USER_A, { kind: 'book' });
+
+  assert.deepEqual(res.body.sources, [
+    { kind: 'book', title: 'el principe', author: 'Maquiavelo' },
+    { kind: 'book', title: 'Meditations', author: 'Marcus' },
+  ]);
+});
+
+test('saved shows merge by show and come back without an episode', async () => {
+  const db = memoryJournalDb();
+  db.seedEntry({
+    userId: USER_A,
+    topics: ['podcasts'],
+    source: podcast('Founders', '#311'),
+    createdAt: '2026-11-01T10:00:00.000Z',
+  });
+  db.seedEntry({
+    userId: USER_A,
+    topics: ['podcasts'],
+    source: podcast('Lex Fridman', '#400'),
+    createdAt: '2026-11-02T10:00:00.000Z',
+  });
+  db.seedEntry({
+    userId: USER_A,
+    topics: ['podcasts'],
+    source: podcast('founders', '#312'),
+    createdAt: '2026-11-03T10:00:00.000Z',
+  });
+
+  const res = await savedSources(db, USER_A, { kind: 'podcast' });
+
+  assert.deepEqual(res.body.sources, [
+    { kind: 'podcast', show: 'founders' },
+    { kind: 'podcast', show: 'Lex Fridman' },
+  ]);
+});
+
+test('a Source without a title or show is not offered', async () => {
+  const db = memoryJournalDb();
+  db.seedEntry({ userId: USER_A, topics: ['books'], source: book(null, 'Seneca') });
+  db.seedEntry({ userId: USER_A, topics: ['podcasts'], source: podcast(null, '#5') });
+
+  const books = await savedSources(db, USER_A, { kind: 'book' });
+  const shows = await savedSources(db, USER_A, { kind: 'podcast' });
+
+  assert.equal(books.statusCode, 200);
+  assert.deepEqual(books.body.sources, []);
+  assert.deepEqual(shows.body.sources, []);
+});
+
+test("user A never sees user B's saved Sources, nor the other kind's", async () => {
+  const db = memoryJournalDb();
+  db.seedEntry({ userId: USER_B, topics: ['books'], source: book('Secret Book', 'B') });
+  db.seedEntry({ userId: USER_B, topics: ['podcasts'], source: podcast('Secret Show') });
+  db.seedEntry({ userId: USER_A, topics: ['podcasts'], source: podcast('Founders') });
+
+  const books = await savedSources(db, USER_A, { kind: 'book' });
+  const shows = await savedSources(db, USER_A, { kind: 'podcast' });
+
+  assert.deepEqual(books.body.sources, []);
+  assert.deepEqual(shows.body.sources, [{ kind: 'podcast', show: 'Founders' }]);
+  assert.doesNotMatch(JSON.stringify([books.body, shows.body]), /Secret/);
+});
+
+test('deleting the last entry that used a book removes it from the saved books', async () => {
+  const db = memoryJournalDb();
+  const older = db.seedEntry({
+    userId: USER_A,
+    topics: ['books'],
+    source: book('Meditations', 'Marcus Aurelius'),
+    createdAt: '2026-11-01T10:00:00.000Z',
+  });
+  const newer = db.seedEntry({
+    userId: USER_A,
+    topics: ['books'],
+    source: book('meditations', 'Marcus'),
+    createdAt: '2026-11-02T10:00:00.000Z',
+  });
+
+  await remove(db, USER_A, newer);
+  const afterOne = await savedSources(db, USER_A, { kind: 'book' });
+  await remove(db, USER_A, older);
+  const afterBoth = await savedSources(db, USER_A, { kind: 'book' });
+
+  assert.deepEqual(afterOne.body.sources, [
+    { kind: 'book', title: 'Meditations', author: 'Marcus Aurelius' },
+  ]);
+  assert.deepEqual(afterBoth.body.sources, []);
+});
+
+test('saved Sources need kind book or podcast', async () => {
+  const db = memoryJournalDb();
+
+  for (const query of [{}, { kind: 'books' }, { kind: 'movie' }, { kind: ['book'] }]) {
+    const res = await savedSources(db, USER_A, query);
+    assert.equal(res.statusCode, 400, JSON.stringify(query));
+  }
 });

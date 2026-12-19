@@ -7,6 +7,7 @@ import {
 import {
   getJournalEntries,
   getJournalMemory,
+  getSavedSources,
   postJournalEntry,
   deleteJournalEntry,
   patchJournalEntryTopics,
@@ -51,6 +52,7 @@ router.post('/me/journal-entries', requireAuth, postJournalEntry);
 router.delete('/me/journal-entries/:id', requireAuth, deleteJournalEntry);
 router.patch('/me/journal-entries/:id', requireAuth, patchJournalEntryTopics);
 router.get('/me/journal-memory', requireAuth, getJournalMemory);
+router.get('/me/journal-sources', requireAuth, getSavedSources);
 router.get(
   '/me/journal-meditation-front-matter',
   requireAuth,

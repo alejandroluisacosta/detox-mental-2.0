@@ -139,3 +139,32 @@ export const updateJournalEntryTopicsForUser = async (userId, entryId, topics, d
   );
   return { ...mapRow(rows[0]), source: sources[0] ? columnsToSource(sources[0]) : null };
 };
+
+// The episode belongs to one entry, not to the show, so it is not offered again.
+const SAVED_SOURCE_FIELDS = { book: ['title', 'author'], podcast: ['show'] };
+
+const foldText = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** One per title (or show), newest first; the most recent spelling and author win. */
+export const listSavedSourcesForUser = async (userId, kind, db = pool) => {
+  const { rows } = await db.query(
+    `SELECT s.kind, s.title, s.author, s.episode
+     FROM journal_entry_sources s
+     JOIN journal_entries e ON e.id = s.entry_id
+     WHERE e.user_id = $1 AND s.kind = $2 AND s.title IS NOT NULL
+     ORDER BY e.created_at DESC`,
+    [userId, kind],
+  );
+
+  const byTitle = new Map();
+  for (const row of rows) {
+    const key = foldText(row.title);
+    if (byTitle.has(key)) continue;
+    const source = columnsToSource(row);
+    byTitle.set(
+      key,
+      Object.fromEntries(['kind', ...SAVED_SOURCE_FIELDS[kind]].map((field) => [field, source[field]])),
+    );
+  }
+  return [...byTitle.values()];
+};
