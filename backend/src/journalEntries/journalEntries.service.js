@@ -8,15 +8,16 @@ const mapRow = (row) => ({
   createdAt: row.created_at,
 });
 
-// A podcast's show is stored in the `title` column.
-const SOURCE_COLUMNS = {
-  book: { title: 'title', author: 'author' },
-  podcast: { show: 'title', episode: 'episode' },
+// `columns` maps each field to its column: a podcast's show is stored in `title`.
+// The episode belongs to one entry, not to the show, so it is not a saved field.
+export const SOURCE_KINDS = {
+  book: { topic: 'books', columns: { title: 'title', author: 'author' }, savedFields: ['title', 'author'] },
+  podcast: { topic: 'podcasts', columns: { show: 'title', episode: 'episode' }, savedFields: ['show'] },
 };
 
 const sourceToColumns = ({ kind, ...fields }) => {
   const columns = { kind, title: null, author: null, episode: null };
-  for (const [field, column] of Object.entries(SOURCE_COLUMNS[kind])) {
+  for (const [field, column] of Object.entries(SOURCE_KINDS[kind].columns)) {
     columns[column] = fields[field] ?? null;
   }
   return columns;
@@ -24,7 +25,7 @@ const sourceToColumns = ({ kind, ...fields }) => {
 
 const columnsToSource = (columns) => {
   const source = { kind: columns.kind };
-  for (const [field, column] of Object.entries(SOURCE_COLUMNS[columns.kind])) {
+  for (const [field, column] of Object.entries(SOURCE_KINDS[columns.kind].columns)) {
     source[field] = columns[column] ?? null;
   }
   return source;
@@ -122,9 +123,6 @@ export const deleteJournalEntryForUser = async (userId, entryId, db = pool) => {
   return rows[0]?.id ?? null;
 };
 
-// The episode belongs to one entry, not to the show, so it is not offered again.
-const SAVED_SOURCE_FIELDS = { book: ['title', 'author'], podcast: ['show'] };
-
 const foldText = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /** One per title (or show), newest first; the most recent spelling and author win. */
@@ -145,13 +143,11 @@ export const listSavedSourcesForUser = async (userId, kind, db = pool) => {
     const source = columnsToSource(row);
     byTitle.set(
       key,
-      Object.fromEntries(['kind', ...SAVED_SOURCE_FIELDS[kind]].map((field) => [field, source[field]])),
+      Object.fromEntries(['kind', ...SOURCE_KINDS[kind].savedFields].map((field) => [field, source[field]])),
     );
   }
   return [...byTitle.values()];
 };
-
-const SOURCE_TOPIC = { book: 'books', podcast: 'podcasts' };
 
 export const updateJournalEntryTopicsForUser = async (userId, entryId, topics, db = pool) =>
   withTransaction(db, async (client) => {
@@ -171,7 +167,7 @@ export const updateJournalEntryTopicsForUser = async (userId, entryId, topics, d
       [entryId],
     );
     const source = sources[0];
-    if (source && !topics.includes(SOURCE_TOPIC[source.kind])) {
+    if (source && !topics.includes(SOURCE_KINDS[source.kind].topic)) {
       await client.query(`DELETE FROM journal_entry_sources WHERE entry_id = $1`, [entryId]);
       return { ...mapRow(rows[0]), source: null };
     }
