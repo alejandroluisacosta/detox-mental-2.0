@@ -74,8 +74,17 @@ describe('JournalTopicsProvider deleteTopic', () => {
     expect(sent.url).toMatch(/\/auth\/me\/journal-topics\/t1$/);
   });
 
-  test('keeps the topic when the server rejects the delete', async () => {
+  test('drops a topic the server no longer has when the delete returns 404', async () => {
     deleteStatus = 404;
+    await screen.findByText('Family');
+
+    fireEvent.click(screen.getByRole('button', { name: 'delete t1' }));
+
+    await waitFor(() => expect(screen.queryByText('Family')).toBeNull());
+  });
+
+  test('keeps the topic when the server fails the delete', async () => {
+    deleteStatus = 500;
     await screen.findByText('Family');
 
     fireEvent.click(screen.getByRole('button', { name: 'delete t1' }));

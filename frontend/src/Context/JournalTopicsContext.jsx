@@ -103,10 +103,11 @@ export const JournalTopicsProvider = ({ children }) => {
 
   const deleteTopic = useCallback(
     async (topicId) => {
-      const res = await apiFetch(`/auth/me/journal-topics/${topicId}`, {
+      const res = await apiFetch(`/auth/me/journal-topics/${encodeURIComponent(topicId)}`, {
         method: 'DELETE',
       });
-      if (!res.ok) {
+      // 404: already deleted elsewhere, so the end state is what the user wanted.
+      if (!res.ok && res.status !== 404) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.message || t('journal.topicDeleteFailed'));
       }

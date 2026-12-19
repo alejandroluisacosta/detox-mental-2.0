@@ -20,7 +20,7 @@ const nameError = (locale, messageKey) =>
 export const getCustomTopics = async (req, res) => {
   const locale = localeFromRequest(req);
   try {
-    const topics = await listCustomTopicsWithEntryCounts(req.user.id, req.db);
+    const topics = await listCustomTopicsWithEntryCounts(req.user.id, req.db ?? pool);
     return res.status(200).json({ topics });
   } catch (err) {
     console.error('[journal-topics GET]', err);

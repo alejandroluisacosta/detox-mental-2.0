@@ -283,6 +283,7 @@ const Journal = () => {
     const current = topics.find((item) => item.id === id);
     if (!current) {
       setTopicModal(null);
+      emitToast(t('journal.topicDeleteFailed'));
       return;
     }
     setTopicModal(null);
