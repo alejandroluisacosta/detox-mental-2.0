@@ -183,6 +183,9 @@ export const en = {
   'history.topicsSaving': 'SAVING...',
   'history.topicsUpdateSuccess': 'Topics updated.',
   'history.topicsUpdateFailed': 'Could not update the topics.',
+  'history.sourceDeleteTitle': 'Remove {topic}?',
+  'history.sourceDeleteText': 'Removing {topic} also deletes “{source}”.',
+  'history.sourceDeleteConfirm': 'REMOVE',
 
   'meditations.title': 'Meditations',
   'meditations.loading': 'Loading…',

@@ -150,6 +150,11 @@ export const memoryJournalDb = ({
       return { rows: state.sources.filter((s) => s.entry_id === params[0]).map(clone) };
     }
 
+    if (/^DELETE FROM journal_entry_sources WHERE entry_id = \$1$/.test(text)) {
+      state.sources = state.sources.filter((s) => s.entry_id !== params[0]);
+      return { rows: [] };
+    }
+
     throw new Error(`unexpected SQL: ${text}`);
   };
 
