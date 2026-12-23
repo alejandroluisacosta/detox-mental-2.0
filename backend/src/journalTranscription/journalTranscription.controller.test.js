@@ -21,12 +21,12 @@ const makeRes = () => ({
   },
 });
 
-const makeHarness = () => {
+const makeHarness = ({ transcribe } = {}) => {
   const db = memoryRateLimitDb();
   const calls = { transcriber: 0 };
   const transcribeJournalImage = async () => {
     calls.transcriber += 1;
-    return 'texto';
+    return transcribe ? transcribe() : 'texto';
   };
 
   const send = async ({ userId, file = { buffer: PNG_BUFFER, mimetype: 'image/png' }, locale = 'en', dbOverride } = {}) => {
@@ -108,7 +108,10 @@ test('a request without an image is a 400 in the language of the request', async
   });
 });
 
-test('a database error fails closed: 429 and no model call', async () => {
+test('a database error fails closed: 429, no model call, and a log line tied to the request', async (t) => {
+  const errorLog = mock.method(console, 'error', () => {});
+  const warnLog = mock.method(console, 'warn', () => {});
+  t.after(() => mock.restoreAll());
   const { calls, send } = makeHarness();
   const brokenDb = {
     query: async () => {
@@ -119,6 +122,11 @@ test('a database error fails closed: 429 and no model call', async () => {
   const res = await send({ userId: 'user-a', dbOverride: brokenDb });
   assert.equal(res.statusCode, 429);
   assert.equal(calls.transcriber, 0);
+
+  const cause = JSON.parse(errorLog.mock.calls[0].arguments[0]);
+  const denial = JSON.parse(warnLog.mock.calls[0].arguments[0]);
+  assert.match(cause.error.stack, /db down/);
+  assert.equal(cause.requestId, denial.requestId);
 });
 
 test('the allowance returns once 24 hours have passed', async (t) => {
@@ -131,4 +139,21 @@ test('the allowance returns once 24 hours have passed', async (t) => {
 
   mock.timers.setTime(T0.getTime() + DAY_MS + 1000);
   assert.equal((await send({ userId: 'user-a' })).statusCode, 200);
+});
+
+test('a provider error is a 502 and its text never reaches the logs', async (t) => {
+  t.after(() => mock.restoreAll());
+  const errorLog = mock.method(console, 'error', () => {});
+  const { send } = makeHarness({
+    transcribe: () => {
+      throw new Error('could not finish: dear diary');
+    },
+  });
+
+  const res = await send({ userId: 'user-a' });
+
+  assert.equal(res.statusCode, 502);
+  assert.equal(res.body.code, 'transcribe_failed');
+  assert.equal(errorLog.mock.callCount(), 1);
+  assert.doesNotMatch(errorLog.mock.calls[0].arguments[0], /dear diary/);
 });

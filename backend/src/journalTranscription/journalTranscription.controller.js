@@ -4,6 +4,7 @@ import pool from '../db/db.js';
 import { allowTranscription } from '../rateLimit/limits.js';
 import { transcribeJournalImage } from './journalTranscription.service.js';
 import { AppError, failsWith } from '../errors/AppError.js';
+import { withoutMessage } from '../errors/logError.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -28,21 +29,27 @@ export const postJournalTranscription = failsWith('transcribeFailed', async (req
     throw new AppError(400, validation.messageKey);
   }
 
-  const allowed = await allowTranscription({ userId: req.user.id, db: req.db ?? pool });
+  const allowed = await allowTranscription({
+    req,
+    userId: req.user.id,
+    db: req.db ?? pool,
+  });
   if (!allowed) {
     throw new AppError(429, 'transcribeRateLimited');
   }
 
   const transcribe = req.transcribeJournalImage ?? transcribeJournalImage;
 
-  const text = await transcribe({
-    buffer: req.file.buffer,
-    mimeType: validation.mimeType,
-  });
+  let text;
+  try {
+    text = await transcribe({ buffer: req.file.buffer, mimeType: validation.mimeType });
+  } catch (err) {
+    throw new AppError(502, 'transcribeFailed', { cause: withoutMessage(err) });
+  }
 
   if (!text) {
     throw new AppError(422, 'imageUnreadable');
   }
 
   return res.status(200).json({ text });
-}, { status: 502 });
+});

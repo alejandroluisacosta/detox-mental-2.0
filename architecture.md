@@ -201,7 +201,8 @@ supplied user ID for user-owned resources; protected controllers use
 ### Errors
 
 Every error response is `{ code, message }`: `code` is stable and meant for
-code, `message` is localized from `Accept-Language` and may be shown to the user.
+code, `message` is localized from `Accept-Language` and may be shown to the user
+(`login_email_required` is always Spanish, like the login page).
 
 - `src/errors/AppError.js`: `AppError(status, messageKey, { code, values, cause })`.
   `messageKey` names an entry in `src/i18n/journalMessages.js`; `code` defaults
@@ -213,7 +214,9 @@ code, `message` is localized from `Accept-Language` and may be shown to the user
   Express and calls the same handler.
 - `src/errors/logError.js` writes one JSON line per failed request (`warn` for
   4xx, `error` for 5xx) with a `requestId` shared by all of that request's
-  `logError` lines. The query string and provider payloads are left out.
+  `logError` lines. The query string and the error's extra fields are left out,
+  and `withoutMessage` drops the message of a model call's error, because each can
+  carry a token or journal text.
 
 `GET /auth/verify` is the exception: it is a browser navigation, so it redirects
 to `/auth/error` instead of answering with JSON.

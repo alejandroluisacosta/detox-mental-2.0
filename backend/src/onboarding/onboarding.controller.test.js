@@ -1,4 +1,4 @@
-import { test, beforeEach } from 'node:test';
+import { test, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { runHandler } from '../errors/runHandler.testHelper.js';
 import { memoryRateLimitDb } from '../rateLimit/rateLimit.testDb.js';
@@ -184,6 +184,27 @@ test('Vercel handler: a method other than POST is a 405 in the shared shape', as
   await vercelChatHandler({ ...expressReq({}), method: 'GET' }, res);
   assert.equal(res.statusCode, 405);
   assert.equal(res.body.code, 'method_not_allowed');
+});
+
+test('a provider error in the chat is a 500 and the thought it quotes never reaches the logs', async (t) => {
+  t.after(() => mock.restoreAll());
+  const errorLog = mock.method(console, 'error', () => {});
+  const res = mockRes();
+  await runHandler(
+    chatControllerExpressMiddleware,
+    {
+      ...expressReq({ db: memoryRateLimitDb(), sessionState: challengeState() }),
+      llmClient: {
+        chatCompletion: async () => {
+          throw new Error('rejected input: my private thought');
+        },
+      },
+    },
+    res,
+  );
+  assert.equal(res.statusCode, 500);
+  assert.equal(errorLog.mock.callCount(), 1);
+  assert.doesNotMatch(errorLog.mock.calls[0].arguments[0], /private thought/);
 });
 
 for (const [name, entrypoint] of [

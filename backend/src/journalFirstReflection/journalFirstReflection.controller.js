@@ -1,7 +1,10 @@
 import pool from '../db/db.js';
 import { allowFirstReflection } from '../rateLimit/limits.js';
 import { clientIp } from '../rateLimit/clientIp.js';
-import { generateFirstReflectionContent } from '../journalSummaries/journalSummaries.generation.js';
+import {
+  generateFirstReflectionContent,
+  generationFailure,
+} from '../journalSummaries/journalSummaries.generation.js';
 import { AppError } from '../errors/AppError.js';
 import { localeFromRequest } from '../i18n/locale.js';
 
@@ -23,18 +26,6 @@ const contentFrom = (raw) => {
   return content;
 };
 
-const generationFailure = (err) => {
-  // Not the error itself: its message can quote the visitor's text into the logs.
-  const cause = { name: err?.name, code: err?.code };
-  if (err?.code === 'missing_hf_token') {
-    return new AppError(503, 'firstReflectionUnavailable', { cause });
-  }
-  if (err?.code === 'summary_timeout') {
-    return new AppError(504, 'summaryTimeout', { cause });
-  }
-  return new AppError(502, 'firstReflectionFailed', { cause });
-};
-
 /**
  * Anonymous first-entry reflection. Stores nothing: the entry and the
  * reflection only travel in the request and response. The only write is the
@@ -50,7 +41,7 @@ export const postFirstReflection = async (req, res) => {
 
   const content = contentFrom(req.body?.content);
 
-  const allowed = await allowFirstReflection({ ip: clientIp(req), db: req.db ?? pool });
+  const allowed = await allowFirstReflection({ req, ip: clientIp(req), db: req.db ?? pool });
   if (!allowed) {
     throw new AppError(429, 'firstReflectionLimited', {
       code: 'first_reflection_rate_limited',
@@ -78,7 +69,10 @@ export const postFirstReflection = async (req, res) => {
       },
     });
   } catch (err) {
-    throw generationFailure(err);
+    throw generationFailure(err, {
+      unconfiguredKey: 'firstReflectionUnavailable',
+      failedKey: 'firstReflectionFailed',
+    });
   } finally {
     req.removeListener('close', onClose);
   }

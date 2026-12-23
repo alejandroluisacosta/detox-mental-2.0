@@ -27,8 +27,8 @@ Add a new numbered file in `backend/src/db/migrations/`. Never edit an
 applied one.
 
 ## 6. Throw errors; never build an error response
-Throw `AppError` for an expected failure and wrap the controller in `failsWith`
-so an unexpected one gets that endpoint's message. `errorHandler` sends
+Throw `AppError` for an expected failure. Wrap the controller in `failsWith` when
+an unexpected one needs that endpoint's own message instead of the generic 500. `errorHandler` sends
 `{ code, message }` and writes the log line.
 
 ```javascript
@@ -42,8 +42,8 @@ export const deleteEntry = failsWith('deleteFailed', async (req, res) => {
 ```
 
 Catch locally only when that changes behavior (a fallback, failing closed).
-Then log with `logError(req, event, err)`, and never put journal text in an
-error message.
+Then log with `logError(req, event, err)`. A model call's error can quote the
+prompt: pass it through `withoutMessage` before logging it or using it as `cause`.
 
 ## Additional constraints
 

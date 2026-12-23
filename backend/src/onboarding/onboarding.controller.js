@@ -11,7 +11,7 @@ import pool from "../db/db.js";
 import { allowChatLlmCall } from "../rateLimit/limits.js";
 import { clientIp } from "../rateLimit/clientIp.js";
 import { AppError } from "../errors/AppError.js";
-import { logError } from "../errors/logError.js";
+import { logError, withoutMessage } from "../errors/logError.js";
 
 export { FALLBACK_CHALLENGE } from "./handlers/pqaChallengeHandler.js";
 
@@ -64,6 +64,8 @@ export const chatController = async ({
       message,
       chipId,
       allowLlmCall,
+    }).catch((err) => {
+      throw new AppError(500, "internalError", { cause: withoutMessage(err) });
     });
     reply = lastResult.reply;
     safety++;

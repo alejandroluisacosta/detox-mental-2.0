@@ -22,12 +22,12 @@ export class AppError extends Error {
  * Wraps a handler so an unexpected error becomes a 500 with that endpoint's own
  * message ("Could not save the entry.") instead of the generic one.
  */
-export const failsWith = (messageKey, handler, { status = 500 } = {}) =>
+export const failsWith = (messageKey, handler) =>
   async (req, res, next) => {
     try {
       return await handler(req, res, next);
     } catch (err) {
       if (err instanceof AppError) throw err;
-      throw new AppError(status, messageKey, { cause: err });
+      throw new AppError(500, messageKey, { cause: err });
     }
   };

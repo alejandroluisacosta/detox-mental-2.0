@@ -22,6 +22,7 @@ import {
 import {
   generateWeeklySummaryContent,
   generateWeeklySummaryRevision,
+  generationFailure,
 } from './journalSummaries.generation.js';
 import { parseRevisionComments } from './parseRevisionComments.js';
 import pool from '../db/db.js';
@@ -60,14 +61,9 @@ const feedbackExhausted = () => new AppError(429, 'summaryFeedbackExhausted');
 const rateLimited = () =>
   new AppError(429, 'summaryTryLater', { code: 'summary_rate_limited' });
 
-const generationFailure = (cause) => {
-  if (cause.code === 'missing_hf_token') {
-    return new AppError(503, 'summaryServiceUnconfigured', { cause });
-  }
-  if (cause.code === 'summary_timeout') {
-    return new AppError(504, 'summaryTimeout', { cause });
-  }
-  return new AppError(502, 'summaryGenerateFailed', { cause });
+const FAILURE_KEYS = {
+  unconfiguredKey: 'summaryServiceUnconfigured',
+  failedKey: 'summaryGenerateFailed',
 };
 
 const displayRange = (summary, range) => {
@@ -169,7 +165,7 @@ export const postCurrentJournalSummary = failsWith('summaryCreateFailed', async 
       complete: req.summaryCompletion,
     });
   } catch (genErr) {
-    throw generationFailure(genErr);
+    throw generationFailure(genErr, FAILURE_KEYS);
   } finally {
     req.removeListener('close', onClose);
   }
@@ -269,7 +265,7 @@ export const postCurrentJournalSummaryRevision = failsWith('summaryReviseFailed'
       complete: req.summaryCompletion,
     });
   } catch (genErr) {
-    throw generationFailure(genErr);
+    throw generationFailure(genErr, FAILURE_KEYS);
   } finally {
     req.removeListener('close', onClose);
   }
