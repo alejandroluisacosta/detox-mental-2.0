@@ -27,7 +27,7 @@ A short line a user saves so they can write a Journal Entry about it later. It i
 _Avoid_: Draft, pending topic, saved prompt, note, issue
 
 **Idea Thread**:
-A chain of Journal Entries that takes one idea forward a small step at a time. It starts from a Journal Entry the user has already written, never from a Writing Idea.
+A straight chain of Journal Entries that takes one idea forward a small step at a time: each new Step continues the latest one, and a thread never branches. It starts from a Journal Entry the user has already written, never from a Writing Idea.
 _Avoid_: Thread (unqualified), series, chain
 
 **Step**:
