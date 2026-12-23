@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { runHandler } from '../errors/runHandler.testHelper.js';
 import {
   acceptCompassSuggestion,
   deleteCompassItemForUser,
@@ -35,7 +36,8 @@ const mockRes = () => {
 
 const call = async (handler, { db, userId = USER_A, params = {}, body } = {}) => {
   const res = mockRes();
-  await handler(
+  await runHandler(
+    handler,
     { user: { id: userId }, params, body, db, headers: { 'accept-language': 'en' } },
     res,
   );

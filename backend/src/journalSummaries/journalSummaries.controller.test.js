@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { runHandler } from '../errors/runHandler.testHelper.js';
 import {
   getCurrentJournalSummary,
   postCurrentJournalSummary,
@@ -56,7 +57,8 @@ const seedWeek = (db) => {
 const send = async (handler, { db, model, body }) => {
   const res = mockRes();
   const listeners = {};
-  await handler(
+  await runHandler(
+    handler,
     {
       user: { id: USER_A },
       body,

@@ -1,5 +1,6 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { runHandler } from '../errors/runHandler.testHelper.js';
 import { postJournalTranscription } from './journalTranscription.controller.js';
 import { memoryRateLimitDb } from '../rateLimit/rateLimit.testDb.js';
 
@@ -37,7 +38,7 @@ const makeHarness = () => {
       transcribeJournalImage,
     };
     const res = makeRes();
-    await postJournalTranscription(req, res);
+    await runHandler(postJournalTranscription, req, res);
     return res;
   };
 
@@ -95,6 +96,16 @@ test('invalid uploads return 400 and do not consume the allowance', async () => 
     assert.equal(res.statusCode, 200);
   }
   assert.equal(calls.transcriber, 3);
+});
+
+test('a request without an image is a 400 in the language of the request', async () => {
+  const { send } = makeHarness();
+  const res = await send({ userId: 'user-a', file: null, locale: 'es' });
+  assert.equal(res.statusCode, 400);
+  assert.deepEqual(res.body, {
+    code: 'missing_image',
+    message: 'No se recibió ninguna imagen.',
+  });
 });
 
 test('a database error fails closed: 429 and no model call', async () => {

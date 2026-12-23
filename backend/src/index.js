@@ -7,6 +7,7 @@ import authRoutes from "./auth/auth.routes.js";
 import stripeRoutes from "./stripe/stripe.routes.js";
 import firstReflectionRoutes from "./journalFirstReflection/journalFirstReflection.routes.js";
 import publicStatsRoutes from "./publicStats/publicStats.routes.js";
+import { errorHandler, notFoundHandler } from "./errors/errorHandler.js";
 
 dotenv.config();
 
@@ -26,6 +27,9 @@ app.use("/auth", authRoutes);
 app.use("/stripe", stripeRoutes);
 app.use("/journal/first-reflection", firstReflectionRoutes);
 app.use("/public", publicStatsRoutes);
+
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 if (!process.env.VERCEL) {
   const PORT = process.env.PORT || 3000;

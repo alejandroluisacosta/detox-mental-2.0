@@ -190,13 +190,33 @@ Use the existing layers:
 
 1. **Route**: declares path, HTTP method, middleware, and controller.
 2. **Controller**: validates request input, calls services, selects status codes,
-   returns JSON, and handles expected errors.
+   returns JSON, and throws `AppError` for expected failures.
 3. **Service**: performs parameterized SQL or external-service operations and
    maps persistence data into API-friendly objects.
 
 Do not place SQL in React components or frontend code. Do not trust a client
 supplied user ID for user-owned resources; protected controllers use
 `req.user.id`, populated by `requireAuth`.
+
+### Errors
+
+Every error response is `{ code, message }`: `code` is stable and meant for
+code, `message` is localized from `Accept-Language` and may be shown to the user.
+
+- `src/errors/AppError.js`: `AppError(status, messageKey, { code, values, cause })`.
+  `messageKey` names an entry in `src/i18n/journalMessages.js`; `code` defaults
+  to that key in snake_case. `failsWith(messageKey, handler)` turns an unexpected
+  error into a 500 with the endpoint's own message.
+- `src/errors/errorHandler.js` is registered last in `src/index.js`, after a JSON
+  404 for unknown routes. Bad client input rejected by Express keeps its 4xx;
+  anything else unknown is a generic 500. `backend/api/chat.js` runs outside
+  Express and calls the same handler.
+- `src/errors/logError.js` writes one JSON line per failed request (`warn` for
+  4xx, `error` for 5xx) with a `requestId` shared by all of that request's
+  `logError` lines. The query string and provider payloads are left out.
+
+`GET /auth/verify` is the exception: it is a browser navigation, so it redirects
+to `/auth/error` instead of answering with JSON.
 
 ### Authentication
 

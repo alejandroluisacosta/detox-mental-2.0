@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { runHandler } from '../errors/runHandler.testHelper.js';
 import {
   deleteJournalEntry,
   getJournalEntries,
@@ -34,7 +35,8 @@ const mockRes = () => {
 
 const post = async (db, body, userId = USER_A) => {
   const res = mockRes();
-  await postJournalEntry(
+  await runHandler(
+    postJournalEntry,
     { user: { id: userId }, db, body, headers: { 'accept-language': 'en' } },
     res,
   );
@@ -43,7 +45,8 @@ const post = async (db, body, userId = USER_A) => {
 
 const list = async (db, userId, query = {}) => {
   const res = mockRes();
-  await getJournalEntries(
+  await runHandler(
+    getJournalEntries,
     { user: { id: userId }, db, query, headers: { 'accept-language': 'en' } },
     res,
   );
@@ -52,7 +55,8 @@ const list = async (db, userId, query = {}) => {
 
 const remove = async (db, userId, id) => {
   const res = mockRes();
-  await deleteJournalEntry(
+  await runHandler(
+    deleteJournalEntry,
     { user: { id: userId }, db, params: { id }, headers: { 'accept-language': 'en' } },
     res,
   );
@@ -61,7 +65,8 @@ const remove = async (db, userId, id) => {
 
 const patch = async (db, userId, id, topics) => {
   const res = mockRes();
-  await patchJournalEntryTopics(
+  await runHandler(
+    patchJournalEntryTopics,
     { user: { id: userId }, db, params: { id }, body: { topics }, headers: { 'accept-language': 'en' } },
     res,
   );
@@ -70,7 +75,8 @@ const patch = async (db, userId, id, topics) => {
 
 const memory = async (db, userId, now) => {
   const res = mockRes();
-  await getJournalMemory(
+  await runHandler(
+    getJournalMemory,
     { user: { id: userId }, db, now, query: {}, headers: { 'accept-language': 'en' } },
     res,
   );
@@ -378,7 +384,8 @@ test('"On this day" entries come back with their Source, or null, and never anot
 
 const savedSources = async (db, userId, query) => {
   const res = mockRes();
-  await getSavedSources(
+  await runHandler(
+    getSavedSources,
     { user: { id: userId }, db, query, headers: { 'accept-language': 'en' } },
     res,
   );

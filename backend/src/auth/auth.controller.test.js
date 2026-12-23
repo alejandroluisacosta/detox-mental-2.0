@@ -1,5 +1,6 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { runHandler } from '../errors/runHandler.testHelper.js';
 import { memoryRateLimitDb } from '../rateLimit/rateLimit.testDb.js';
 
 process.env.MAGIC_LINK_SECRET = 'test-secret';
@@ -60,7 +61,7 @@ const request = async ({ email, ip = '1.1.1.1', now = T0 }) => {
     },
   };
   const res = mockRes();
-  await login(req, res);
+  await runHandler(login, req, res);
   return res;
 };
 

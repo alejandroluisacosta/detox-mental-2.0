@@ -26,6 +26,25 @@ services.
 Add a new numbered file in `backend/src/db/migrations/`. Never edit an
 applied one.
 
+## 6. Throw errors; never build an error response
+Throw `AppError` for an expected failure and wrap the controller in `failsWith`
+so an unexpected one gets that endpoint's message. `errorHandler` sends
+`{ code, message }` and writes the log line.
+
+```javascript
+// BAD
+try { ... } catch (err) { return res.status(500).json({ message: err.message }); }
+// GOOD
+export const deleteEntry = failsWith('deleteFailed', async (req, res) => {
+  ...
+  if (!deletedId) throw new AppError(404, 'entryNotFound');
+});
+```
+
+Catch locally only when that changes behavior (a fallback, failing closed).
+Then log with `logError(req, event, err)`, and never put journal text in an
+error message.
+
 ## Additional constraints
 
 - Onboarding chat stays stateless; do not add server-held chat session state

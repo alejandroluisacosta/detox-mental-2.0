@@ -3,8 +3,7 @@ import { validateTranscriptionInput, MAX_IMAGE_BYTES } from './validateTranscrip
 import pool from '../db/db.js';
 import { allowTranscription } from '../rateLimit/limits.js';
 import { transcribeJournalImage } from './journalTranscription.service.js';
-import { journalMessage } from '../i18n/journalMessages.js';
-import { localeFromRequest } from '../i18n/locale.js';
+import { AppError, failsWith } from '../errors/AppError.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -12,50 +11,38 @@ const upload = multer({
 });
 
 /**
- * Parses a single in-memory `image` file and converts multer errors
- * (e.g. oversized upload) into the JSON error shape used across the API.
+ * Parses a single in-memory `image` file and turns multer errors
+ * (e.g. oversized upload), which carry no status, into 400s.
  */
 export const uploadJournalImage = (req, res, next) => {
   upload.single('image')(req, res, (err) => {
-    if (err) {
-      const locale = localeFromRequest(req);
-      const message =
-        err.code === 'LIMIT_FILE_SIZE'
-          ? journalMessage(locale, 'imageTooLarge')
-          : journalMessage(locale, 'imageProcessFailed');
-      return res.status(400).json({ message });
-    }
-    return next();
+    if (!err) return next();
+    const messageKey = err.code === 'LIMIT_FILE_SIZE' ? 'imageTooLarge' : 'imageProcessFailed';
+    return next(new AppError(400, messageKey, { cause: err }));
   });
 };
 
-export const postJournalTranscription = async (req, res) => {
-  const locale = localeFromRequest(req);
-  const validation = validateTranscriptionInput(req.file, locale);
+export const postJournalTranscription = failsWith('transcribeFailed', async (req, res) => {
+  const validation = validateTranscriptionInput(req.file);
   if (!validation.valid) {
-    return res.status(400).json({ message: validation.message });
+    throw new AppError(400, validation.messageKey);
   }
 
   const allowed = await allowTranscription({ userId: req.user.id, db: req.db ?? pool });
   if (!allowed) {
-    return res.status(429).json({ message: journalMessage(locale, 'transcribeRateLimited') });
+    throw new AppError(429, 'transcribeRateLimited');
   }
 
   const transcribe = req.transcribeJournalImage ?? transcribeJournalImage;
 
-  try {
-    const text = await transcribe({
-      buffer: req.file.buffer,
-      mimeType: validation.mimeType,
-    });
+  const text = await transcribe({
+    buffer: req.file.buffer,
+    mimeType: validation.mimeType,
+  });
 
-    if (!text) {
-      return res.status(422).json({ message: journalMessage(locale, 'imageUnreadable') });
-    }
-
-    return res.status(200).json({ text });
-  } catch (err) {
-    console.error('[journal-transcription POST]', err);
-    return res.status(502).json({ message: journalMessage(locale, 'transcribeFailed') });
+  if (!text) {
+    throw new AppError(422, 'imageUnreadable');
   }
-};
+
+  return res.status(200).json({ text });
+}, { status: 502 });
