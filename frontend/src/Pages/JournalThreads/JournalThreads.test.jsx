@@ -1,0 +1,372 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { LocaleProvider } from '../../Context/LocaleContext.jsx';
+import { writeStoredLocale } from '../../utils/locale.js';
+import { apiFetch } from '../../api/client.js';
+import { threadsPagePath } from '../../data/journalThreads.js';
+import JournalThreads from './JournalThreads.jsx';
+
+const mockUseAuth = vi.fn();
+const mockUseDemoMode = vi.fn();
+
+vi.mock('../../Context/AuthContext.jsx', () => ({
+  useAuth: () => mockUseAuth(),
+}));
+
+vi.mock('../../Context/DemoModeContext.jsx', () => ({
+  useDemoMode: () => mockUseDemoMode(),
+}));
+
+vi.mock('../../Components/Navigation/Navigation.jsx', () => ({
+  default: () => null,
+}));
+
+vi.mock('../../api/client.js', () => ({ apiFetch: vi.fn() }));
+vi.mock('../../lib/toastBus.js', () => ({ emitToast: vi.fn() }));
+
+const step = (threadId, name, n, content, createdAt) => ({
+  id: `${threadId}-s${n}`,
+  content,
+  topics: [],
+  createdAt,
+  source: null,
+  thread: { id: threadId, name, step: n },
+});
+
+const job = {
+  id: 't1',
+  name: 'Quit my job in 2027?',
+  topics: ['work', 'worries'],
+  createdAt: '2026-12-18T10:00:00.000Z',
+  latestActivityAt: '2026-12-18T10:00:00.000Z',
+  stepCount: 1,
+  steps: [step('t1', 'Quit my job in 2027?', 1, 'Is this really my last year?', '2026-12-18T10:00:00.000Z')],
+};
+
+const video = {
+  id: 't2',
+  name: 'Family trip video',
+  topics: ['reflection'],
+  createdAt: '2026-10-12T10:00:00.000Z',
+  latestActivityAt: '2026-10-28T10:00:00.000Z',
+  stepCount: 3,
+  steps: [
+    step('t2', 'Family trip video', 1, 'An AI that turns trip photos into a video.', '2026-10-12T10:00:00.000Z'),
+    step('t2', 'Family trip video', 2, 'One link per trip, no accounts.', '2026-10-20T10:00:00.000Z'),
+    step('t2', 'Family trip video', 3, 'Few photos, good music, faces.', '2026-10-28T10:00:00.000Z'),
+  ],
+};
+
+const brother = {
+  id: 't3',
+  name: 'Talk to my brother again',
+  topics: ['interpersonal'],
+  createdAt: '2026-09-02T10:00:00.000Z',
+  latestActivityAt: '2026-09-16T10:00:00.000Z',
+  stepCount: 2,
+  steps: [
+    step('t3', 'Talk to my brother again', 1, 'I always start with what he did.', '2026-09-02T10:00:00.000Z'),
+    step('t3', 'Talk to my brother again', 2, 'Start with what I miss instead.', '2026-09-16T10:00:00.000Z'),
+  ],
+};
+
+const signedIn = () => mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+
+const serveThreads = (threads, { onStep } = {}) => {
+  apiFetch.mockImplementation((path, options = {}) => {
+    if (path === '/auth/me/journal-threads' && !options.method) {
+      return Promise.resolve({ ok: true, json: async () => ({ threads }) });
+    }
+    const match = path.match(/^\/auth\/me\/journal-threads\/([^/]+)\/steps$/);
+    if (match && options.method === 'POST' && onStep) {
+      return onStep(match[1], options.body);
+    }
+    return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+  });
+};
+
+const renderThreads = (path = '/journal/threads') => {
+  writeStoredLocale('en');
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <LocaleProvider>
+        <JournalThreads />
+      </LocaleProvider>
+    </MemoryRouter>,
+  );
+};
+
+const cardNames = () =>
+  screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+
+const cardOf = (name) => screen.getByRole('heading', { level: 2, name }).closest('li');
+
+const openCard = (name) => fireEvent.click(within(cardOf(name)).getAllByRole('button')
+  .find((button) => button.hasAttribute('aria-expanded')));
+
+const isExpanded = (name) =>
+  within(cardOf(name)).getAllByRole('button')
+    .find((button) => button.hasAttribute('aria-expanded'))
+    .getAttribute('aria-expanded') === 'true';
+
+let scrolled;
+const originalScrollIntoView = Element.prototype.scrollIntoView;
+const setReducedMotion = (reduce) => {
+  window.matchMedia = vi.fn((query) => ({
+    matches: reduce && query === '(prefers-reduced-motion: reduce)',
+    media: query,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+};
+
+describe('JournalThreads page', () => {
+  beforeEach(() => {
+    mockUseAuth.mockReset();
+    mockUseDemoMode.mockReset();
+    apiFetch.mockReset();
+    mockUseDemoMode.mockReturnValue({ demoMode: false, toggleDemoMode: vi.fn() });
+    scrolled = [];
+    Element.prototype.scrollIntoView = function scrollIntoView(options) {
+      scrolled.push({ element: this, options });
+    };
+    setReducedMotion(false);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    Element.prototype.scrollIntoView = originalScrollIntoView;
+    delete window.matchMedia;
+  });
+
+  test('prompts guests to log in and loads nothing', () => {
+    mockUseAuth.mockReturnValue({ user: null, status: 'ready' });
+
+    renderThreads();
+
+    expect(screen.getByText(/Sign in to see your threads/i)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login');
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  test('shows a spinner while the threads load', () => {
+    signedIn();
+    apiFetch.mockReturnValue(new Promise(() => {}));
+
+    renderThreads();
+
+    expect(screen.getByText('Loading threads…')).toBeTruthy();
+    expect(document.querySelector('.loading-status__spinner')).toBeTruthy();
+  });
+
+  test('tells a user with no threads where to start one', async () => {
+    signedIn();
+    serveThreads([]);
+
+    renderThreads();
+
+    expect(await screen.findByText(/You have no threads yet/i)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Start one from History/i })).toHaveAttribute(
+      'href',
+      '/journal/history',
+    );
+  });
+
+  test('demo mode loads no threads and shows no thread actions', () => {
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+    mockUseDemoMode.mockReturnValue({ demoMode: true, toggleDemoMode: vi.fn() });
+
+    renderThreads();
+
+    expect(apiFetch).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Your next step' })).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  test('lists threads most recently active first, each with Topics, name, Step count, activity and first Step', async () => {
+    signedIn();
+    serveThreads([job, video, brother]);
+
+    renderThreads();
+
+    await screen.findByRole('heading', { name: job.name });
+    expect(cardNames()).toEqual([job.name, video.name, brother.name]);
+
+    const card = within(cardOf(video.name));
+    expect(card.getByText('Reflection')).toBeTruthy();
+    expect(card.getByText(/3 steps · last activity Oct 28, 2026/)).toBeTruthy();
+    expect(card.getByText(video.steps[0].content)).toBeTruthy();
+    expect(within(cardOf(job.name)).getByText(/1 step · last activity Dec 18, 2026/)).toBeTruthy();
+  });
+
+  test('a collapsed card shows only its first Step; tapping it reveals the rest of the line', async () => {
+    signedIn();
+    serveThreads([job, video, brother]);
+    renderThreads();
+    await screen.findByRole('heading', { name: video.name });
+
+    expect(within(cardOf(video.name)).queryByText(video.steps[2].content)).toBeNull();
+
+    openCard(video.name);
+
+    const card = within(cardOf(video.name));
+    expect(isExpanded(video.name)).toBe(true);
+    expect(card.getByText(video.steps[1].content)).toBeTruthy();
+    expect(card.getByText(video.steps[2].content)).toBeTruthy();
+    expect(card.getByRole('button', { name: 'Your next step' })).toBeTruthy();
+  });
+
+  test('opening another card closes the first, and tapping an open card closes it', async () => {
+    signedIn();
+    serveThreads([job, video, brother]);
+    renderThreads();
+    await screen.findByRole('heading', { name: video.name });
+
+    openCard(video.name);
+    openCard(brother.name);
+
+    expect(isExpanded(video.name)).toBe(false);
+    expect(isExpanded(brother.name)).toBe(true);
+    expect(within(cardOf(video.name)).queryByText(video.steps[2].content)).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Your next step' })).toHaveLength(1);
+
+    openCard(brother.name);
+    expect(isExpanded(brother.name)).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Your next step' })).toBeNull();
+  });
+
+  test('expanding scrolls smoothly to the dot after the card opens', async () => {
+    signedIn();
+    serveThreads([job, video]);
+    renderThreads();
+    await screen.findByRole('heading', { name: video.name });
+
+    openCard(video.name);
+
+    await waitFor(() => expect(scrolled).toHaveLength(1));
+    const [{ element, options }] = scrolled;
+    expect(cardOf(video.name).contains(element)).toBe(true);
+    expect(options.behavior).toBe('smooth');
+  });
+
+  test('with reduced motion the scroll to the dot jumps instead of animating', async () => {
+    setReducedMotion(true);
+    signedIn();
+    serveThreads([job, video]);
+    renderThreads();
+    await screen.findByRole('heading', { name: video.name });
+
+    openCard(video.name);
+
+    await waitFor(() => expect(scrolled).toHaveLength(1));
+    expect(cardOf(video.name).contains(scrolled[0].element)).toBe(true);
+    expect(scrolled[0].options.behavior).toBe('auto');
+  });
+
+  test('the dot opens an inline composer with no Topic chips that refuses an empty Step', async () => {
+    signedIn();
+    serveThreads([job, video]);
+    renderThreads();
+    await screen.findByRole('heading', { name: video.name });
+    openCard(video.name);
+
+    const card = within(cardOf(video.name));
+    fireEvent.click(card.getByRole('button', { name: 'Your next step' }));
+
+    const draft = card.getByRole('textbox', { name: /Next step of Family trip video/ });
+    expect(card.queryByRole('button', { name: 'Reflection' })).toBeNull();
+    expect(card.getByRole('button', { name: 'COMPLETE' })).toBeDisabled();
+
+    fireEvent.change(draft, { target: { value: '   \n ' } });
+    expect(card.getByRole('button', { name: 'COMPLETE' })).toBeDisabled();
+    fireEvent.click(card.getByRole('button', { name: 'COMPLETE' }));
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  test('Cancel closes the composer without saving', async () => {
+    signedIn();
+    serveThreads([job, video]);
+    renderThreads();
+    await screen.findByRole('heading', { name: video.name });
+    openCard(video.name);
+
+    const card = within(cardOf(video.name));
+    fireEvent.click(card.getByRole('button', { name: 'Your next step' }));
+    fireEvent.change(card.getByRole('textbox'), { target: { value: 'Try it by hand first.' } });
+    fireEvent.click(card.getByRole('button', { name: 'Cancel' }));
+
+    expect(card.queryByRole('textbox')).toBeNull();
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(card.queryByText('Try it by hand first.')).toBeNull();
+  });
+
+  test('COMPLETE posts the Step, appends it to the line and moves the thread to the top', async () => {
+    signedIn();
+    const sent = [];
+    serveThreads([job, video, brother], {
+      onStep: (threadId, body) => {
+        sent.push({ threadId, body });
+        return Promise.resolve({
+          ok: true,
+          status: 201,
+          json: async () => ({
+            entry: step('t3', brother.name, 3, body.content, '2026-12-24T09:00:00.000Z'),
+          }),
+        });
+      },
+    });
+    renderThreads();
+    await screen.findByRole('heading', { name: brother.name });
+    openCard(brother.name);
+
+    const card = within(cardOf(brother.name));
+    fireEvent.click(card.getByRole('button', { name: 'Your next step' }));
+    fireEvent.change(card.getByRole('textbox'), { target: { value: '  I texted him about the match.  ' } });
+    fireEvent.click(card.getByRole('button', { name: 'COMPLETE' }));
+
+    await waitFor(() => expect(cardNames()[0]).toBe(brother.name));
+    expect(sent).toEqual([{ threadId: 't3', body: { content: 'I texted him about the match.' } }]);
+    expect(cardNames()).toEqual([brother.name, job.name, video.name]);
+
+    const moved = within(cardOf(brother.name));
+    expect(moved.getByText('I texted him about the match.')).toBeTruthy();
+    expect(moved.getByText('Step 3')).toBeTruthy();
+    expect(moved.getByText(/3 steps · last activity Dec 24, 2026/)).toBeTruthy();
+    expect(moved.queryByRole('textbox')).toBeNull();
+    expect(isExpanded(brother.name)).toBe(true);
+  });
+
+  test('a failed save keeps the composer open with the draft', async () => {
+    signedIn();
+    serveThreads([job, video], {
+      onStep: () => Promise.resolve({ ok: false, status: 500, json: async () => ({ message: 'boom' }) }),
+    });
+    renderThreads();
+    await screen.findByRole('heading', { name: video.name });
+    openCard(video.name);
+
+    const card = within(cardOf(video.name));
+    fireEvent.click(card.getByRole('button', { name: 'Your next step' }));
+    fireEvent.change(card.getByRole('textbox'), { target: { value: 'Keep me.' } });
+    fireEvent.click(card.getByRole('button', { name: 'COMPLETE' }));
+
+    await waitFor(() => expect(card.getByRole('button', { name: 'COMPLETE' })).not.toBeDisabled());
+    expect(card.getByRole('textbox')).toHaveValue('Keep me.');
+    expect(cardNames()).toEqual([job.name, video.name]);
+  });
+
+  test('a link to a thread opens the page with that thread already expanded', async () => {
+    signedIn();
+    serveThreads([job, video, brother]);
+
+    renderThreads(threadsPagePath('t3'));
+
+    await screen.findByRole('heading', { name: brother.name });
+    expect(isExpanded(brother.name)).toBe(true);
+    expect(isExpanded(job.name)).toBe(false);
+    expect(within(cardOf(brother.name)).getByText(brother.steps[1].content)).toBeTruthy();
+    await waitFor(() => expect(scrolled.some(({ element }) => cardOf(brother.name).contains(element))).toBe(true));
+  });
+});

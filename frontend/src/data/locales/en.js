@@ -17,6 +17,7 @@ export const en = {
   'nav.instructions': 'INSTRUCTIONS',
   'nav.journal': 'JOURNAL',
   'nav.history': 'HISTORY',
+  'nav.threads': 'THREADS',
   'nav.meditations': 'MEDITATIONS',
   'nav.summary': 'WEEKLY SUMMARY',
   'nav.compass': 'COMPASS',

@@ -12,3 +12,9 @@ export const THREAD_QUERY_PARAM = 'thread';
 /** The main composer in thread mode, adding the next Step to `threadId`. */
 export const threadComposerPath = (threadId) =>
   `/journal?${new URLSearchParams({ [THREAD_QUERY_PARAM]: threadId })}`;
+
+export const THREADS_PAGE_PATH = '/journal/threads';
+
+/** The Threads page with `threadId` already expanded. */
+export const threadsPagePath = (threadId) =>
+  `${THREADS_PAGE_PATH}?${new URLSearchParams({ [THREAD_QUERY_PARAM]: threadId })}`;
