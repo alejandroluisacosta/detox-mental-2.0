@@ -26,6 +26,18 @@ _Avoid_: Resource, reference, citation
 A short line a user saves so they can write a Journal Entry about it later. It is not a Journal Entry itself.
 _Avoid_: Draft, pending topic, saved prompt, note, issue
 
+**On This Day**:
+The Journal Entries a user wrote exactly a month or a year ago, shown to them again in the journal.
+_Avoid_: Memory (a Compass item), recuerdo
+
+**Idea Thread**:
+A straight line of Journal Entries that takes one idea forward a small step at a time: each new Step continues the latest one, and a thread never branches. It starts from a Journal Entry the user has already written, never from a Writing Idea. The user gives it a short name. It has Topics of its own, taken at the start from the entry it starts from, and every Step carries them. A Journal Entry belongs to at most one Idea Thread. Deleting a thread keeps its entries as ordinary Journal Entries.
+_Avoid_: Thread (unqualified), series, chain
+
+**Step**:
+A Journal Entry in an Idea Thread that continues the entry before it. Its Topics are its thread's. It is an ordinary Journal Entry in every other way.
+_Avoid_: Follow-up, reply, child entry
+
 **Reflection**:
 An AI-written reading of a user's own journal writing that helps them see how they are thinking. The umbrella for the two kinds below.
 _Avoid_: Summary, review, report
