@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
   getJournalThreads,
+  patchJournalThread,
   postJournalThread,
   postJournalThreadStep,
 } from './journalThreads.controller.js';
@@ -366,4 +367,127 @@ test('when bumping the latest activity fails, the Step is rolled back', async ()
 
   assert.equal(res.statusCode, 500);
   assert.equal(db.entries().length, 1);
+});
+
+const patchThread = (db, id, body, userId = USER_A) =>
+  call(patchJournalThread, { user: { id: userId }, db, params: { id }, body });
+
+test('retagging a thread changes the thread and every Step, and nothing else', async () => {
+  const db = memoryJournalDb({ clock: tickingClock(), customTopics: { [USER_A]: ['Family'] } });
+  const thread = await startFrom(db);
+  await addStep(db, thread.id, { content: 'Second' });
+  await addStep(db, thread.id, { content: 'Third' });
+  const outside = db.seedEntry({ userId: USER_A, topics: ['work'] });
+
+  const res = await patchThread(db, thread.id, { topics: ['wisdom', 'Family', 'private'] });
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body.thread.topics, ['wisdom', 'Family', 'private']);
+  assert.equal(res.body.thread.latestActivityAt.getTime(), db.threads()[0].latest_activity_at.getTime());
+  assert.deepEqual(
+    res.body.thread.steps.map((step) => step.topics),
+    Array(3).fill(['wisdom', 'Family', 'private']),
+  );
+  const listed = await listEntries(db);
+  for (const entry of listed.body.entries) {
+    assert.deepEqual(
+      entry.topics,
+      entry.id === outside ? ['work'] : ['wisdom', 'Family', 'private'],
+    );
+  }
+});
+
+test('invalid Topics are a 400 and change nothing', async () => {
+  const db = memoryJournalDb({ customTopics: { [USER_B]: ['Theirs'] } });
+  const thread = await startFrom(db, { topics: ['reflection'] });
+  const invalid = [
+    ['work', 'wisdom', 'worries', 'private'],
+    ['work', 'work'],
+    ['books', 'podcasts'],
+    ['Theirs'],
+    'work',
+  ];
+
+  for (const topics of invalid) {
+    const res = await patchThread(db, thread.id, { topics });
+    assert.equal(res.statusCode, 400, JSON.stringify(topics));
+  }
+  assert.equal((await patchThread(db, thread.id, {})).statusCode, 400);
+  assert.deepEqual(db.threads()[0].topics, thread.topics);
+  assert.deepEqual(db.entries()[0].topics, thread.topics);
+});
+
+const threadWithSource = async (db, topic, source) => {
+  const entryId = db.seedEntry({ userId: USER_A, topics: [topic, 'work'], source });
+  const res = await start(db, { entryId, name: 'Cited' });
+  return res.body.thread;
+};
+
+for (const [topic, source] of [
+  ['books', { kind: 'book', title: 'Meditations', author: 'Marcus Aurelius', episode: null }],
+  ['podcasts', { kind: 'podcast', title: 'Hidden Brain', author: null, episode: '12' }],
+]) {
+  test(`removing ${topic} deletes that Source from the thread's Steps only`, async () => {
+    const db = memoryJournalDb({ clock: tickingClock() });
+    const thread = await threadWithSource(db, topic, source);
+    const outside = db.seedEntry({ userId: USER_A, topics: [topic], source });
+
+    const kept = await patchThread(db, thread.id, { topics: [topic] });
+    assert.equal(kept.body.thread.steps[0].source.kind, source.kind);
+
+    const res = await patchThread(db, thread.id, { topics: ['work'] });
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.thread.steps[0].source, null);
+    assert.deepEqual(db.sources().map((s) => s.entry_id), [outside]);
+  });
+}
+
+test('when any write fails, the thread, its Steps and their Sources are unchanged', async () => {
+  const writes = [
+    /^UPDATE journal_threads SET topics/,
+    /^UPDATE journal_entries SET topics/,
+    /^DELETE FROM journal_entry_sources/,
+  ];
+  for (const write of writes) {
+    const db = memoryJournalDb({ clock: tickingClock() });
+    const thread = await threadWithSource(db, 'books', {
+      kind: 'book', title: 'Meditations', author: null, episode: null,
+    });
+    await addStep(db, thread.id, { content: 'Second' });
+    const before = [db.threads(), db.entries(), db.sources()];
+    db.failOn(write);
+
+    const res = await silenced(() => patchThread(db, thread.id, { topics: ['wisdom'] }));
+
+    assert.equal(res.statusCode, 500, String(write));
+    assert.deepEqual([db.threads(), db.entries(), db.sources()], before, String(write));
+  }
+});
+
+test("user A cannot retag user B's thread", async () => {
+  const db = memoryJournalDb();
+  const entryId = db.seedEntry({
+    userId: USER_B,
+    topics: ['books'],
+    source: { kind: 'book', title: 'Theirs', author: null, episode: null },
+  });
+  const started = await start(db, { entryId, name: 'B only' }, USER_B);
+
+  const res = await patchThread(db, started.body.thread.id, { topics: ['work'] }, USER_A);
+
+  assert.equal(res.statusCode, 404);
+  assert.deepEqual(Object.keys(res.body), ['message']);
+  assert.deepEqual(db.threads()[0].topics, ['books']);
+  assert.deepEqual(db.entries()[0].topics, ['books']);
+  assert.equal(db.sources().length, 1);
+});
+
+test('retagging a thread that does not exist is a 404, even for a malformed id', async () => {
+  const db = memoryJournalDb();
+
+  for (const id of [crypto.randomUUID(), 'not-a-uuid']) {
+    const res = await patchThread(db, id, { topics: ['work'] });
+    assert.equal(res.statusCode, 404, id);
+  }
 });

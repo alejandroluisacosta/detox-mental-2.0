@@ -355,6 +355,61 @@ export const memoryJournalDb = ({
       };
     }
 
+    if (
+      /^SELECT id, name, topics, created_at, latest_activity_at FROM journal_threads WHERE id = \$1 AND user_id = \$2 FOR UPDATE$/.test(
+        text,
+      )
+    ) {
+      const [threadId, userId] = params;
+      assertUuid(threadId);
+      return {
+        rows: state.threads
+          .filter((t) => t.id === threadId && t.user_id === userId)
+          .map(({ id, name, topics, created_at, latest_activity_at }) =>
+            clone({ id, name, topics, created_at, latest_activity_at }),
+          ),
+      };
+    }
+
+    if (
+      /^UPDATE journal_threads SET topics = \$3 WHERE id = \$1 AND user_id = \$2 RETURNING id, name, topics, created_at, latest_activity_at$/.test(
+        text,
+      )
+    ) {
+      const [threadId, userId, topics] = params;
+      const rows = state.threads.filter((t) => t.id === threadId && t.user_id === userId);
+      for (const row of rows) row.topics = clone(topics);
+      return {
+        rows: rows.map(({ id, name, created_at, latest_activity_at }) =>
+          clone({ id, name, topics, created_at, latest_activity_at }),
+        ),
+      };
+    }
+
+    if (/^UPDATE journal_entries SET topics = \$3 WHERE thread_id = \$1 AND user_id = \$2$/.test(text)) {
+      const [threadId, userId, topics] = params;
+      const rows = state.entries.filter((e) => e.thread_id === threadId && e.user_id === userId);
+      for (const row of rows) row.topics = clone(topics);
+      return { rows: [], rowCount: rows.length };
+    }
+
+    if (
+      /^DELETE FROM journal_entry_sources s USING journal_entries e WHERE s\.entry_id = e\.id AND e\.thread_id = \$1 AND e\.user_id = \$2 AND s\.kind = ANY\(\$3\)$/.test(
+        text,
+      )
+    ) {
+      const [threadId, userId, kinds] = params;
+      const inThread = new Set(
+        state.entries
+          .filter((e) => e.thread_id === threadId && e.user_id === userId)
+          .map((e) => e.id),
+      );
+      const kept = state.sources.filter((s) => !inThread.has(s.entry_id) || !kinds.includes(s.kind));
+      const rowCount = state.sources.length - kept.length;
+      state.sources = kept;
+      return { rows: [], rowCount };
+    }
+
     throw new Error(`unexpected SQL: ${text}`);
   };
 

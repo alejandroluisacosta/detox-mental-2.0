@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import Navigation from '../../Components/Navigation/Navigation.jsx';
 import DemoModeToggle from '../../Components/DemoModeToggle/DemoModeToggle.jsx';
 import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
+import JournalTopicsEditor from '../../Components/JournalTopicsEditor/JournalTopicsEditor.jsx';
 import JournalThreadLine from '../../Components/JournalThreadLine/JournalThreadLine.jsx';
 import { useAuth } from '../../Context/AuthContext.jsx';
 import { useDemoMode } from '../../Context/DemoModeContext.jsx';
@@ -82,6 +83,8 @@ const JournalThreads = () => {
   const [composingId, setComposingId] = useState(null);
   const [draft, setDraft] = useState('');
   const [savingStep, setSavingStep] = useState(false);
+  const [topicsThreadId, setTopicsThreadId] = useState(null);
+  const [savingTopics, setSavingTopics] = useState(false);
   const endRef = useRef(null);
   const closeTimer = useRef(null);
   const scrollTimer = useRef(null);
@@ -116,6 +119,7 @@ const JournalThreads = () => {
     setOpenId(null);
     setClosingId(null);
     setComposingId(null);
+    setTopicsThreadId(null);
     setLoading(false);
     if (!signedIn) return undefined;
 
@@ -217,6 +221,34 @@ const JournalThreads = () => {
     }
   };
 
+  const saveTopics = async (topics) => {
+    if (savingTopics) return;
+
+    setSavingTopics(true);
+    try {
+      const res = await apiFetch(`/auth/me/journal-threads/${topicsThreadId}`, {
+        method: 'PATCH',
+        body: { topics },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.thread) {
+        throw new Error(data.message || t('history.topicsUpdateFailed'));
+      }
+      setThreads((prev) =>
+        prev.map((thread) => (thread.id === data.thread.id ? data.thread : thread)),
+      );
+      setTopicsThreadId(null);
+      emitToast(t('history.topicsUpdateSuccess'));
+    } catch (err) {
+      console.error('[journal-threads PATCH]', err);
+      emitToast(err.message || t('history.topicsUpdateFailed'));
+    } finally {
+      setSavingTopics(false);
+    }
+  };
+
+  const topicsThread = threads.find((thread) => thread.id === topicsThreadId);
+
   const renderStepSummary = (step, open) => (
     <div className="journal-threads__step">
       <div className="journal-threads__step-meta">
@@ -295,6 +327,14 @@ const JournalThreads = () => {
                     ) : (
                       <span className="journal-threads__no-topics">{t('threads.noTopics')}</span>
                     )}
+                    <button
+                      type="button"
+                      className="journal-threads__topics-edit"
+                      onClick={() => setTopicsThreadId(thread.id)}
+                      aria-label={t('history.editTopics')}
+                    >
+                      <img src="/icons/edit.svg" alt="" width="20" height="20" aria-hidden="true" />
+                    </button>
                   </div>
 
                   <div className="journal-threads__head">
@@ -372,6 +412,17 @@ const JournalThreads = () => {
           </ul>
         )}
       </main>
+
+      {topicsThread && (
+        <JournalTopicsEditor
+          key={topicsThread.id}
+          initialTopics={topicsThread.topics}
+          sources={topicsThread.steps.map((step) => step.source).filter(Boolean)}
+          onClose={() => setTopicsThreadId(null)}
+          onSave={saveTopics}
+          saving={savingTopics}
+        />
+      )}
     </div>
   );
 };

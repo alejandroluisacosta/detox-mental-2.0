@@ -40,7 +40,7 @@ const MAX_TOPICS = 3;
 // Bounds storage and the text each weekly summary sends to the model.
 export const MAX_ENTRY_CHARS = 10000;
 
-const parseTopics = async (raw, locale, userId, db) => {
+export const parseTopics = async (raw, locale, userId, db) => {
   if (raw === undefined || raw === null) {
     return { ok: true, topics: [] };
   }

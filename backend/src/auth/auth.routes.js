@@ -14,6 +14,7 @@ import {
 } from '../journalEntries/journalEntries.controller.js';
 import {
   getJournalThreads,
+  patchJournalThread,
   postJournalThread,
   postJournalThreadStep,
 } from '../journalThreads/journalThreads.controller.js';
@@ -61,6 +62,7 @@ router.get('/me/journal-sources', requireAuth, getSavedSources);
 router.get('/me/journal-threads', requireAuth, getJournalThreads);
 router.post('/me/journal-threads', requireAuth, postJournalThread);
 router.post('/me/journal-threads/:id/steps', requireAuth, postJournalThreadStep);
+router.patch('/me/journal-threads/:id', requireAuth, patchJournalThread);
 router.get(
   '/me/journal-meditation-front-matter',
   requireAuth,

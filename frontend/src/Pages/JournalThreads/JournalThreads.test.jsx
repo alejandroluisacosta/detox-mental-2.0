@@ -22,6 +22,14 @@ vi.mock('../../Components/Navigation/Navigation.jsx', () => ({
   default: () => null,
 }));
 
+vi.mock('../../Context/JournalTopicsContext.jsx', () => ({
+  useJournalTopics: () => ({
+    customTopics: [],
+    allTopics: ['work', 'reflection', 'wisdom', 'books', 'podcasts'],
+    status: 'ready',
+  }),
+}));
+
 vi.mock('../../api/client.js', () => ({ apiFetch: vi.fn() }));
 vi.mock('../../lib/toastBus.js', () => ({ emitToast: vi.fn() }));
 
@@ -73,7 +81,7 @@ const brother = {
 
 const signedIn = () => mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
 
-const serveThreads = (threads, { onStep } = {}) => {
+const serveThreads = (threads, { onStep, onPatch } = {}) => {
   apiFetch.mockImplementation((path, options = {}) => {
     if (path === '/auth/me/journal-threads' && !options.method) {
       return Promise.resolve({ ok: true, json: async () => ({ threads }) });
@@ -81,6 +89,10 @@ const serveThreads = (threads, { onStep } = {}) => {
     const match = path.match(/^\/auth\/me\/journal-threads\/([^/]+)\/steps$/);
     if (match && options.method === 'POST' && onStep) {
       return onStep(match[1], options.body);
+    }
+    const patch = path.match(/^\/auth\/me\/journal-threads\/([^/]+)$/);
+    if (patch && options.method === 'PATCH' && onPatch) {
+      return onPatch(patch[1], options.body);
     }
     return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
   });
@@ -370,5 +382,105 @@ describe('JournalThreads page', () => {
     expect(isExpanded(job.name)).toBe(false);
     expect(within(cardOf(brother.name)).getByText(brother.steps[1].content)).toBeTruthy();
     await waitFor(() => expect(scrolled.some(({ element }) => cardOf(brother.name).contains(element))).toBe(true));
+  });
+
+  const chipsOf = (name) =>
+    within(within(cardOf(name)).getByRole('list', { name: 'Thread topics' }))
+      .getAllByRole('listitem')
+      .map((item) => item.textContent);
+
+  const editTopicsOf = (name) => {
+    fireEvent.click(within(cardOf(name)).getByRole('button', { name: 'Edit topics' }));
+    return within(screen.getByRole('dialog', { name: 'Edit topics' }));
+  };
+
+  // Answers the PATCH the way the API does: every Step retagged, orphaned Sources gone.
+  const retag = (thread, sent) => (threadId, body) => {
+    sent.push({ threadId, body });
+    const steps = thread.steps.map((s) => ({
+      ...s,
+      topics: body.topics,
+      source: s.source && body.topics.includes('books') ? s.source : null,
+    }));
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      json: async () => ({ thread: { ...thread, topics: body.topics, steps } }),
+    });
+  };
+
+  const reading = {
+    ...video,
+    id: 't4',
+    name: 'Read Seneca',
+    topics: ['books'],
+    stepCount: 1,
+    steps: [
+      {
+        ...step('t4', 'Read Seneca', 1, 'On the shortness of life.', '2026-10-12T10:00:00.000Z'),
+        source: { kind: 'book', title: 'De Brevitate Vitae', author: 'Seneca' },
+      },
+    ],
+  };
+
+  test('the pencil edits the thread Topics and the card shows the new chips in place', async () => {
+    signedIn();
+    const sent = [];
+    serveThreads([job, video], { onPatch: retag(video, sent) });
+    renderThreads();
+    await screen.findByRole('heading', { name: video.name });
+
+    const dialog = editTopicsOf(video.name);
+    expect(dialog.getByRole('button', { name: 'Reflection' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(dialog.getByRole('button', { name: 'Reflection' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Wisdom' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'SAVE' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent).toEqual([{ threadId: 't2', body: { topics: ['wisdom'] } }]);
+    expect(chipsOf(video.name)).toEqual(['Wisdom']);
+    expect(cardNames()).toEqual([job.name, video.name]);
+    expect(isExpanded(video.name)).toBe(false);
+  });
+
+  test('removing Books from a thread whose Step cites a book warns first', async () => {
+    signedIn();
+    const sent = [];
+    serveThreads([reading], { onPatch: retag(reading, sent) });
+    renderThreads();
+    await screen.findByRole('heading', { name: reading.name });
+
+    const dialog = editTopicsOf(reading.name);
+    fireEvent.click(dialog.getByRole('button', { name: 'Books' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Work' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'SAVE' }));
+
+    const warning = within(screen.getByRole('dialog', { name: 'Remove Books?' }));
+    expect(warning.getByText(/De Brevitate Vitae · Seneca/)).toBeTruthy();
+    fireEvent.click(warning.getByRole('button', { name: 'CANCEL' }));
+    expect(sent).toEqual([]);
+
+    fireEvent.click(dialog.getByRole('button', { name: 'SAVE' }));
+    fireEvent.click(screen.getByRole('button', { name: 'REMOVE' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent).toEqual([{ threadId: 't4', body: { topics: ['work'] } }]);
+    expect(chipsOf(reading.name)).toEqual(['Work']);
+  });
+
+  test('a failed Topic save keeps the editor open and the old chips', async () => {
+    signedIn();
+    serveThreads([video], {
+      onPatch: () => Promise.resolve({ ok: false, status: 500, json: async () => ({ message: 'boom' }) }),
+    });
+    renderThreads();
+    await screen.findByRole('heading', { name: video.name });
+
+    const dialog = editTopicsOf(video.name);
+    fireEvent.click(dialog.getByRole('button', { name: 'Wisdom' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'SAVE' }));
+
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'SAVE' })).not.toBeDisabled());
+    expect(chipsOf(video.name)).toEqual(['Reflection']);
   });
 });

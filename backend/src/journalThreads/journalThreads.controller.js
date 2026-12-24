@@ -1,11 +1,12 @@
 import pool from '../db/db.js';
 import { journalMessage } from '../i18n/journalMessages.js';
 import { localeFromRequest } from '../i18n/locale.js';
-import { parseEntryContent } from '../journalEntries/journalEntries.controller.js';
+import { parseEntryContent, parseTopics } from '../journalEntries/journalEntries.controller.js';
 import {
   addThreadStepForUser,
   listJournalThreadsForUser,
   startJournalThreadForUser,
+  updateJournalThreadForUser,
 } from './journalThreads.service.js';
 
 export const MAX_THREAD_NAME_CHARS = 80;
@@ -98,5 +99,42 @@ export const postJournalThreadStep = async (req, res) => {
   } catch (err) {
     console.error('[journal-threads steps POST]', err);
     return res.status(500).json({ message: journalMessage(locale, 'saveFailed') });
+  }
+};
+
+export const patchJournalThread = async (req, res) => {
+  const locale = localeFromRequest(req);
+  const threadId = typeof req.params?.id === 'string' ? req.params.id.trim() : '';
+  const body = req.body ?? {};
+
+  if (!Object.hasOwn(body, 'topics')) {
+    return res.status(400).json({ message: journalMessage(locale, 'topicsMustBeList') });
+  }
+  if (!UUID_PATTERN.test(threadId)) {
+    return res.status(404).json({ message: journalMessage(locale, 'threadNotFound') });
+  }
+
+  try {
+    const db = req.db ?? pool;
+    const parsedTopics = await parseTopics(body.topics, locale, req.user.id, db);
+    if (!parsedTopics.ok) {
+      return res.status(400).json({ message: parsedTopics.message });
+    }
+
+    const result = await updateJournalThreadForUser(
+      req.user.id,
+      threadId,
+      { topics: parsedTopics.topics },
+      db,
+    );
+    if (result.error) {
+      return res
+        .status(ERROR_STATUS[result.error])
+        .json({ message: journalMessage(locale, result.error) });
+    }
+    return res.status(200).json({ thread: result.thread });
+  } catch (err) {
+    console.error('[journal-threads PATCH]', err);
+    return res.status(500).json({ message: journalMessage(locale, 'topicsUpdateFailed') });
   }
 };

@@ -1,6 +1,6 @@
 import pool from '../db/db.js';
 import { withTransaction } from '../db/withTransaction.js';
-import { JOINED_SELECT, mapJoinedRow } from '../journalEntries/journalEntries.service.js';
+import { JOINED_SELECT, SOURCE_KINDS, mapJoinedRow } from '../journalEntries/journalEntries.service.js';
 
 const THREAD_COLUMNS = 'id, name, topics, created_at, latest_activity_at';
 
@@ -110,3 +110,50 @@ export const listJournalThreadsForUser = async (userId, db = pool) => {
   for (const row of stepRows) stepsByThread.get(row.thread_id)?.push(mapJoinedRow(row));
   return threads.map((t) => mapThread(t, stepsByThread.get(t.id)));
 };
+
+const retagThread = async (client, userId, threadId, topics) => {
+  const { rows } = await client.query(
+    `UPDATE journal_threads SET topics = $3
+     WHERE id = $1 AND user_id = $2
+     RETURNING ${THREAD_COLUMNS}`,
+    [threadId, userId, topics],
+  );
+  await client.query(
+    `UPDATE journal_entries SET topics = $3
+     WHERE thread_id = $1 AND user_id = $2`,
+    [threadId, userId, topics],
+  );
+  const orphanedKinds = Object.keys(SOURCE_KINDS).filter(
+    (kind) => !topics.includes(SOURCE_KINDS[kind].topic),
+  );
+  await client.query(
+    `DELETE FROM journal_entry_sources s
+     USING journal_entries e
+     WHERE s.entry_id = e.id AND e.thread_id = $1 AND e.user_id = $2 AND s.kind = ANY($3)`,
+    [threadId, userId, orphanedKinds],
+  );
+  return rows[0];
+};
+
+/**
+ * Applies `changes` to the user's thread, all or nothing. New Topics reach every
+ * Step, and a Step loses a Source whose Topic is gone.
+ * Returns `{ thread }` or `{ error: 'threadNotFound' }`.
+ */
+export const updateJournalThreadForUser = async (userId, threadId, changes, db = pool) =>
+  withTransaction(db, async (client) => {
+    // Locks the thread so a Step added meanwhile cannot keep the old Topics.
+    const { rows } = await client.query(
+      `SELECT ${THREAD_COLUMNS} FROM journal_threads
+       WHERE id = $1 AND user_id = $2
+       FOR UPDATE`,
+      [threadId, userId],
+    );
+    let thread = rows[0];
+    if (!thread) return { error: 'threadNotFound', rollback: true };
+
+    if (changes.topics !== undefined) {
+      thread = await retagThread(client, userId, threadId, changes.topics);
+    }
+    return { thread: mapThread(thread, await listThreadSteps(client, userId, threadId)) };
+  });
