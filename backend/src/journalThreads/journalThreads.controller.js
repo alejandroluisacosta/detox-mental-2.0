@@ -26,8 +26,16 @@ const parseThreadName = (raw, locale) => {
 
 const ERROR_STATUS = { entryNotFound: 404, entryInThread: 409, threadNotFound: 404 };
 
-// Postgres rejects a malformed uuid with an error; to the client it is just a missing thread.
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Postgres rejects a malformed uuid with an error; to the client it is just a missing row.
+export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const parseThreadId = (req) => {
+  const id = typeof req.params?.id === 'string' ? req.params.id.trim() : '';
+  return UUID_PATTERN.test(id) ? id : null;
+};
+
+const sendError = (res, locale, error) =>
+  res.status(ERROR_STATUS[error]).json({ message: journalMessage(locale, error) });
 
 export const postJournalThread = async (req, res) => {
   const locale = localeFromRequest(req);
@@ -41,9 +49,7 @@ export const postJournalThread = async (req, res) => {
   if (!parsedName.ok) {
     return res.status(400).json({ message: parsedName.message });
   }
-  if (!UUID_PATTERN.test(entryId)) {
-    return res.status(404).json({ message: journalMessage(locale, 'entryNotFound') });
-  }
+  if (!UUID_PATTERN.test(entryId)) return sendError(res, locale, 'entryNotFound');
 
   try {
     const result = await startJournalThreadForUser(
@@ -52,11 +58,7 @@ export const postJournalThread = async (req, res) => {
       parsedName.name,
       req.db ?? pool,
     );
-    if (result.error) {
-      return res
-        .status(ERROR_STATUS[result.error])
-        .json({ message: journalMessage(locale, result.error) });
-    }
+    if (result.error) return sendError(res, locale, result.error);
     return res.status(201).json({ thread: result.thread });
   } catch (err) {
     console.error('[journal-threads POST]', err);
@@ -78,15 +80,13 @@ export const getJournalThreads = async (req, res) => {
 
 export const postJournalThreadStep = async (req, res) => {
   const locale = localeFromRequest(req);
-  const threadId = typeof req.params?.id === 'string' ? req.params.id.trim() : '';
+  const threadId = parseThreadId(req);
 
   const parsedContent = parseEntryContent(req.body?.content, locale);
   if (!parsedContent.ok) {
     return res.status(400).json({ message: parsedContent.message });
   }
-  if (!UUID_PATTERN.test(threadId)) {
-    return res.status(404).json({ message: journalMessage(locale, 'threadNotFound') });
-  }
+  if (!threadId) return sendError(res, locale, 'threadNotFound');
 
   try {
     const result = await addThreadStepForUser(
@@ -95,11 +95,7 @@ export const postJournalThreadStep = async (req, res) => {
       parsedContent.content,
       req.db ?? pool,
     );
-    if (result.error) {
-      return res
-        .status(ERROR_STATUS[result.error])
-        .json({ message: journalMessage(locale, result.error) });
-    }
+    if (result.error) return sendError(res, locale, result.error);
     return res.status(201).json({ entry: result.entry });
   } catch (err) {
     console.error('[journal-threads steps POST]', err);
@@ -109,7 +105,7 @@ export const postJournalThreadStep = async (req, res) => {
 
 export const patchJournalThread = async (req, res) => {
   const locale = localeFromRequest(req);
-  const threadId = typeof req.params?.id === 'string' ? req.params.id.trim() : '';
+  const threadId = parseThreadId(req);
   const body = req.body ?? {};
   const renaming = Object.hasOwn(body, 'name');
   const retagging = Object.hasOwn(body, 'topics');
@@ -121,9 +117,7 @@ export const patchJournalThread = async (req, res) => {
   if (parsedName && !parsedName.ok) {
     return res.status(400).json({ message: parsedName.message });
   }
-  if (!UUID_PATTERN.test(threadId)) {
-    return res.status(404).json({ message: journalMessage(locale, 'threadNotFound') });
-  }
+  if (!threadId) return sendError(res, locale, 'threadNotFound');
 
   try {
     const db = req.db ?? pool;
@@ -137,11 +131,7 @@ export const patchJournalThread = async (req, res) => {
     }
 
     const result = await updateJournalThreadForUser(req.user.id, threadId, changes, db);
-    if (result.error) {
-      return res
-        .status(ERROR_STATUS[result.error])
-        .json({ message: journalMessage(locale, result.error) });
-    }
+    if (result.error) return sendError(res, locale, result.error);
     return res.status(200).json({ thread: result.thread });
   } catch (err) {
     console.error('[journal-threads PATCH]', err);
@@ -151,15 +141,12 @@ export const patchJournalThread = async (req, res) => {
 
 export const deleteJournalThread = async (req, res) => {
   const locale = localeFromRequest(req);
-  const threadId = typeof req.params?.id === 'string' ? req.params.id.trim() : '';
-  const notFound = () =>
-    res.status(404).json({ message: journalMessage(locale, 'threadNotFound') });
-
-  if (!UUID_PATTERN.test(threadId)) return notFound();
+  const threadId = parseThreadId(req);
+  if (!threadId) return sendError(res, locale, 'threadNotFound');
 
   try {
     const deleted = await deleteJournalThreadForUser(req.user.id, threadId, req.db ?? pool);
-    if (!deleted) return notFound();
+    if (!deleted) return sendError(res, locale, 'threadNotFound');
     return res.status(204).send();
   } catch (err) {
     console.error('[journal-threads DELETE]', err);

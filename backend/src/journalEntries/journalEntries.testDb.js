@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { UUID_PATTERN } from '../journalThreads/journalThreads.controller.js';
 
 // Answers only the SQL the service sends; any other query throws.
 
@@ -7,12 +8,14 @@ const pgError = (code, message) => Object.assign(new Error(message), { code });
 // The journalEntries JOINED_SELECT, as one normalized line.
 const JOINED = String.raw`SELECT e\.id, e\.content, e\.topics, e\.created_at, s\.kind AS source_kind, s\.title AS source_title, s\.author AS source_author, s\.episode AS source_episode, t\.id AS thread_id, t\.name AS thread_name, \(SELECT COUNT\(\*\)::int FROM journal_entries p WHERE p\.thread_id = e\.thread_id AND \(p\.created_at, p\.id\) <= \(e\.created_at, e\.id\)\) AS thread_step FROM journal_entries e LEFT JOIN journal_entry_sources s ON s\.entry_id = e\.id LEFT JOIN journal_threads t ON t\.id = e\.thread_id`;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const assertUuid = (value) => {
-  if (!UUID.test(String(value))) throw pgError('22P02', 'invalid input syntax for type uuid');
+  if (!UUID_PATTERN.test(String(value))) throw pgError('22P02', 'invalid input syntax for type uuid');
 };
 
 // Postgres orders Steps by (created_at, id); uuids compare like lowercase hex.
+const threadRow = ({ id, name, topics, created_at, latest_activity_at }) =>
+  structuredClone({ id, name, topics, created_at, latest_activity_at });
+
 const stepOrder = (a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 export const memoryJournalDb = ({
@@ -252,8 +255,7 @@ export const memoryJournalDb = ({
         latest_activity_at: now,
       };
       state.threads.push(row);
-      const { id, created_at, latest_activity_at } = row;
-      return { rows: [clone({ id, name, topics, created_at, latest_activity_at })] };
+      return { rows: [threadRow(row)] };
     }
 
     if (/^UPDATE journal_entries SET thread_id = \$1 WHERE id = \$2 AND user_id = \$3$/.test(text)) {
@@ -337,9 +339,7 @@ export const memoryJournalDb = ({
             (a, b) =>
               b.latest_activity_at - a.latest_activity_at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
           )
-          .map(({ id, name, topics, created_at, latest_activity_at }) =>
-            clone({ id, name, topics, created_at, latest_activity_at }),
-          ),
+          .map(threadRow),
       };
     }
 
@@ -366,9 +366,7 @@ export const memoryJournalDb = ({
       return {
         rows: state.threads
           .filter((t) => t.id === threadId && t.user_id === userId)
-          .map(({ id, name, topics, created_at, latest_activity_at }) =>
-            clone({ id, name, topics, created_at, latest_activity_at }),
-          ),
+          .map(threadRow),
       };
     }
 
@@ -381,9 +379,7 @@ export const memoryJournalDb = ({
       const rows = state.threads.filter((t) => t.id === threadId && t.user_id === userId);
       for (const row of rows) row.topics = clone(topics);
       return {
-        rows: rows.map(({ id, name, created_at, latest_activity_at }) =>
-          clone({ id, name, topics, created_at, latest_activity_at }),
-        ),
+        rows: rows.map(threadRow),
       };
     }
 
@@ -423,9 +419,7 @@ export const memoryJournalDb = ({
       const rows = state.threads.filter((t) => t.id === threadId && t.user_id === userId);
       for (const row of rows) row.name = name;
       return {
-        rows: rows.map(({ id, topics, created_at, latest_activity_at }) =>
-          clone({ id, name, topics, created_at, latest_activity_at }),
-        ),
+        rows: rows.map(threadRow),
       };
     }
 
