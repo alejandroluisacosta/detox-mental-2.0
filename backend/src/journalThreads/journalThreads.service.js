@@ -55,3 +55,58 @@ export const startJournalThreadForUser = async (userId, entryId, name, db = pool
     );
     return { thread: mapThread(thread, await listThreadSteps(client, userId, thread.id)) };
   });
+
+/**
+ * Adds a new entry as the thread's newest Step, tagged with the thread's Topics.
+ * Returns `{ entry }` or `{ error: 'threadNotFound' }`.
+ */
+export const addThreadStepForUser = async (userId, threadId, content, db = pool) =>
+  withTransaction(db, async (client) => {
+    const { rows: threads } = await client.query(
+      `SELECT topics FROM journal_threads
+       WHERE id = $1 AND user_id = $2
+       FOR UPDATE`,
+      [threadId, userId],
+    );
+    const thread = threads[0];
+    if (!thread) return { error: 'threadNotFound', rollback: true };
+
+    const { rows: inserted } = await client.query(
+      `INSERT INTO journal_entries (user_id, content, topics, thread_id)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, created_at`,
+      [userId, content, thread.topics, threadId],
+    );
+    await client.query(
+      `UPDATE journal_threads SET latest_activity_at = $2
+       WHERE id = $1`,
+      [threadId, inserted[0].created_at],
+    );
+    const { rows } = await client.query(
+      `${JOINED_SELECT}
+       WHERE e.user_id = $1 AND e.id = $2`,
+      [userId, inserted[0].id],
+    );
+    return { entry: mapJoinedRow(rows[0]) };
+  });
+
+/** The user's threads, most recently active first, each with its Steps oldest first. */
+export const listJournalThreadsForUser = async (userId, db = pool) => {
+  const { rows: threads } = await db.query(
+    `SELECT ${THREAD_COLUMNS} FROM journal_threads
+     WHERE user_id = $1
+     ORDER BY latest_activity_at DESC, id DESC`,
+    [userId],
+  );
+  if (threads.length === 0) return [];
+
+  const { rows: stepRows } = await db.query(
+    `${JOINED_SELECT}
+     WHERE e.user_id = $1 AND e.thread_id IS NOT NULL
+     ORDER BY e.created_at ASC, e.id ASC`,
+    [userId],
+  );
+  const stepsByThread = new Map(threads.map((t) => [t.id, []]));
+  for (const row of stepRows) stepsByThread.get(row.thread_id)?.push(mapJoinedRow(row));
+  return threads.map((t) => mapThread(t, stepsByThread.get(t.id)));
+};

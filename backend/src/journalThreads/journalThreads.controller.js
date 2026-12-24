@@ -1,7 +1,12 @@
 import pool from '../db/db.js';
 import { journalMessage } from '../i18n/journalMessages.js';
 import { localeFromRequest } from '../i18n/locale.js';
-import { startJournalThreadForUser } from './journalThreads.service.js';
+import { parseEntryContent } from '../journalEntries/journalEntries.controller.js';
+import {
+  addThreadStepForUser,
+  listJournalThreadsForUser,
+  startJournalThreadForUser,
+} from './journalThreads.service.js';
 
 export const MAX_THREAD_NAME_CHARS = 80;
 
@@ -17,7 +22,10 @@ const parseThreadName = (raw, locale) => {
   return { ok: true, name };
 };
 
-const ERROR_STATUS = { entryNotFound: 404, entryInThread: 409 };
+const ERROR_STATUS = { entryNotFound: 404, entryInThread: 409, threadNotFound: 404 };
+
+// Postgres rejects a malformed uuid with an error; to the client it is just a missing thread.
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const postJournalThread = async (req, res) => {
   const locale = localeFromRequest(req);
@@ -48,5 +56,47 @@ export const postJournalThread = async (req, res) => {
   } catch (err) {
     console.error('[journal-threads POST]', err);
     return res.status(500).json({ message: journalMessage(locale, 'threadStartFailed') });
+  }
+};
+
+export const getJournalThreads = async (req, res) => {
+  const locale = localeFromRequest(req);
+  try {
+    const threads = await listJournalThreadsForUser(req.user.id, req.db ?? pool);
+    return res.status(200).json({ threads });
+  } catch (err) {
+    console.error('[journal-threads GET]', err);
+    return res.status(500).json({ message: journalMessage(locale, 'threadsLoadFailed') });
+  }
+};
+
+export const postJournalThreadStep = async (req, res) => {
+  const locale = localeFromRequest(req);
+  const threadId = typeof req.params?.id === 'string' ? req.params.id.trim() : '';
+
+  const parsedContent = parseEntryContent(req.body?.content, locale);
+  if (!parsedContent.ok) {
+    return res.status(400).json({ message: parsedContent.message });
+  }
+  if (!UUID_PATTERN.test(threadId)) {
+    return res.status(404).json({ message: journalMessage(locale, 'threadNotFound') });
+  }
+
+  try {
+    const result = await addThreadStepForUser(
+      req.user.id,
+      threadId,
+      parsedContent.content,
+      req.db ?? pool,
+    );
+    if (result.error) {
+      return res
+        .status(ERROR_STATUS[result.error])
+        .json({ message: journalMessage(locale, result.error) });
+    }
+    return res.status(201).json({ entry: result.entry });
+  } catch (err) {
+    console.error('[journal-threads steps POST]', err);
+    return res.status(500).json({ message: journalMessage(locale, 'saveFailed') });
   }
 };

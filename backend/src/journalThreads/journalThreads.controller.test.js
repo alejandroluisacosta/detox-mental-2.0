@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { postJournalThread } from './journalThreads.controller.js';
+import crypto from 'node:crypto';
+import {
+  getJournalThreads,
+  postJournalThread,
+  postJournalThreadStep,
+} from './journalThreads.controller.js';
 import {
   deleteJournalEntry,
   getJournalEntries,
@@ -225,4 +230,140 @@ test('On This Day entries carry their thread', async () => {
     name: 'Anniversary idea',
     step: 1,
   });
+});
+
+const tickingClock = (start = '2026-12-01T10:00:00.000Z') => {
+  let t = new Date(start).getTime();
+  return () => new Date((t += 60_000));
+};
+
+const addStep = (db, threadId, body, userId = USER_A) =>
+  call(postJournalThreadStep, { user: { id: userId }, db, params: { id: threadId }, body });
+
+const listThreads = (db, userId = USER_A) =>
+  call(getJournalThreads, { user: { id: userId }, db });
+
+const startFrom = async (db, { userId = USER_A, name = 'Idea', ...seed } = {}) => {
+  const entryId = db.seedEntry({ userId, ...seed });
+  const res = await start(db, { entryId, name }, userId);
+  return res.body.thread;
+};
+
+test("a new Step is the newest, with the thread's Topics and no Source, whatever the client sends", async () => {
+  const db = memoryJournalDb({ clock: tickingClock() });
+  const thread = await startFrom(db, { topics: ['books', 'wisdom'], name: 'Leer a Séneca' });
+
+  const res = await addStep(db, thread.id, {
+    content: '  Second thought  ',
+    topics: ['work'],
+    source: { title: 'De Brevitate Vitae' },
+  });
+
+  assert.equal(res.statusCode, 201);
+  const { entry } = res.body;
+  assert.equal(entry.content, 'Second thought');
+  assert.deepEqual(entry.topics, ['books', 'wisdom']);
+  assert.equal(entry.source, null);
+  assert.deepEqual(entry.thread, { id: thread.id, name: 'Leer a Séneca', step: 2 });
+  assert.equal(db.sources().length, 0);
+});
+
+test('a Step follows the entry content rules and nothing is saved when it fails them', async () => {
+  const db = memoryJournalDb({ clock: tickingClock() });
+  const thread = await startFrom(db);
+
+  for (const content of [undefined, '', '   ', 7, 'x'.repeat(10001)]) {
+    const res = await addStep(db, thread.id, { content });
+    assert.equal(res.statusCode, 400, JSON.stringify(content));
+  }
+  assert.equal(db.entries().length, 1);
+
+  const longest = await addStep(db, thread.id, { content: 'x'.repeat(10000) });
+  assert.equal(longest.statusCode, 201);
+});
+
+test('threads are listed by latest activity, so adding a Step moves its thread to the top', async () => {
+  const db = memoryJournalDb({ clock: tickingClock() });
+  const older = await startFrom(db, { name: 'Older', content: 'First of older', topics: ['work'] });
+  const newer = await startFrom(db, { name: 'Newer' });
+
+  const before = await listThreads(db);
+  assert.deepEqual(before.body.threads.map((t) => t.name), ['Newer', 'Older']);
+
+  await addStep(db, older.id, { content: 'Second of older' });
+  await addStep(db, older.id, { content: 'Third of older' });
+
+  const after = await listThreads(db);
+  assert.equal(after.statusCode, 200);
+  assert.deepEqual(after.body.threads.map((t) => t.id), [older.id, newer.id]);
+  const [top] = after.body.threads;
+  assert.deepEqual(top.topics, ['work']);
+  assert.equal(top.stepCount, 3);
+  assert.deepEqual(
+    top.steps.map((s) => [s.content, s.thread.step]),
+    [['First of older', 1], ['Second of older', 2], ['Third of older', 3]],
+  );
+  assert.ok(new Date(top.latestActivityAt) > new Date(after.body.threads[1].latestActivityAt));
+});
+
+test('deleting a middle Step closes the gap: later Steps renumber', async () => {
+  const db = memoryJournalDb({ clock: tickingClock() });
+  const thread = await startFrom(db, { content: 'One' });
+  const two = await addStep(db, thread.id, { content: 'Two' });
+  await addStep(db, thread.id, { content: 'Three' });
+
+  await removeEntry(db, two.body.entry.id);
+
+  const res = await listThreads(db);
+  assert.deepEqual(
+    res.body.threads[0].steps.map((s) => [s.content, s.thread.step]),
+    [['One', 1], ['Three', 2]],
+  );
+  assert.equal(res.body.threads[0].stepCount, 2);
+});
+
+test('a user with no threads gets an empty list', async () => {
+  const db = memoryJournalDb();
+  db.seedEntry({ userId: USER_A });
+
+  const res = await listThreads(db);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body.threads, []);
+});
+
+test("user A cannot list user B's threads or add a Step to them", async () => {
+  const db = memoryJournalDb({ clock: tickingClock() });
+  const threadOfB = await startFrom(db, { userId: USER_B, name: 'B only' });
+
+  const listed = await listThreads(db, USER_A);
+  const added = await addStep(db, threadOfB.id, { content: 'Intruder' }, USER_A);
+
+  assert.deepEqual(listed.body.threads, []);
+  assert.equal(added.statusCode, 404);
+  assert.deepEqual(Object.keys(added.body), ['message']);
+  assert.equal(db.entries().length, 1);
+  const forB = await listThreads(db, USER_B);
+  assert.equal(forB.body.threads[0].stepCount, 1);
+});
+
+test('adding a Step to a thread that does not exist is a 404, even for a malformed id', async () => {
+  const db = memoryJournalDb();
+
+  for (const id of [crypto.randomUUID(), 'not-a-uuid']) {
+    const res = await addStep(db, id, { content: 'Lost' });
+    assert.equal(res.statusCode, 404, id);
+  }
+  assert.equal(db.entries().length, 0);
+});
+
+test('when bumping the latest activity fails, the Step is rolled back', async () => {
+  const db = memoryJournalDb({ clock: tickingClock() });
+  const thread = await startFrom(db);
+  db.failOn(/^UPDATE journal_threads SET latest_activity_at/);
+
+  const res = await silenced(() => addStep(db, thread.id, { content: 'Doomed' }));
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(db.entries().length, 1);
 });

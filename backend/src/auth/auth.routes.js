@@ -12,7 +12,11 @@ import {
   deleteJournalEntry,
   patchJournalEntryTopics,
 } from '../journalEntries/journalEntries.controller.js';
-import { postJournalThread } from '../journalThreads/journalThreads.controller.js';
+import {
+  getJournalThreads,
+  postJournalThread,
+  postJournalThreadStep,
+} from '../journalThreads/journalThreads.controller.js';
 import {
   getMeditationFrontMatter,
   patchMeditationFrontMatter,
@@ -54,7 +58,9 @@ router.delete('/me/journal-entries/:id', requireAuth, deleteJournalEntry);
 router.patch('/me/journal-entries/:id', requireAuth, patchJournalEntryTopics);
 router.get('/me/journal-memory', requireAuth, getJournalMemory);
 router.get('/me/journal-sources', requireAuth, getSavedSources);
+router.get('/me/journal-threads', requireAuth, getJournalThreads);
 router.post('/me/journal-threads', requireAuth, postJournalThread);
+router.post('/me/journal-threads/:id/steps', requireAuth, postJournalThreadStep);
 router.get(
   '/me/journal-meditation-front-matter',
   requireAuth,

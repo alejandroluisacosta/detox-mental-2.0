@@ -139,20 +139,25 @@ export const getJournalEntries = async (req, res) => {
   }
 };
 
+export const parseEntryContent = (raw, locale) => {
+  const content = typeof raw === 'string' ? raw.trim() : '';
+  if (!content) return { ok: false, message: journalMessage(locale, 'emptyContent') };
+  if (content.length > MAX_ENTRY_CHARS) {
+    return {
+      ok: false,
+      message: journalMessage(locale, 'contentTooLong', { max: MAX_ENTRY_CHARS }),
+    };
+  }
+  return { ok: true, content };
+};
+
 export const postJournalEntry = async (req, res) => {
   const locale = localeFromRequest(req);
-  const raw = req.body?.content;
-  const content = typeof raw === 'string' ? raw.trim() : '';
-
-  if (!content) {
-    return res.status(400).json({ message: journalMessage(locale, 'emptyContent') });
+  const parsedContent = parseEntryContent(req.body?.content, locale);
+  if (!parsedContent.ok) {
+    return res.status(400).json({ message: parsedContent.message });
   }
-
-  if (content.length > MAX_ENTRY_CHARS) {
-    return res.status(400).json({
-      message: journalMessage(locale, 'contentTooLong', { max: MAX_ENTRY_CHARS }),
-    });
-  }
+  const { content } = parsedContent;
 
   try {
     const db = req.db ?? pool;
