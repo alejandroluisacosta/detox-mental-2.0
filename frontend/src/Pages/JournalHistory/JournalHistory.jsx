@@ -16,7 +16,7 @@ import JournalTopicsModal from '../../Components/JournalTopicsModal/JournalTopic
 import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
 import JournalStartThreadModal from '../../Components/JournalStartThreadModal/JournalStartThreadModal.jsx';
 import JournalThreadPill from '../../Components/JournalThreadPill/JournalThreadPill.jsx';
-import SpoolIcon from '../../Components/SpoolIcon/SpoolIcon.jsx';
+import JournalThreadLink from '../../Components/JournalThreadLink/JournalThreadLink.jsx';
 import './JournalHistory.css';
 
 const EXCERPT_WORD_COUNT = 40;
@@ -289,9 +289,7 @@ const JournalHistory = () => {
                     {!demoMode && (
                       <div className="journal-history__card-actions">
                         {entry.thread ? (
-                          <span className="journal-history__thread-icon">
-                            <SpoolIcon size={20} />
-                          </span>
+                          <JournalThreadLink thread={entry.thread} />
                         ) : (
                           <button
                             type="button"

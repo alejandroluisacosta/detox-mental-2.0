@@ -4,6 +4,7 @@ import { formatLocaleDate } from '../../utils/locale.js';
 import { shouldDismissMemorySheet, snapMemoryIndex } from '../../utils/journalMemory.js';
 import { lockBodyScroll } from '../../utils/bodyScrollLock.js';
 import JournalStartThreadModal from '../JournalStartThreadModal/JournalStartThreadModal.jsx';
+import JournalThreadLink from '../JournalThreadLink/JournalThreadLink.jsx';
 import JournalThreadPill from '../JournalThreadPill/JournalThreadPill.jsx';
 import './JournalMemorySheet.css';
 
@@ -218,9 +219,12 @@ const JournalMemorySheet = ({ memory, onClose, onEntryChange }) => {
                 inert={i !== index}
               >
                 {entry.thread && (
-                  <p className="journal-memory-sheet__step-label">
-                    {t('threads.stepLabel', { step: entry.thread.step, name: entry.thread.name })}
-                  </p>
+                  <div className="journal-memory-sheet__step-row">
+                    <p className="journal-memory-sheet__step-label">
+                      {t('threads.stepLabel', { step: entry.thread.step, name: entry.thread.name })}
+                    </p>
+                    <JournalThreadLink thread={entry.thread} onClick={onClose} />
+                  </div>
                 )}
                 <p className="journal-memory-sheet__text">{entry.content}</p>
                 <JournalThreadPill

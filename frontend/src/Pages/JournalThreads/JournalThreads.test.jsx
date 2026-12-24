@@ -229,8 +229,10 @@ describe('JournalThreads page', () => {
 
     expect(isExpanded(video.name)).toBe(false);
     expect(isExpanded(brother.name)).toBe(true);
-    expect(within(cardOf(video.name)).queryByText(video.steps[2].content)).toBeNull();
     expect(screen.getAllByRole('button', { name: 'Your next step' })).toHaveLength(1);
+    await waitFor(() =>
+      expect(within(cardOf(video.name)).queryByText(video.steps[2].content)).toBeNull(),
+    );
 
     openCard(brother.name);
     expect(isExpanded(brother.name)).toBe(false);

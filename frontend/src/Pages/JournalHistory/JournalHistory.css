@@ -242,15 +242,6 @@
 }
 
 /* Takes the place of the "Edit topics" pencil on a Step. */
-.journal-history__thread-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  color: var(--accent);
-}
-
 .journal-history__step-label {
   margin: -4px 0 10px;
   font-size: 12px;

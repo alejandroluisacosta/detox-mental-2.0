@@ -1,0 +1,379 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import Navigation from '../../Components/Navigation/Navigation.jsx';
+import DemoModeToggle from '../../Components/DemoModeToggle/DemoModeToggle.jsx';
+import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
+import JournalThreadLine from '../../Components/JournalThreadLine/JournalThreadLine.jsx';
+import { useAuth } from '../../Context/AuthContext.jsx';
+import { useDemoMode } from '../../Context/DemoModeContext.jsx';
+import { useLocale } from '../../Context/LocaleContext.jsx';
+import { apiFetch } from '../../api/client.js';
+import { THREAD_QUERY_PARAM } from '../../data/journalThreads.js';
+import { emitToast } from '../../lib/toastBus.js';
+import { formatLocaleDate } from '../../utils/locale.js';
+import './JournalThreads.css';
+
+// Matches the grid-template-rows transition in JournalThreads.css.
+const EXPAND_MS = 350;
+const ACTIVITY_DATE = { day: 'numeric', month: 'short', year: 'numeric' };
+const STEP_DATE = { day: 'numeric', month: 'short' };
+
+const prefersReducedMotion = () =>
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const ThreadComposer = ({ thread, draft, saving, onChange, onCancel, onSubmit }) => {
+  const { t } = useLocale();
+  const textareaRef = useRef(null);
+
+  useEffect(() => {
+    textareaRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  return (
+    <form
+      className="journal-threads__composer"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit();
+      }}
+    >
+      <textarea
+        ref={textareaRef}
+        className="journal-threads__draft"
+        aria-label={t('threads.draftLabel', { name: thread.name })}
+        placeholder={t('threads.nextStepPrompt')}
+        value={draft}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={saving}
+      />
+      <div className="journal-threads__composer-actions">
+        <button
+          type="button"
+          className="journal-threads__cancel"
+          onClick={onCancel}
+          disabled={saving}
+        >
+          {t('threads.cancel')}
+        </button>
+        <button
+          type="submit"
+          className="journal-threads__complete"
+          disabled={saving || !draft.trim()}
+        >
+          {saving ? t('threads.saving') : t('threads.complete')}
+        </button>
+      </div>
+    </form>
+  );
+};
+
+const JournalThreads = () => {
+  const { user, status } = useAuth();
+  const { demoMode } = useDemoMode();
+  const { locale, t, topicLabel } = useLocale();
+  const [searchParams] = useSearchParams();
+  const linkedThreadId = searchParams.get(THREAD_QUERY_PARAM);
+  const [threads, setThreads] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [openId, setOpenId] = useState(null);
+  // A card that is closing keeps its Steps mounted until the collapse finishes.
+  const [closingId, setClosingId] = useState(null);
+  const [composingId, setComposingId] = useState(null);
+  const [draft, setDraft] = useState('');
+  const [savingStep, setSavingStep] = useState(false);
+  const endRef = useRef(null);
+  const closeTimer = useRef(null);
+  const scrollTimer = useRef(null);
+  const signedIn = !demoMode && status === 'ready' && !!user;
+
+  useEffect(
+    () => () => {
+      clearTimeout(closeTimer.current);
+      clearTimeout(scrollTimer.current);
+    },
+    [],
+  );
+
+  // Scheduled from an effect so the open card's end marker is committed first.
+  const [scrollRequest, setScrollRequest] = useState(null);
+  const scrollToDot = (delay) => setScrollRequest({ delay });
+
+  useEffect(() => {
+    if (!scrollRequest) return;
+    const reduced = prefersReducedMotion();
+    clearTimeout(scrollTimer.current);
+    scrollTimer.current = setTimeout(
+      () => {
+        endRef.current?.scrollIntoView({ block: 'end', behavior: reduced ? 'auto' : 'smooth' });
+      },
+      reduced ? 0 : scrollRequest.delay,
+    );
+  }, [scrollRequest]);
+
+  useEffect(() => {
+    setThreads([]);
+    setOpenId(null);
+    setClosingId(null);
+    setComposingId(null);
+    setLoading(false);
+    if (!signedIn) return undefined;
+
+    let cancelled = false;
+    const loadThreads = async () => {
+      setLoading(true);
+      try {
+        const res = await apiFetch('/auth/me/journal-threads');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.message || t('threads.listLoadFailed'));
+        if (cancelled) return;
+        const loaded = Array.isArray(data.threads) ? data.threads : [];
+        setThreads(loaded);
+        if (linkedThreadId && loaded.some((thread) => thread.id === linkedThreadId)) {
+          setOpenId(linkedThreadId);
+          scrollToDot(0);
+        }
+      } catch (err) {
+        console.error('[journal-threads GET]', err);
+        if (!cancelled) emitToast(err.message || t('threads.listLoadFailed'));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    loadThreads();
+    return () => {
+      cancelled = true;
+    };
+    // The linked thread is read once per load, not followed afterwards.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signedIn, t]);
+
+  const toggleThread = (threadId) => {
+    if (savingStep) return;
+    clearTimeout(closeTimer.current);
+    const closing = openId;
+    setClosingId(closing);
+    if (closing) {
+      closeTimer.current = setTimeout(
+        () => setClosingId(null),
+        prefersReducedMotion() ? 0 : EXPAND_MS,
+      );
+    }
+    setComposingId(null);
+    setDraft('');
+    if (closing === threadId) {
+      setOpenId(null);
+      return;
+    }
+    setOpenId(threadId);
+    scrollToDot(EXPAND_MS + 30);
+  };
+
+  const openComposer = (threadId) => {
+    setComposingId(threadId);
+    setDraft('');
+    scrollToDot(60);
+  };
+
+  const closeComposer = () => {
+    if (savingStep) return;
+    setComposingId(null);
+    setDraft('');
+  };
+
+  const submitStep = async () => {
+    const content = draft.trim();
+    const thread = threads.find((candidate) => candidate.id === composingId);
+    if (!thread || !content || savingStep) return;
+
+    setSavingStep(true);
+    try {
+      const res = await apiFetch(`/auth/me/journal-threads/${thread.id}/steps`, {
+        method: 'POST',
+        body: { content },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.entry) throw new Error(data.message || t('threads.stepFailed'));
+
+      const grown = {
+        ...thread,
+        steps: [...thread.steps, data.entry],
+        stepCount: thread.stepCount + 1,
+        latestActivityAt: data.entry.createdAt,
+      };
+      setThreads((prev) => [grown, ...prev.filter((candidate) => candidate.id !== thread.id)]);
+      setComposingId(null);
+      setDraft('');
+      emitToast(
+        t('threads.stepSaved', { step: data.entry.thread?.step ?? grown.stepCount, name: thread.name }),
+      );
+      scrollToDot(60);
+    } catch (err) {
+      console.error('[journal-threads steps POST]', err);
+      emitToast(err.message || t('threads.stepFailed'));
+    } finally {
+      setSavingStep(false);
+    }
+  };
+
+  const renderStepSummary = (step, open) => (
+    <div className="journal-threads__step">
+      <div className="journal-threads__step-meta">
+        <span>{t('threads.stepNumber', { step: step.thread?.step ?? 1 })}</span>
+        <time className="journal-threads__step-date" dateTime={step.createdAt}>
+          {formatLocaleDate(step.createdAt, locale, STEP_DATE)}
+        </time>
+      </div>
+      <p
+        className={`journal-threads__step-text${open ? '' : ' journal-threads__step-text--clamped'}`}
+      >
+        {step.content}
+      </p>
+    </div>
+  );
+
+  return (
+    <div className="journal-page journal-page--history journal-page--threads">
+      <Navigation />
+      <main className="journal-page__main journal-page__main--history">
+        <header className="journal-history__header">
+          <div className="journal-history__header-top">
+            <h1 className="journal-history__title">{t('threads.pageTitle')}</h1>
+            <DemoModeToggle />
+          </div>
+        </header>
+
+        {demoMode && (
+          <div className="journal-history__empty">
+            <p>{t('threads.demoEmpty')}</p>
+          </div>
+        )}
+
+        {!demoMode && status === 'loading' && <LoadingStatus>{t('threads.loading')}</LoadingStatus>}
+
+        {!demoMode && status === 'ready' && !user && (
+          <div className="journal-history__empty">
+            <p>{t('threads.guestEmpty')}</p>
+            <Link to="/login" className="journal-history__action-link">
+              {t('threads.login')}
+            </Link>
+          </div>
+        )}
+
+        {signedIn && loading && <LoadingStatus>{t('threads.loadingThreads')}</LoadingStatus>}
+
+        {signedIn && !loading && threads.length === 0 && (
+          <div className="journal-history__empty">
+            <p>{t('threads.noThreads')}</p>
+            <Link to="/journal/history" className="journal-history__action-link">
+              {t('threads.startFromHistory')}
+            </Link>
+          </div>
+        )}
+
+        {signedIn && !loading && threads.length > 0 && (
+          <ul className="journal-threads__list">
+            {threads.map((thread) => {
+              const open = thread.id === openId;
+              const mounted = open || thread.id === closingId;
+              const [firstStep, ...laterSteps] = thread.steps;
+              const regionId = `journal-thread-${thread.id}-steps`;
+              const activityDate = formatLocaleDate(thread.latestActivityAt, locale, ACTIVITY_DATE);
+
+              return (
+                <li key={thread.id} className="journal-threads__card">
+                  <div className="journal-threads__card-top">
+                    {thread.topics.length > 0 ? (
+                      <ul className="journal-threads__topics" aria-label={t('threads.topics')}>
+                        {thread.topics.map((topic) => (
+                          <li key={topic} className="journal-threads__topic-chip">
+                            {topicLabel(topic)}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <span className="journal-threads__no-topics">{t('threads.noTopics')}</span>
+                    )}
+                  </div>
+
+                  <div className="journal-threads__head">
+                    <h2 className="journal-threads__name">
+                      <button
+                        type="button"
+                        className="journal-threads__toggle"
+                        aria-expanded={open}
+                        aria-controls={regionId}
+                        onClick={() => toggleThread(thread.id)}
+                      >
+                        <span className="journal-threads__name-text">{thread.name}</span>
+                        <svg
+                          className={`journal-threads__chevron${open ? ' journal-threads__chevron--open' : ''}`}
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                          focusable="false"
+                        >
+                          <path d="M6 9l6 6 6-6" />
+                        </svg>
+                      </button>
+                    </h2>
+                  </div>
+
+                  {/* Mouse and touch can tap anywhere on the summary; keyboards use the name button. */}
+                  <div className="journal-threads__summary" onClick={() => toggleThread(thread.id)}>
+                    <p className="journal-threads__meta">
+                      {t(thread.stepCount === 1 ? 'threads.activityOne' : 'threads.activityMany', {
+                        count: thread.stepCount,
+                        date: activityDate,
+                      })}
+                    </p>
+                    {firstStep && renderStepSummary(firstStep, open)}
+                  </div>
+
+                  <div
+                    id={regionId}
+                    className={`journal-threads__expand${open ? ' journal-threads__expand--open' : ''}`}
+                    aria-hidden={!open}
+                    inert={!open}
+                  >
+                    <div className="journal-threads__expand-inner">
+                      {mounted && (
+                        <div className="journal-threads__expand-body">
+                          <JournalThreadLine
+                            className="journal-threads__line"
+                            steps={laterSteps}
+                            onNextStep={() => openComposer(thread.id)}
+                          />
+                          {composingId === thread.id && (
+                            <ThreadComposer
+                              thread={thread}
+                              draft={draft}
+                              saving={savingStep}
+                              onChange={setDraft}
+                              onCancel={closeComposer}
+                              onSubmit={submitStep}
+                            />
+                          )}
+                          <div ref={open ? endRef : undefined} className="journal-threads__end" />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </main>
+    </div>
+  );
+};
+
+export default JournalThreads;

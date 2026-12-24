@@ -206,6 +206,13 @@ describe('JournalMemorySheet', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  test('the spool icon on a Step opens its thread expanded on the Threads page', () => {
+    renderSheet(stepMemory);
+    expect(
+      within(currentCard()).getByRole('link', { name: 'See the whole thread: The move' }),
+    ).toHaveAttribute('href', '/journal/threads?thread=t1');
+  });
+
   test('an entry outside a thread offers to start one, with no Step line', () => {
     renderSheet();
     const card = within(currentCard());

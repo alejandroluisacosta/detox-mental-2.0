@@ -10,7 +10,11 @@ const mockUseAuth = vi.fn();
 const mockUseDemoMode = vi.fn();
 
 vi.mock('react-router-dom', () => ({
-  Link: ({ children, to }) => <a href={to}>{children}</a>,
+  Link: ({ children, to, ...props }) => (
+    <a href={to} {...props}>
+      {children}
+    </a>
+  ),
 }));
 
 vi.mock('../../Context/AuthContext.jsx', () => ({
@@ -529,7 +533,10 @@ describe('JournalHistory Idea Threads', () => {
     const step = cardOf('Second step.');
     expect(within(step).getByText('Step 2 · The move')).toBeTruthy();
     expect(within(step).queryByLabelText(/Edit topics/i)).toBeNull();
-    expect(step.querySelector('.journal-history__thread-icon svg')).toBeTruthy();
+    expect(within(step).getByRole('link', { name: 'See the whole thread: The move' })).toHaveAttribute(
+      'href',
+      '/journal/threads?thread=t1',
+    );
     expect(within(step).getByRole('link', { name: 'Continue thread' })).toBeTruthy();
 
     const loose = cardOf('Loose entry.');

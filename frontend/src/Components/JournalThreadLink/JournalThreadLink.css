@@ -1,0 +1,20 @@
+/* Sized like the History card's icon buttons it sits beside. */
+.journal-thread-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  color: var(--accent);
+}
+
+.journal-thread-link:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.journal-thread-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
