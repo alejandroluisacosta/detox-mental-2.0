@@ -167,8 +167,27 @@ export const updateJournalThreadForUser = async (userId, threadId, changes, db =
     let thread = rows[0];
     if (!thread) return { error: 'threadNotFound', rollback: true };
 
+    if (changes.name !== undefined) {
+      const renamed = await client.query(
+        `UPDATE journal_threads SET name = $3
+         WHERE id = $1 AND user_id = $2
+         RETURNING ${THREAD_COLUMNS}`,
+        [threadId, userId, changes.name],
+      );
+      thread = renamed.rows[0];
+    }
     if (changes.topics !== undefined) {
       thread = await retagThread(client, userId, threadId, changes.topics);
     }
     return { thread: mapThread(thread, await listThreadSteps(client, userId, threadId)) };
   });
+
+/** Its entries stay, as ordinary entries: the foreign key is ON DELETE SET NULL. */
+export const deleteJournalThreadForUser = async (userId, threadId, db = pool) => {
+  const { rowCount } = await db.query(
+    `DELETE FROM journal_threads
+     WHERE id = $1 AND user_id = $2`,
+    [threadId, userId],
+  );
+  return rowCount > 0;
+};

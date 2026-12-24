@@ -410,6 +410,32 @@ export const memoryJournalDb = ({
       return { rows: [], rowCount };
     }
 
+    if (
+      /^UPDATE journal_threads SET name = \$3 WHERE id = \$1 AND user_id = \$2 RETURNING id, name, topics, created_at, latest_activity_at$/.test(
+        text,
+      )
+    ) {
+      const [threadId, userId, name] = params;
+      if (typeof name !== 'string' || !name.trim()) {
+        throw pgError('23514', 'violates check constraint "journal_threads_name_not_empty"');
+      }
+      const rows = state.threads.filter((t) => t.id === threadId && t.user_id === userId);
+      for (const row of rows) row.name = name;
+      return {
+        rows: rows.map(({ id, topics, created_at, latest_activity_at }) =>
+          clone({ id, name, topics, created_at, latest_activity_at }),
+        ),
+      };
+    }
+
+    if (/^DELETE FROM journal_threads WHERE id = \$1 AND user_id = \$2$/.test(text)) {
+      const [threadId, userId] = params;
+      assertUuid(threadId);
+      const doomed = state.threads.filter((t) => t.id === threadId && t.user_id === userId);
+      deleteThreads(doomed.map((t) => t.id));
+      return { rows: [], rowCount: doomed.length };
+    }
+
     throw new Error(`unexpected SQL: ${text}`);
   };
 

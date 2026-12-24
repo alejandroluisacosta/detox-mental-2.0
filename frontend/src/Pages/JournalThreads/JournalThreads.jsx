@@ -5,6 +5,8 @@ import DemoModeToggle from '../../Components/DemoModeToggle/DemoModeToggle.jsx';
 import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
 import JournalTopicsEditor from '../../Components/JournalTopicsEditor/JournalTopicsEditor.jsx';
 import JournalThreadLine from '../../Components/JournalThreadLine/JournalThreadLine.jsx';
+import JournalThreadNameModal from '../../Components/JournalThreadNameModal/JournalThreadNameModal.jsx';
+import JournalConfirmModal from '../../Components/JournalConfirmModal/JournalConfirmModal.jsx';
 import { useAuth } from '../../Context/AuthContext.jsx';
 import { useDemoMode } from '../../Context/DemoModeContext.jsx';
 import { useLocale } from '../../Context/LocaleContext.jsx';
@@ -86,6 +88,10 @@ const JournalThreads = () => {
   const [savingStep, setSavingStep] = useState(false);
   const [topicsThreadId, setTopicsThreadId] = useState(null);
   const [savingTopics, setSavingTopics] = useState(false);
+  const [renameThreadId, setRenameThreadId] = useState(null);
+  const [renaming, setRenaming] = useState(false);
+  const [deleteThreadId, setDeleteThreadId] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const [query, setQuery] = useState('');
   // Ids the server matched, tagged with their term: the last answer stays up while the next loads.
   const [matches, setMatches] = useState(null);
@@ -127,6 +133,8 @@ const JournalThreads = () => {
     setClosingId(null);
     setComposingId(null);
     setTopicsThreadId(null);
+    setRenameThreadId(null);
+    setDeleteThreadId(null);
     setLoading(false);
     setQuery('');
     setMatches(null);
@@ -240,17 +248,25 @@ const JournalThreads = () => {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.entry) throw new Error(data.message || t('threads.stepFailed'));
 
-      const grown = {
-        ...thread,
-        steps: [...thread.steps, data.entry],
-        stepCount: thread.stepCount + 1,
-        latestActivityAt: data.entry.createdAt,
-      };
-      setThreads((prev) => [grown, ...prev.filter((candidate) => candidate.id !== thread.id)]);
+      // Built on the current list: the thread may have been renamed or deleted meanwhile.
+      setThreads((prev) => {
+        const current = prev.find((candidate) => candidate.id === thread.id);
+        if (!current) return prev;
+        const grown = {
+          ...current,
+          steps: [...current.steps, data.entry],
+          stepCount: current.stepCount + 1,
+          latestActivityAt: data.entry.createdAt,
+        };
+        return [grown, ...prev.filter((candidate) => candidate !== current)];
+      });
       setComposingId(null);
       setDraft('');
       emitToast(
-        t('threads.stepSaved', { step: data.entry.thread?.step ?? grown.stepCount, name: thread.name }),
+        t('threads.stepSaved', {
+          step: data.entry.thread?.step ?? thread.stepCount + 1,
+          name: data.entry.thread?.name ?? thread.name,
+        }),
       );
       scrollToDot(60);
     } catch (err) {
@@ -287,7 +303,65 @@ const JournalThreads = () => {
     }
   };
 
+  const renameThread = async (name) => {
+    if (renaming) return;
+
+    setRenaming(true);
+    try {
+      const res = await apiFetch(`/auth/me/journal-threads/${renameThreadId}`, {
+        method: 'PATCH',
+        body: { name },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.thread) throw new Error(data.message || t('threads.renameFailed'));
+      setThreads((prev) =>
+        prev.map((thread) => (thread.id === data.thread.id ? data.thread : thread)),
+      );
+      setRenameThreadId(null);
+      emitToast(t('threads.renameSuccess'));
+    } catch (err) {
+      console.error('[journal-threads PATCH]', err);
+      emitToast(err.message || t('threads.renameFailed'));
+    } finally {
+      setRenaming(false);
+    }
+  };
+
+  const closeDeleteModal = () => {
+    if (deleting) return;
+    setDeleteThreadId(null);
+  };
+
+  const deleteThread = async () => {
+    if (deleting) return;
+
+    const threadId = deleteThreadId;
+    setDeleting(true);
+    try {
+      const res = await apiFetch(`/auth/me/journal-threads/${threadId}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.message || t('threads.deleteFailed'));
+      }
+      setThreads((prev) => prev.filter((thread) => thread.id !== threadId));
+      if (openId === threadId) setOpenId(null);
+      if (composingId === threadId) {
+        setComposingId(null);
+        setDraft('');
+      }
+      emitToast(t('threads.deleteSuccess'));
+    } catch (err) {
+      console.error('[journal-threads DELETE]', err);
+      emitToast(err.message || t('threads.deleteFailed'));
+    } finally {
+      setDeleteThreadId(null);
+      setDeleting(false);
+    }
+  };
+
   const topicsThread = threads.find((thread) => thread.id === topicsThreadId);
+  const threadToRename = threads.find((thread) => thread.id === renameThreadId);
+  const threadToDelete = threads.find((thread) => thread.id === deleteThreadId);
 
   const renderStepSummary = (step, open) => (
     <div className="journal-threads__step">
@@ -403,7 +477,7 @@ const JournalThreads = () => {
                     )}
                     <button
                       type="button"
-                      className="journal-threads__topics-edit"
+                      className="journal-threads__icon-button"
                       onClick={() => setTopicsThreadId(thread.id)}
                       aria-label={t('history.editTopics')}
                     >
@@ -438,6 +512,22 @@ const JournalThreads = () => {
                         </svg>
                       </button>
                     </h2>
+                    <button
+                      type="button"
+                      className="journal-threads__icon-button"
+                      onClick={() => setRenameThreadId(thread.id)}
+                      aria-label={t('threads.rename')}
+                    >
+                      <img src="/icons/edit.svg" alt="" width="18" height="18" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="journal-threads__icon-button"
+                      onClick={() => setDeleteThreadId(thread.id)}
+                      aria-label={t('threads.delete')}
+                    >
+                      <img src="/icons/trash.svg" alt="" width="18" height="18" aria-hidden="true" />
+                    </button>
                   </div>
 
                   {/* Mouse and touch can tap anywhere on the summary; keyboards use the name button. */}
@@ -495,6 +585,37 @@ const JournalThreads = () => {
           onClose={() => setTopicsThreadId(null)}
           onSave={saveTopics}
           saving={savingTopics}
+        />
+      )}
+
+      {threadToRename && (
+        <JournalThreadNameModal
+          key={threadToRename.id}
+          title={t('threads.renameTitle')}
+          submitLabel={t('threads.renameSubmit')}
+          initialName={threadToRename.name}
+          onClose={() => setRenameThreadId(null)}
+          onSave={renameThread}
+          saving={renaming}
+        />
+      )}
+
+      {threadToDelete && (
+        <JournalConfirmModal
+          labelledById="journal-thread-delete-title"
+          title={t('threads.deleteTitle')}
+          text={t('threads.deleteText', { name: threadToDelete.name })}
+          onClose={closeDeleteModal}
+          primary={{
+            label: deleting ? t('history.deleting') : t('history.delete'),
+            onClick: deleteThread,
+            disabled: deleting,
+          }}
+          secondary={{
+            label: t('journal.cancel'),
+            onClick: closeDeleteModal,
+            disabled: deleting,
+          }}
         />
       )}
     </div>

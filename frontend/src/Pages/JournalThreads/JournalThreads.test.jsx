@@ -82,7 +82,7 @@ const brother = {
 
 const signedIn = () => mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
 
-const serveThreads = (threads, { onStep, onPatch, onSearch } = {}) => {
+const serveThreads = (threads, { onStep, onPatch, onDelete, onSearch } = {}) => {
   apiFetch.mockImplementation((path, options = {}) => {
     if (path === '/auth/me/journal-threads' && !options.method) {
       return Promise.resolve({ ok: true, json: async () => ({ threads }) });
@@ -98,6 +98,9 @@ const serveThreads = (threads, { onStep, onPatch, onSearch } = {}) => {
     const patch = path.match(/^\/auth\/me\/journal-threads\/([^/]+)$/);
     if (patch && options.method === 'PATCH' && onPatch) {
       return onPatch(patch[1], options.body);
+    }
+    if (patch && options.method === 'DELETE' && onDelete) {
+      return onDelete(patch[1]);
     }
     return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
   });
@@ -590,5 +593,144 @@ describe('JournalThreads page', () => {
     await waitFor(() => expect(emitToast).toHaveBeenCalledWith('search boom'));
     expect(cardNames()).toEqual([job.name, video.name]);
     expect(screen.queryByText(/No thread matches/)).toBeNull();
+  });
+});
+
+const renamed = (thread, name) => ({
+  ...thread,
+  name,
+  steps: thread.steps.map((s) => ({ ...s, thread: { ...s.thread, name } })),
+});
+
+const answer = (body) => Promise.resolve({ ok: true, json: async () => body });
+const refuse = (message) =>
+  Promise.resolve({ ok: false, status: 500, json: async () => ({ message }) });
+const requests = (method) =>
+  apiFetch.mock.calls.filter(([, options]) => options?.method === method);
+
+const startRename = (name, next) => {
+  fireEvent.click(within(cardOf(name)).getByRole('button', { name: 'Rename thread' }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: next } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'SAVE' }));
+};
+
+const askDelete = (name) => {
+  fireEvent.click(within(cardOf(name)).getByRole('button', { name: 'Delete thread' }));
+  return screen.getByRole('dialog');
+};
+
+describe('renaming and deleting a thread', () => {
+  beforeEach(() => {
+    apiFetch.mockReset();
+    emitToast.mockReset();
+    mockUseAuth.mockReset();
+    mockUseDemoMode.mockReset();
+    mockUseDemoMode.mockReturnValue({ demoMode: false, toggleDemoMode: vi.fn() });
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true });
+    signedIn();
+  });
+
+  afterEach(cleanup);
+
+  test('renaming sends the trimmed name and shows it in place, with the list order kept', async () => {
+    serveThreads([job, video], {
+      onPatch: (id, body) => answer({ thread: renamed(video, body.name) }),
+    });
+    renderThreads();
+    await screen.findByRole('heading', { name: video.name });
+
+    fireEvent.click(within(cardOf(video.name)).getByRole('button', { name: 'Rename thread' }));
+    expect(within(screen.getByRole('dialog')).getByRole('textbox')).toHaveValue(video.name);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    startRename(video.name, '  Trip film  ');
+
+    await waitFor(() => expect(cardNames()).toEqual([job.name, 'Trip film']));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(requests('PATCH')).toEqual([
+      ['/auth/me/journal-threads/t2', { method: 'PATCH', body: { name: 'Trip film' } }],
+    ]);
+  });
+
+  test('a failed rename says so, keeps the old name and keeps the typed one to retry', async () => {
+    serveThreads([job], { onPatch: () => refuse('rename boom') });
+    renderThreads();
+    await screen.findByRole('heading', { name: job.name });
+
+    startRename(job.name, 'Stay at my job');
+
+    await waitFor(() => expect(emitToast).toHaveBeenCalledWith('rename boom'));
+    expect(cardOf(job.name)).toBeTruthy();
+    expect(within(screen.getByRole('dialog')).getByRole('textbox')).toHaveValue('Stay at my job');
+  });
+
+  test('a Step saved after a rename keeps the new name', async () => {
+    let saveStep;
+    serveThreads([job], {
+      onStep: (id) =>
+        new Promise((resolve) => {
+          saveStep = () =>
+            resolve({
+              ok: true,
+              json: async () => ({ entry: step(id, 'Stay', 2, 'Next', '2026-12-20T10:00:00.000Z') }),
+            });
+        }),
+      onPatch: () => answer({ thread: renamed(job, 'Stay') }),
+    });
+    renderThreads();
+    await screen.findByRole('heading', { name: job.name });
+    openCard(job.name);
+    fireEvent.click(within(cardOf(job.name)).getByRole('button', { name: 'Your next step' }));
+    fireEvent.change(within(cardOf(job.name)).getByRole('textbox'), { target: { value: 'Next' } });
+    fireEvent.click(within(cardOf(job.name)).getByRole('button', { name: 'COMPLETE' }));
+    startRename(job.name, 'Stay');
+    await waitFor(() => expect(cardNames()).toEqual(['Stay']));
+
+    await act(async () => saveStep());
+
+    expect(cardNames()).toEqual(['Stay']);
+    expect(within(cardOf('Stay')).getByText(/2 steps/)).toBeTruthy();
+  });
+
+  test('deleting asks first, then removes the card', async () => {
+    serveThreads([job, video], { onDelete: () => Promise.resolve({ ok: true, status: 204 }) });
+    renderThreads();
+    await screen.findByRole('heading', { name: video.name });
+
+    const cancelled = askDelete(video.name);
+    fireEvent.click(within(cancelled).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(requests('DELETE')).toEqual([]);
+
+    const dialog = askDelete(video.name);
+    expect(within(dialog).getByText(/entries stay in your History/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'DELETE' }));
+
+    await waitFor(() => expect(cardNames()).toEqual([job.name]));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(requests('DELETE')).toEqual([['/auth/me/journal-threads/t2', { method: 'DELETE' }]]);
+  });
+
+  test('deleting the only thread leaves the empty state', async () => {
+    serveThreads([job], { onDelete: () => Promise.resolve({ ok: true, status: 204 }) });
+    renderThreads();
+    await screen.findByRole('heading', { name: job.name });
+
+    fireEvent.click(within(askDelete(job.name)).getByRole('button', { name: 'DELETE' }));
+
+    expect(await screen.findByText(/You have no threads yet/)).toBeTruthy();
+  });
+
+  test('a failed delete says so and keeps the thread', async () => {
+    serveThreads([job], { onDelete: () => refuse('delete boom') });
+    renderThreads();
+    await screen.findByRole('heading', { name: job.name });
+
+    fireEvent.click(within(askDelete(job.name)).getByRole('button', { name: 'DELETE' }));
+
+    await waitFor(() => expect(emitToast).toHaveBeenCalledWith('delete boom'));
+    expect(cardNames()).toEqual([job.name]);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

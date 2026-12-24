@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
+  deleteJournalThread,
   getJournalThreads,
   patchJournalThread,
   postJournalThread,
@@ -533,4 +534,110 @@ test("search never returns another user's threads", async () => {
   assert.deepEqual(await search(db, 'secreto'), []);
   assert.deepEqual(await search(db, 'contrasena'), []);
   assert.deepEqual(await search(db, 'secreto', USER_B), ['Secreto de B']);
+});
+
+test('renaming trims the name and shows it on every Step, keeping Topics and activity', async () => {
+  const db = memoryJournalDb({ clock: tickingClock() });
+  const thread = await startFrom(db, { name: 'Old name', topics: ['work'] });
+  await addStep(db, thread.id, { content: 'Second' });
+  const [before] = db.threads();
+
+  const res = await patchThread(db, thread.id, { name: '  New name  ' });
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.thread.name, 'New name');
+  assert.deepEqual(res.body.thread.topics, ['work']);
+  assert.deepEqual(res.body.thread.latestActivityAt, before.latest_activity_at);
+  const listed = await listEntries(db);
+  assert.deepEqual(
+    listed.body.entries.map((entry) => entry.thread.name),
+    ['New name', 'New name'],
+  );
+});
+
+test('a blank, non-text or too-long new name is a 400 and changes nothing, Topics included', async () => {
+  const db = memoryJournalDb();
+  const thread = await startFrom(db, { name: 'Kept', topics: ['work'] });
+
+  for (const name of ['', '   ', null, 42, 'x'.repeat(81)]) {
+    const res = await patchThread(db, thread.id, { name, topics: ['wisdom'] });
+    assert.equal(res.statusCode, 400, JSON.stringify(name));
+  }
+  assert.equal(db.threads()[0].name, 'Kept');
+  assert.deepEqual(db.threads()[0].topics, ['work']);
+  assert.equal((await patchThread(db, thread.id, { name: 'x'.repeat(80) })).statusCode, 200);
+});
+
+test('name and Topics can change in one request', async () => {
+  const db = memoryJournalDb();
+  const thread = await startFrom(db, { topics: ['work'] });
+
+  const res = await patchThread(db, thread.id, { name: 'Both', topics: ['wisdom'] });
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.thread.name, 'Both');
+  assert.deepEqual(res.body.thread.topics, ['wisdom']);
+});
+
+test("user A cannot rename user B's thread", async () => {
+  const db = memoryJournalDb();
+  const threadOfB = await startFrom(db, { userId: USER_B, name: 'B only' });
+
+  const res = await patchThread(db, threadOfB.id, { name: 'Stolen' }, USER_A);
+
+  assert.equal(res.statusCode, 404);
+  assert.deepEqual(Object.keys(res.body), ['message']);
+  assert.equal(db.threads()[0].name, 'B only');
+});
+
+const removeThread = (db, id, userId = USER_A) =>
+  call(deleteJournalThread, { user: { id: userId }, db, params: { id } });
+
+test('deleting a thread keeps its entries as ordinary entries with their Topics and Sources', async () => {
+  const db = memoryJournalDb({ clock: tickingClock() });
+  const source = { kind: 'book', title: 'Meditations', author: null, episode: null };
+  const thread = await threadWithSource(db, 'books', source);
+  await addStep(db, thread.id, { content: 'Second' });
+  const other = await startFrom(db, { name: 'Untouched' });
+
+  const res = await removeThread(db, thread.id);
+
+  assert.equal(res.statusCode, 204);
+  assert.deepEqual(db.threads().map((t) => t.id), [other.id]);
+  const listed = await listEntries(db);
+  const freed = listed.body.entries.filter((entry) => entry.thread === null);
+  assert.equal(freed.length, 2);
+  for (const entry of freed) assert.deepEqual(entry.topics, ['books', 'work']);
+  assert.equal(freed.filter((entry) => entry.source?.title === 'Meditations').length, 1);
+});
+
+test("user A cannot delete user B's thread", async () => {
+  const db = memoryJournalDb();
+  const threadOfB = await startFrom(db, { userId: USER_B, name: 'B only' });
+
+  const res = await removeThread(db, threadOfB.id, USER_A);
+
+  assert.equal(res.statusCode, 404);
+  assert.equal(db.threads().length, 1);
+  assert.equal(db.entries()[0].thread_id, threadOfB.id);
+});
+
+test('deleting a thread that does not exist is a 404, even for a malformed id', async () => {
+  const db = memoryJournalDb();
+
+  for (const id of [crypto.randomUUID(), 'not-a-uuid']) {
+    const res = await removeThread(db, id);
+    assert.equal(res.statusCode, 404, id);
+  }
+});
+
+test('a failed delete is a 500 and the thread stays', async () => {
+  const db = memoryJournalDb();
+  const thread = await startFrom(db);
+  db.failOn(/^DELETE FROM journal_threads/);
+
+  const res = await silenced(() => removeThread(db, thread.id));
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(db.threads().length, 1);
 });

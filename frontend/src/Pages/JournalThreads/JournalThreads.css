@@ -103,7 +103,7 @@
   line-height: 1.3;
 }
 
-.journal-threads__topics-edit {
+.journal-threads__icon-button {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -118,11 +118,11 @@
   cursor: pointer;
 }
 
-.journal-threads__topics-edit:hover {
+.journal-threads__icon-button:hover {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
-.journal-threads__topics-edit:focus-visible {
+.journal-threads__icon-button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -133,11 +133,10 @@
   color: #5f6672;
 }
 
-/* The name row; #216's rename and delete controls sit after the h2. */
+/* The name row, with rename and delete after the name. */
 .journal-threads__head {
   display: flex;
   align-items: flex-start;
-  gap: 4px;
   padding: 0 8px 0 16px;
 }
 

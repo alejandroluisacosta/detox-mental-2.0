@@ -4,6 +4,7 @@ import { localeFromRequest } from '../i18n/locale.js';
 import { parseEntryContent, parseTopics } from '../journalEntries/journalEntries.controller.js';
 import {
   addThreadStepForUser,
+  deleteJournalThreadForUser,
   listJournalThreadsForUser,
   startJournalThreadForUser,
   updateJournalThreadForUser,
@@ -107,9 +108,15 @@ export const patchJournalThread = async (req, res) => {
   const locale = localeFromRequest(req);
   const threadId = typeof req.params?.id === 'string' ? req.params.id.trim() : '';
   const body = req.body ?? {};
+  const renaming = Object.hasOwn(body, 'name');
+  const retagging = Object.hasOwn(body, 'topics');
 
-  if (!Object.hasOwn(body, 'topics')) {
-    return res.status(400).json({ message: journalMessage(locale, 'topicsMustBeList') });
+  if (!renaming && !retagging) {
+    return res.status(400).json({ message: journalMessage(locale, 'threadChangesRequired') });
+  }
+  const parsedName = renaming ? parseThreadName(body.name, locale) : null;
+  if (parsedName && !parsedName.ok) {
+    return res.status(400).json({ message: parsedName.message });
   }
   if (!UUID_PATTERN.test(threadId)) {
     return res.status(404).json({ message: journalMessage(locale, 'threadNotFound') });
@@ -117,17 +124,16 @@ export const patchJournalThread = async (req, res) => {
 
   try {
     const db = req.db ?? pool;
-    const parsedTopics = await parseTopics(body.topics, locale, req.user.id, db);
-    if (!parsedTopics.ok) {
-      return res.status(400).json({ message: parsedTopics.message });
+    const changes = { name: parsedName?.name };
+    if (retagging) {
+      const parsedTopics = await parseTopics(body.topics, locale, req.user.id, db);
+      if (!parsedTopics.ok) {
+        return res.status(400).json({ message: parsedTopics.message });
+      }
+      changes.topics = parsedTopics.topics;
     }
 
-    const result = await updateJournalThreadForUser(
-      req.user.id,
-      threadId,
-      { topics: parsedTopics.topics },
-      db,
-    );
+    const result = await updateJournalThreadForUser(req.user.id, threadId, changes, db);
     if (result.error) {
       return res
         .status(ERROR_STATUS[result.error])
@@ -136,6 +142,24 @@ export const patchJournalThread = async (req, res) => {
     return res.status(200).json({ thread: result.thread });
   } catch (err) {
     console.error('[journal-threads PATCH]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'topicsUpdateFailed') });
+    return res.status(500).json({ message: journalMessage(locale, 'threadUpdateFailed') });
+  }
+};
+
+export const deleteJournalThread = async (req, res) => {
+  const locale = localeFromRequest(req);
+  const threadId = typeof req.params?.id === 'string' ? req.params.id.trim() : '';
+  const notFound = () =>
+    res.status(404).json({ message: journalMessage(locale, 'threadNotFound') });
+
+  if (!UUID_PATTERN.test(threadId)) return notFound();
+
+  try {
+    const deleted = await deleteJournalThreadForUser(req.user.id, threadId, req.db ?? pool);
+    if (!deleted) return notFound();
+    return res.status(204).send();
+  } catch (err) {
+    console.error('[journal-threads DELETE]', err);
+    return res.status(500).json({ message: journalMessage(locale, 'threadDeleteFailed') });
   }
 };
