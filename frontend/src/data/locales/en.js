@@ -191,6 +191,16 @@ export const en = {
   'history.sourceDeleteText': 'Removing {topic} also deletes “{source}”.',
   'history.sourceDeleteConfirm': 'REMOVE',
 
+  'threads.start': 'Start thread',
+  'threads.continue': 'Continue thread',
+  'threads.stepLabel': 'Step {step} · {name}',
+  'threads.startTitle': 'Name this thread',
+  'threads.startSubmit': 'START',
+  'threads.nameLabel': 'Thread name',
+  'threads.nameRequired': 'Give the thread a name.',
+  'threads.saving': 'SAVING...',
+  'threads.startFailed': 'Could not start the thread.',
+
   'meditations.title': 'Meditations',
   'meditations.loading': 'Loading…',
   'meditations.loadingEntries': 'Loading entries…',

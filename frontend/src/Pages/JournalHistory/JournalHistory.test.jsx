@@ -4,6 +4,7 @@ import { LocaleProvider } from '../../Context/LocaleContext.jsx';
 import { writeStoredLocale } from '../../utils/locale.js';
 import JournalHistory from './JournalHistory.jsx';
 import { apiFetch } from '../../api/client.js';
+import { emitToast } from '../../lib/toastBus.js';
 
 const mockUseAuth = vi.fn();
 const mockUseDemoMode = vi.fn();
@@ -405,5 +406,145 @@ describe('JournalHistory Sources', () => {
       await waitFor(() => expect(patches()).toHaveLength(1));
       expect(screen.queryByText(/also deletes/)).toBeNull();
     });
+  });
+});
+
+describe('JournalHistory Idea Threads', () => {
+  const base = { topics: ['work'], createdAt: '2026-08-01T12:00:00.000Z', source: null };
+
+  beforeEach(() => {
+    mockUseAuth.mockReset();
+    mockUseDemoMode.mockReset();
+    apiFetch.mockReset();
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+    mockUseDemoMode.mockReturnValue({ demoMode: false, toggleDemoMode: vi.fn() });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  const cardOf = (text) => screen.getByText(text).closest('li.journal-history__card');
+
+  test('"Start thread" sends the entry id and name, and the card flips to "Continue thread"', async () => {
+    const entry = { ...base, id: 'e1', content: '  Talk to Ana about the move  \nMore detail.', thread: null };
+    const other = { ...base, id: 'e2', content: 'Unrelated.', thread: null };
+    apiFetch.mockImplementation((path, options = {}) => {
+      if (path === '/auth/me/journal-threads' && options.method === 'POST') {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            thread: {
+              id: 't1',
+              name: options.body.name,
+              topics: ['work'],
+              stepCount: 1,
+              steps: [{ ...entry, thread: { id: 't1', name: options.body.name, step: 1 } }],
+            },
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ entries: [entry, other] }) });
+    });
+
+    renderHistory();
+
+    await screen.findByText('Unrelated.');
+    const card = document.querySelectorAll('li.journal-history__card')[0];
+    fireEvent.click(within(card).getByRole('button', { name: 'Start thread' }));
+
+    const dialog = screen.getByRole('dialog');
+    const input = within(dialog).getByLabelText('Thread name');
+    expect(input.value).toBe('Talk to Ana about the move');
+    fireEvent.change(input, { target: { value: 'The move' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'START' }));
+
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledWith('/auth/me/journal-threads', {
+        method: 'POST',
+        body: { entryId: 'e1', name: 'The move' },
+      });
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    expect(within(card).getByText('Step 1 · The move')).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Continue thread' })).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: 'Start thread' })).toBeNull();
+    expect(within(card).queryByLabelText(/Edit topics/i)).toBeNull();
+    expect(within(cardOf('Unrelated.')).getByRole('button', { name: 'Start thread' })).toBeTruthy();
+  });
+
+  test('a blank name is refused in the dialog without sending anything', async () => {
+    apiFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ entries: [{ ...base, id: 'e1', content: 'An idea.', thread: null }] }),
+    });
+
+    renderHistory();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Start thread' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Thread name'), { target: { value: '   ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'START' }));
+
+    expect(within(dialog).getByRole('alert')).toBeTruthy();
+    expect(apiFetch).not.toHaveBeenCalledWith('/auth/me/journal-threads', expect.anything());
+  });
+
+  test('a failed start keeps the dialog open and the card unchanged', async () => {
+    apiFetch.mockImplementation((path, options = {}) => {
+      if (options.method === 'POST') {
+        return Promise.resolve({ ok: false, json: async () => ({ message: 'Already in a thread.' }) });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ entries: [{ ...base, id: 'e1', content: 'An idea.', thread: null }] }),
+      });
+    });
+
+    renderHistory();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Start thread' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'START' }));
+
+    await waitFor(() => expect(emitToast).toHaveBeenCalledWith('Already in a thread.'));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Continue thread' })).toBeNull();
+  });
+
+  test('a Step shows "Step N · name", the spool icon and no "Edit topics"', async () => {
+    apiFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        entries: [
+          { ...base, id: 'e2', content: 'Second step.', thread: { id: 't1', name: 'The move', step: 2 } },
+          { ...base, id: 'e3', content: 'Loose entry.', thread: null },
+        ],
+      }),
+    });
+
+    renderHistory();
+
+    await screen.findByText('Second step.');
+    const step = cardOf('Second step.');
+    expect(within(step).getByText('Step 2 · The move')).toBeTruthy();
+    expect(within(step).queryByLabelText(/Edit topics/i)).toBeNull();
+    expect(step.querySelector('.journal-history__thread-icon svg')).toBeTruthy();
+    expect(within(step).getByRole('button', { name: 'Continue thread' })).toBeTruthy();
+
+    const loose = cardOf('Loose entry.');
+    expect(within(loose).getByLabelText(/Edit topics/i)).toBeTruthy();
+    expect(within(loose).queryByText(/^Step \d/)).toBeNull();
+  });
+
+  test('demo mode shows no thread actions', () => {
+    mockUseAuth.mockReturnValue({ user: null, status: 'ready' });
+    mockUseDemoMode.mockReturnValue({ demoMode: true, toggleDemoMode: vi.fn() });
+
+    renderHistory();
+
+    expect(screen.getByText(/Every time something stays ambiguous/i)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start thread' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Continue thread' })).toBeNull();
   });
 });

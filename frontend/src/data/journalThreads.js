@@ -1,0 +1,8 @@
+// Mirrors MAX_THREAD_NAME_CHARS in the backend journal-threads controller.
+export const MAX_THREAD_NAME_LENGTH = 80;
+
+export const firstLineOf = (content) =>
+  (String(content ?? '')
+    .split('\n')
+    .map((line) => line.trim())
+    .find(Boolean) ?? '').slice(0, MAX_THREAD_NAME_LENGTH);

@@ -193,6 +193,16 @@ export const es = {
   'history.sourceDeleteText': 'Quitar {topic} también elimina «{source}».',
   'history.sourceDeleteConfirm': 'QUITAR',
 
+  'threads.start': 'Empezar hilo',
+  'threads.continue': 'Continuar hilo',
+  'threads.stepLabel': 'Paso {step} · {name}',
+  'threads.startTitle': 'Ponle nombre al hilo',
+  'threads.startSubmit': 'EMPEZAR',
+  'threads.nameLabel': 'Nombre del hilo',
+  'threads.nameRequired': 'Ponle un nombre al hilo.',
+  'threads.saving': 'GUARDANDO...',
+  'threads.startFailed': 'No se pudo empezar el hilo.',
+
   'meditations.title': 'Meditaciones',
   'meditations.loading': 'Cargando…',
   'meditations.loadingEntries': 'Cargando entradas…',

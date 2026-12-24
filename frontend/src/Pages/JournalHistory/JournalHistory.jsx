@@ -14,6 +14,9 @@ import JournalSourcePage from '../../Components/JournalSourcePage/JournalSourceP
 import JournalConfirmModal from '../../Components/JournalConfirmModal/JournalConfirmModal.jsx';
 import JournalTopicsModal from '../../Components/JournalTopicsModal/JournalTopicsModal.jsx';
 import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
+import JournalThreadNameModal from '../../Components/JournalThreadNameModal/JournalThreadNameModal.jsx';
+import SpoolIcon from '../../Components/SpoolIcon/SpoolIcon.jsx';
+import { firstLineOf } from '../../data/journalThreads.js';
 import './JournalHistory.css';
 
 const EXCERPT_WORD_COUNT = 40;
@@ -48,6 +51,8 @@ const JournalHistory = () => {
   const [entryPendingTopics, setEntryPendingTopics] = useState(null);
   const [savingTopics, setSavingTopics] = useState(false);
   const [topicsAwaitingConfirm, setTopicsAwaitingConfirm] = useState(null);
+  const [entryStartingThread, setEntryStartingThread] = useState(null);
+  const [startingThread, setStartingThread] = useState(false);
   const visibleEntries = demoMode ? getDemoEntries(locale) : entries;
 
   useEffect(() => {
@@ -57,6 +62,7 @@ const JournalHistory = () => {
       setLoading(false);
       setEntryPendingDelete(null);
       setEntryPendingTopics(null);
+      setEntryStartingThread(null);
       return undefined;
     }
 
@@ -66,6 +72,7 @@ const JournalHistory = () => {
       setLoading(false);
       setEntryPendingDelete(null);
       setEntryPendingTopics(null);
+      setEntryStartingThread(null);
       return undefined;
     }
 
@@ -166,6 +173,37 @@ const JournalHistory = () => {
       emitToast(err.message || t('history.topicsUpdateFailed'));
     } finally {
       setSavingTopics(false);
+    }
+  };
+
+  const closeStartThreadModal = () => {
+    if (startingThread) return;
+    setEntryStartingThread(null);
+  };
+
+  const startThread = async (name) => {
+    if (!entryStartingThread || startingThread) return;
+
+    const entryId = entryStartingThread.id;
+    setStartingThread(true);
+    try {
+      const res = await apiFetch('/auth/me/journal-threads', {
+        method: 'POST',
+        body: { entryId, name },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || t('threads.startFailed'));
+
+      const step = data.thread?.steps?.find((candidate) => candidate.id === entryId);
+      setEntries((prev) =>
+        prev.map((entry) => (entry.id === entryId && step ? { ...entry, ...step } : entry)),
+      );
+      setEntryStartingThread(null);
+    } catch (err) {
+      console.error('[journal-threads POST]', err);
+      emitToast(err.message || t('threads.startFailed'));
+    } finally {
+      setStartingThread(false);
     }
   };
 
@@ -277,20 +315,26 @@ const JournalHistory = () => {
                     </time>
                     {!demoMode && (
                       <div className="journal-history__card-actions">
-                        <button
-                          type="button"
-                          className="journal-history__topics-edit"
-                          onClick={() => setEntryPendingTopics(entry)}
-                          disabled={topicsEditDisabled}
-                          aria-label={t('history.editTopics')}
-                        >
-                          <img
-                            src="/icons/edit.svg"
-                            alt=""
-                            className="journal-history__topics-edit-icon"
-                            aria-hidden="true"
-                          />
-                        </button>
+                        {entry.thread ? (
+                          <span className="journal-history__thread-icon">
+                            <SpoolIcon size={20} />
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="journal-history__topics-edit"
+                            onClick={() => setEntryPendingTopics(entry)}
+                            disabled={topicsEditDisabled}
+                            aria-label={t('history.editTopics')}
+                          >
+                            <img
+                              src="/icons/edit.svg"
+                              alt=""
+                              className="journal-history__topics-edit-icon"
+                              aria-hidden="true"
+                            />
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="journal-history__delete"
@@ -308,6 +352,11 @@ const JournalHistory = () => {
                       </div>
                     )}
                   </div>
+                  {!demoMode && entry.thread && (
+                    <p className="journal-history__step-label">
+                      {t('threads.stepLabel', { step: entry.thread.step, name: entry.thread.name })}
+                    </p>
+                  )}
                   {Array.isArray(entry.topics) && entry.topics.length > 0 && (
                     <ul
                       className="journal-history__topics"
@@ -350,6 +399,16 @@ const JournalHistory = () => {
                       aria-expanded={expanded}
                     >
                       {expanded ? t('history.showLess') : t('history.showMore')}
+                    </button>
+                  )}
+                  {!demoMode && (
+                    <button
+                      type="button"
+                      className="journal-history__thread-pill"
+                      onClick={entry.thread ? undefined : () => setEntryStartingThread(entry)}
+                    >
+                      <SpoolIcon size={16} />
+                      {entry.thread ? t('threads.continue') : t('threads.start')}
                     </button>
                   )}
                 </li>
@@ -400,6 +459,18 @@ const JournalHistory = () => {
             onClick: () => setTopicsAwaitingConfirm(null),
             disabled: savingTopics,
           }}
+        />
+      )}
+
+      {entryStartingThread && (
+        <JournalThreadNameModal
+          key={entryStartingThread.id}
+          title={t('threads.startTitle')}
+          submitLabel={t('threads.startSubmit')}
+          initialName={firstLineOf(entryStartingThread.content)}
+          onClose={closeStartThreadModal}
+          onSave={startThread}
+          saving={startingThread}
         />
       )}
 
