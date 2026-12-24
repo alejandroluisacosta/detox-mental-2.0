@@ -225,6 +225,7 @@ export const memoryJournalDb = ({
       /^SELECT topics, thread_id FROM journal_entries WHERE id = \$1 AND user_id = \$2 FOR UPDATE$/.test(text)
     ) {
       const [entryId, userId] = params;
+      assertUuid(entryId);
       return {
         rows: state.entries
           .filter((e) => e.id === entryId && e.user_id === userId)

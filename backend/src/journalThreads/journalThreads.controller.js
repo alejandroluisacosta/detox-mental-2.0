@@ -41,6 +41,9 @@ export const postJournalThread = async (req, res) => {
   if (!parsedName.ok) {
     return res.status(400).json({ message: parsedName.message });
   }
+  if (!UUID_PATTERN.test(entryId)) {
+    return res.status(404).json({ message: journalMessage(locale, 'entryNotFound') });
+  }
 
   try {
     const result = await startJournalThreadForUser(
