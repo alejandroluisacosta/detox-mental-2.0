@@ -165,7 +165,7 @@ const JournalHistory = () => {
   const confirmDeleteEntry = async () => {
     if (!entryPendingDelete || deleting) return;
 
-    const entryId = entryPendingDelete.id;
+    const { id: entryId, thread: deletedFrom } = entryPendingDelete;
     setDeleting(true);
     try {
       const res = await apiFetch(`/auth/me/journal-entries/${entryId}`, {
@@ -176,7 +176,16 @@ const JournalHistory = () => {
         throw new Error(data.message || t('history.deleteFailed'));
       }
 
-      setEntries((prev) => prev.filter((entry) => entry.id !== entryId));
+      // Step numbers are ranks within the thread, so the later Steps move up by one.
+      setEntries((prev) =>
+        prev
+          .filter((entry) => entry.id !== entryId)
+          .map((entry) =>
+            deletedFrom && entry.thread?.id === deletedFrom.id && entry.thread.step > deletedFrom.step
+              ? { ...entry, thread: { ...entry.thread, step: entry.thread.step - 1 } }
+              : entry,
+          ),
+      );
       setExpandedIds((prev) => {
         if (!prev.has(entryId)) return prev;
         const next = new Set(prev);

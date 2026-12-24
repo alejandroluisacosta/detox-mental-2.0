@@ -576,4 +576,58 @@ describe('JournalHistory Idea Threads', () => {
     expect(hrefOf('Newest step.')).toBe('/journal?thread=t1');
     expect(hrefOf('Other thread.')).toBe('/journal?thread=t+2');
   });
+
+  describe('deleting a Step', () => {
+    const serveEntries = (entries) =>
+      apiFetch.mockImplementation((path, options = {}) => {
+        if (options.method === 'DELETE') return Promise.resolve({ ok: true, json: async () => ({}) });
+        return Promise.resolve({ ok: true, json: async () => ({ entries }) });
+      });
+
+    const deleteCard = async (text) => {
+      fireEvent.click(within(cardOf(text)).getByRole('button', { name: 'Delete entry' }));
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'DELETE' }));
+      await waitFor(() => expect(screen.queryByText(text)).toBeNull());
+    };
+
+    const stepLabelOf = (text) =>
+      cardOf(text).querySelector('.journal-history__step-label')?.textContent ?? null;
+
+    test('the later Steps of that thread renumber without a reload; other threads keep theirs', async () => {
+      const step = (id, content, n, thread = { id: 't1', name: 'The move' }) => ({
+        ...base,
+        id,
+        content,
+        thread: { ...thread, step: n },
+      });
+      serveEntries([
+        step('e3', 'Third.', 3),
+        step('x2', 'Other second.', 2, { id: 't2', name: 'Other' }),
+        step('e2', 'Second.', 2),
+        step('e1', 'First.', 1),
+      ]);
+
+      renderHistory();
+      await screen.findByText('First.');
+      await deleteCard('Second.');
+
+      expect(stepLabelOf('First.')).toBe('Step 1 · The move');
+      expect(stepLabelOf('Third.')).toBe('Step 2 · The move');
+      expect(stepLabelOf('Other second.')).toBe('Step 2 · Other');
+    });
+
+    test('when the last Step goes, no card still points to the thread', async () => {
+      serveEntries([
+        { ...base, id: 'e1', content: 'Only step.', thread: { id: 't1', name: 'The move', step: 1 } },
+        { ...base, id: 'e2', content: 'Loose entry.', thread: null },
+      ]);
+
+      renderHistory();
+      await screen.findByText('Only step.');
+      await deleteCard('Only step.');
+
+      expect(screen.queryByText(/The move/)).toBeNull();
+      expect(screen.queryByRole('link', { name: 'Continue thread' })).toBeNull();
+    });
+  });
 });
