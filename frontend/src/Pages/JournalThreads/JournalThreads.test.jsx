@@ -130,6 +130,10 @@ const isExpanded = (name) =>
     .find((button) => button.hasAttribute('aria-expanded'))
     .getAttribute('aria-expanded') === 'true';
 
+const ensureOpen = (name) => {
+  if (!isExpanded(name)) openCard(name);
+};
+
 const found = (...threads) => Promise.resolve({ ok: true, json: async () => ({ threads }) });
 
 const search = (value) =>
@@ -299,6 +303,27 @@ describe('JournalThreads page', () => {
     expect(scrolled[0].options.behavior).toBe('auto');
   });
 
+  test('rename, delete and Topics controls appear only on the open card', async () => {
+    signedIn();
+    serveThreads([job, video]);
+    renderThreads();
+    await screen.findByRole('heading', { name: video.name });
+    const controls = (name) =>
+      ['Edit topics', 'Rename thread', 'Delete thread'].filter((label) =>
+        within(cardOf(name)).queryByRole('button', { name: label }),
+      );
+
+    expect(controls(job.name)).toEqual([]);
+    expect(controls(video.name)).toEqual([]);
+
+    openCard(video.name);
+    expect(controls(video.name)).toEqual(['Edit topics', 'Rename thread', 'Delete thread']);
+    expect(controls(job.name)).toEqual([]);
+
+    openCard(video.name);
+    expect(controls(video.name)).toEqual([]);
+  });
+
   test('the dot opens an inline composer with no Topic chips that refuses an empty Step', async () => {
     signedIn();
     serveThreads([job, video]);
@@ -410,6 +435,7 @@ describe('JournalThreads page', () => {
       .map((item) => item.textContent);
 
   const editTopicsOf = (name) => {
+    ensureOpen(name);
     fireEvent.click(within(cardOf(name)).getByRole('button', { name: 'Edit topics' }));
     return within(screen.getByRole('dialog', { name: 'Edit topics' }));
   };
@@ -460,7 +486,7 @@ describe('JournalThreads page', () => {
     expect(sent).toEqual([{ threadId: 't2', body: { topics: ['wisdom'] } }]);
     expect(chipsOf(video.name)).toEqual(['Wisdom']);
     expect(cardNames()).toEqual([job.name, video.name]);
-    expect(isExpanded(video.name)).toBe(false);
+    expect(isExpanded(video.name)).toBe(true);
   });
 
   test('removing Books from a thread whose Step cites a book warns first', async () => {
@@ -612,6 +638,7 @@ const refuse = (message) =>
   Promise.resolve({ ok: false, status: 500, json: async () => ({ message }) });
 
 const startRename = (name, next) => {
+  ensureOpen(name);
   fireEvent.click(within(cardOf(name)).getByRole('button', { name: 'Rename thread' }));
   const dialog = screen.getByRole('dialog');
   fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: next } });
@@ -619,6 +646,7 @@ const startRename = (name, next) => {
 };
 
 const askDelete = (name) => {
+  ensureOpen(name);
   fireEvent.click(within(cardOf(name)).getByRole('button', { name: 'Delete thread' }));
   return screen.getByRole('dialog');
 };
@@ -644,6 +672,7 @@ describe('renaming and deleting a thread', () => {
     renderThreads();
     await screen.findByRole('heading', { name: video.name });
 
+    openCard(video.name);
     fireEvent.click(within(cardOf(video.name)).getByRole('button', { name: 'Rename thread' }));
     expect(within(screen.getByRole('dialog')).getByRole('textbox')).toHaveValue(video.name);
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));

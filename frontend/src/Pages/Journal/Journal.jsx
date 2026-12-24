@@ -572,6 +572,29 @@ const Journal = () => {
                 <span className="journal-page__thread-chevron" aria-hidden="true" />
               </button>
             )}
+            {thread && (
+              <button
+                type="button"
+                className="journal-page__thread-exit"
+                onClick={() => navigate('/journal', { replace: true })}
+                disabled={busy}
+                aria-label={t('threads.leave')}
+              >
+                <svg
+                  width="12"
+                  height="12"
+                  viewBox="0 0 12 12"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M2 2l8 8M10 2l-8 8" />
+                </svg>
+              </button>
+            )}
           </div>
         )}
 

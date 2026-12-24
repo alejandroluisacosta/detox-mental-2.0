@@ -1249,6 +1249,28 @@ describe('Journal composer in thread mode', () => {
     ]);
   });
 
+  test('the X beside the pill returns to the normal composer, keeping the text', async () => {
+    stubApi();
+    renderJournalAt(threadComposerPath('t1'));
+    await screen.findByRole('button', { name: /The move/ });
+    write('Not a step after all.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Leave thread' }));
+
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe("What's on your mind?");
+    expect(screen.queryByRole('button', { name: /The move/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Leave thread' })).toBeNull();
+    expect(screen.getByLabelText('Journal text').value).toBe('Not a step after all.');
+    fireEvent.click(topicChip('Work'));
+    fireEvent.click(screen.getByRole('button', { name: 'COMPLETE' }));
+
+    await waitFor(() => expect(postedRequests()).toHaveLength(1));
+    expect(postedRequests()[0]).toEqual([
+      '/auth/me/journal-entries',
+      { method: 'POST', body: { content: 'Not a step after all.', topics: ['work'] } },
+    ]);
+  });
+
   test('a thread that is not the user\'s falls back to the normal composer with a message', async () => {
     stubApi({ threads: [] });
     renderJournalAt(threadComposerPath('someone-elses'));

@@ -208,6 +208,7 @@ export const en = {
   'threads.metaOne': '1 step · started {date}',
   'threads.metaMany': '{count} steps · started {date}',
   'threads.close': 'Close',
+  'threads.leave': 'Leave thread',
   'threads.notFound': 'Thread not found.',
   'threads.loadFailed': 'Could not load the thread.',
   'threads.stepSaved': 'Step {step} added to “{name}”.',

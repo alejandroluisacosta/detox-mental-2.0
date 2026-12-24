@@ -369,6 +369,8 @@
 .journal-page__thread-row {
   display: flex;
   justify-content: center;
+  align-items: center;
+  gap: 4px;
   min-height: 44px;
   margin: 14px 0 42px;
 }
@@ -377,6 +379,8 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  width: auto;
+  min-width: 0;
   max-width: 100%;
   min-height: 44px;
   box-sizing: border-box;
@@ -415,6 +419,39 @@
   border-right: 2px solid currentColor;
   border-bottom: 2px solid currentColor;
   transform: rotate(45deg);
+}
+
+/* A 44px hit area around a 28px circle. */
+.journal-page__thread-exit {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.journal-page__thread-exit svg {
+  box-sizing: content-box;
+  padding: 6.5px;
+  border: 1.5px solid var(--light-brown);
+  border-radius: 50%;
+  background: #fff;
+}
+
+.journal-page__thread-exit:focus-visible {
+  outline: none;
+}
+
+.journal-page__thread-exit:focus-visible svg {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* Thread mode: the chips show the thread's Topics but are edited from the thread. */

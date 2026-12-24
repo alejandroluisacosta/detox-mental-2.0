@@ -475,14 +475,16 @@ const JournalThreads = () => {
                     ) : (
                       <span className="journal-threads__no-topics">{t('threads.noTopics')}</span>
                     )}
-                    <button
-                      type="button"
-                      className="journal-threads__icon-button"
-                      onClick={() => setTopicsThreadId(thread.id)}
-                      aria-label={t('history.editTopics')}
-                    >
-                      <img src="/icons/edit.svg" alt="" width="20" height="20" aria-hidden="true" />
-                    </button>
+                    {open && (
+                      <button
+                        type="button"
+                        className="journal-threads__icon-button"
+                        onClick={() => setTopicsThreadId(thread.id)}
+                        aria-label={t('history.editTopics')}
+                      >
+                        <img src="/icons/edit.svg" alt="" width="20" height="20" aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
 
                   <div className="journal-threads__head">
@@ -512,22 +514,26 @@ const JournalThreads = () => {
                         </svg>
                       </button>
                     </h2>
-                    <button
-                      type="button"
-                      className="journal-threads__icon-button"
-                      onClick={() => setRenameThreadId(thread.id)}
-                      aria-label={t('threads.rename')}
-                    >
-                      <img src="/icons/edit.svg" alt="" width="18" height="18" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className="journal-threads__icon-button"
-                      onClick={() => setDeleteThreadId(thread.id)}
-                      aria-label={t('threads.delete')}
-                    >
-                      <img src="/icons/trash.svg" alt="" width="18" height="18" aria-hidden="true" />
-                    </button>
+                    {open && (
+                      <>
+                        <button
+                          type="button"
+                          className="journal-threads__icon-button"
+                          onClick={() => setRenameThreadId(thread.id)}
+                          aria-label={t('threads.rename')}
+                        >
+                          <img src="/icons/edit.svg" alt="" width="18" height="18" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="journal-threads__icon-button"
+                          onClick={() => setDeleteThreadId(thread.id)}
+                          aria-label={t('threads.delete')}
+                        >
+                          <img src="/icons/trash.svg" alt="" width="18" height="18" aria-hidden="true" />
+                        </button>
+                      </>
+                    )}
                   </div>
 
                   {/* Mouse and touch can tap anywhere on the summary; keyboards use the name button. */}

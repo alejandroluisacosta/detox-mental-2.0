@@ -210,6 +210,7 @@ export const es = {
   'threads.metaOne': '1 paso · empezado el {date}',
   'threads.metaMany': '{count} pasos · empezado el {date}',
   'threads.close': 'Cerrar',
+  'threads.leave': 'Salir del hilo',
   'threads.notFound': 'Hilo no encontrado.',
   'threads.loadFailed': 'No se pudo cargar el hilo.',
   'threads.stepSaved': 'Paso {step} añadido a «{name}».',
