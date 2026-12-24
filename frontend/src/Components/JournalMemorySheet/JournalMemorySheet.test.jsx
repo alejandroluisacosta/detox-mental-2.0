@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { useState } from 'react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { LocaleProvider } from '../../Context/LocaleContext.jsx';
 import { writeStoredLocale } from '../../utils/locale.js';
 import JournalMemorySheet from './JournalMemorySheet.jsx';
@@ -195,15 +196,37 @@ describe('JournalMemorySheet', () => {
   };
 
   test('a Step shows its number and thread name, and continues the thread in the composer', () => {
-    const { onClose } = renderSheet(stepMemory);
+    // The sheet lives on the composer route, so following the link must close it explicitly.
+    const Composer = () => {
+      const [open, setOpen] = useState(true);
+      const { search } = useLocation();
+      return (
+        <>
+          <p>Composer{search}</p>
+          {open && (
+            <JournalMemorySheet memory={stepMemory} onClose={() => setOpen(false)} onEntryChange={vi.fn()} />
+          )}
+        </>
+      );
+    };
+    writeStoredLocale('en');
+    render(
+      <LocaleProvider>
+        <MemoryRouter initialEntries={['/journal']}>
+          <Routes>
+            <Route path="/journal" element={<Composer />} />
+          </Routes>
+        </MemoryRouter>
+      </LocaleProvider>,
+    );
     const card = within(currentCard());
     expect(card.getByText('Step 2 · The move')).toBeInTheDocument();
     expect(card.queryByRole('button', { name: 'Start thread' })).toBeNull();
 
-    const link = card.getByRole('link', { name: 'Continue thread' });
-    expect(link).toHaveAttribute('href', '/journal?thread=t1');
-    fireEvent.click(link);
-    expect(onClose).toHaveBeenCalled();
+    fireEvent.click(card.getByRole('link', { name: 'Continue thread' }));
+
+    expect(screen.getByText('Composer?thread=t1')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   test('the spool icon on a Step opens its thread expanded on the Threads page', () => {

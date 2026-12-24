@@ -148,6 +148,11 @@ const setReducedMotion = (reduce) => {
   }));
 };
 
+const requests = (method) =>
+  apiFetch.mock.calls.filter(([, options]) => options?.method === method);
+const writes = () =>
+  apiFetch.mock.calls.filter(([, options]) => (options?.method ?? 'GET') !== 'GET');
+
 describe('JournalThreads page', () => {
   beforeEach(() => {
     mockUseAuth.mockReset();
@@ -311,7 +316,7 @@ describe('JournalThreads page', () => {
     fireEvent.change(draft, { target: { value: '   \n ' } });
     expect(card.getByRole('button', { name: 'COMPLETE' })).toBeDisabled();
     fireEvent.click(card.getByRole('button', { name: 'COMPLETE' }));
-    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(writes()).toEqual([]);
   });
 
   test('Cancel closes the composer without saving', async () => {
@@ -327,7 +332,7 @@ describe('JournalThreads page', () => {
     fireEvent.click(card.getByRole('button', { name: 'Cancel' }));
 
     expect(card.queryByRole('textbox')).toBeNull();
-    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(writes()).toEqual([]);
     expect(card.queryByText('Try it by hand first.')).toBeNull();
   });
 
@@ -605,8 +610,6 @@ const renamed = (thread, name) => ({
 const answer = (body) => Promise.resolve({ ok: true, json: async () => body });
 const refuse = (message) =>
   Promise.resolve({ ok: false, status: 500, json: async () => ({ message }) });
-const requests = (method) =>
-  apiFetch.mock.calls.filter(([, options]) => options?.method === method);
 
 const startRename = (name, next) => {
   fireEvent.click(within(cardOf(name)).getByRole('button', { name: 'Rename thread' }));
