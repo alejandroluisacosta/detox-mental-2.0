@@ -6,3 +6,9 @@ export const firstLineOf = (content) =>
     .split('\n')
     .map((line) => line.trim())
     .find(Boolean) ?? '').slice(0, MAX_THREAD_NAME_LENGTH);
+
+export const THREAD_QUERY_PARAM = 'thread';
+
+/** The main composer in thread mode, adding the next Step to `threadId`. */
+export const threadComposerPath = (threadId) =>
+  `/journal?${new URLSearchParams({ [THREAD_QUERY_PARAM]: threadId })}`;

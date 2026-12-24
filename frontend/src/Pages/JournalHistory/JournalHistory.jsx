@@ -16,7 +16,7 @@ import JournalTopicsModal from '../../Components/JournalTopicsModal/JournalTopic
 import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
 import JournalThreadNameModal from '../../Components/JournalThreadNameModal/JournalThreadNameModal.jsx';
 import SpoolIcon from '../../Components/SpoolIcon/SpoolIcon.jsx';
-import { firstLineOf } from '../../data/journalThreads.js';
+import { firstLineOf, threadComposerPath } from '../../data/journalThreads.js';
 import './JournalHistory.css';
 
 const EXCERPT_WORD_COUNT = 40;
@@ -401,14 +401,23 @@ const JournalHistory = () => {
                       {expanded ? t('history.showLess') : t('history.showMore')}
                     </button>
                   )}
-                  {!demoMode && (
+                  {!demoMode && entry.thread && (
+                    <Link
+                      to={threadComposerPath(entry.thread.id)}
+                      className="journal-history__thread-pill"
+                    >
+                      <SpoolIcon size={16} />
+                      {t('threads.continue')}
+                    </Link>
+                  )}
+                  {!demoMode && !entry.thread && (
                     <button
                       type="button"
                       className="journal-history__thread-pill"
-                      onClick={entry.thread ? undefined : () => setEntryStartingThread(entry)}
+                      onClick={() => setEntryStartingThread(entry)}
                     >
                       <SpoolIcon size={16} />
-                      {entry.thread ? t('threads.continue') : t('threads.start')}
+                      {t('threads.start')}
                     </button>
                   )}
                 </li>

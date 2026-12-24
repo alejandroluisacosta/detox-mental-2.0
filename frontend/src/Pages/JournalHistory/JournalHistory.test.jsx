@@ -468,7 +468,7 @@ describe('JournalHistory Idea Threads', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     expect(within(card).getByText('Step 1 · The move')).toBeTruthy();
-    expect(within(card).getByRole('button', { name: 'Continue thread' })).toBeTruthy();
+    expect(within(card).getByRole('link', { name: 'Continue thread' })).toBeTruthy();
     expect(within(card).queryByRole('button', { name: 'Start thread' })).toBeNull();
     expect(within(card).queryByLabelText(/Edit topics/i)).toBeNull();
     expect(within(cardOf('Unrelated.')).getByRole('button', { name: 'Start thread' })).toBeTruthy();
@@ -509,7 +509,7 @@ describe('JournalHistory Idea Threads', () => {
 
     await waitFor(() => expect(emitToast).toHaveBeenCalledWith('Already in a thread.'));
     expect(screen.getByRole('dialog')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Continue thread' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Continue thread' })).toBeNull();
   });
 
   test('a Step shows "Step N · name", the spool icon and no "Edit topics"', async () => {
@@ -530,7 +530,7 @@ describe('JournalHistory Idea Threads', () => {
     expect(within(step).getByText('Step 2 · The move')).toBeTruthy();
     expect(within(step).queryByLabelText(/Edit topics/i)).toBeNull();
     expect(step.querySelector('.journal-history__thread-icon svg')).toBeTruthy();
-    expect(within(step).getByRole('button', { name: 'Continue thread' })).toBeTruthy();
+    expect(within(step).getByRole('link', { name: 'Continue thread' })).toBeTruthy();
 
     const loose = cardOf('Loose entry.');
     expect(within(loose).getByLabelText(/Edit topics/i)).toBeTruthy();
@@ -545,6 +545,28 @@ describe('JournalHistory Idea Threads', () => {
 
     expect(screen.getByText(/Every time something stays ambiguous/i)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Start thread' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Continue thread' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Continue thread' })).toBeNull();
+  });
+
+  test('"Continue thread" on any Step, even an older one, opens the composer for that thread', async () => {
+    apiFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        entries: [
+          { ...base, id: 'e2', content: 'Newest step.', thread: { id: 't1', name: 'The move', step: 2 } },
+          { ...base, id: 'e1', content: 'Oldest step.', thread: { id: 't1', name: 'The move', step: 1 } },
+          { ...base, id: 'e9', content: 'Other thread.', thread: { id: 't 2', name: 'Other', step: 1 } },
+        ],
+      }),
+    });
+
+    renderHistory();
+
+    await screen.findByText('Oldest step.');
+    const hrefOf = (text) =>
+      within(cardOf(text)).getByRole('link', { name: 'Continue thread' }).getAttribute('href');
+    expect(hrefOf('Oldest step.')).toBe('/journal?thread=t1');
+    expect(hrefOf('Newest step.')).toBe('/journal?thread=t1');
+    expect(hrefOf('Other thread.')).toBe('/journal?thread=t+2');
   });
 });
