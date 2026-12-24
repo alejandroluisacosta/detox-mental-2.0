@@ -123,6 +123,7 @@ test('journal memory returns entries from exactly one year ago, oldest first, ov
     'createdAt',
     'id',
     'source',
+    'thread',
     'topics',
   ]);
   assert.equal(res.body.memory.entries[0].content, 'morning');

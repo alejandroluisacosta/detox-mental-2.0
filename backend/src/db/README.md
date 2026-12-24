@@ -159,6 +159,7 @@ Stores free-form journal entries for the user diary (`/journal`).
 - `content` (TEXT): Journal text
 - `topics` (TEXT[]): Optional topic tags (default empty). Chosen when writing or edited later from History. Each value is either a built-in English slug (`work`, `interpersonal`, `reflection`, `wisdom`, `worries`, `meditations`, `books`, `podcasts`, `private`) or the literal name of a user-created topic from `journal_custom_topics`.
 - `created_at` (TIMESTAMP WITH TIME ZONE): When the entry was saved
+- `thread_id` (UUID, FK → journal_threads.id, nullable, ON DELETE SET NULL): The Idea Thread this entry is a Step of (added in `024`)
 
 **Constraints:**
 - `user_id` references `users(id)` with CASCADE delete
@@ -317,6 +318,23 @@ The book or podcast episode a journal entry draws on (added in `023`). At most o
 
 ---
 
+### 13. `journal_threads`
+
+Idea Threads (added in `024`): a named, straight line of Journal Entries. Steps are ordered by `(created_at, id)` of their entries; there is no position column. The thread's `topics` are the source of truth and are mirrored onto every Step's `journal_entries.topics`. A thread is deleted with its last Step.
+
+**Columns:**
+- `id` (UUID, PK)
+- `user_id` (UUID, FK → users.id, ON DELETE CASCADE)
+- `name` (TEXT, NOT NULL, not blank): Max length is enforced by the API
+- `topics` (TEXT[]): Same shape as an entry's topics
+- `created_at`, `latest_activity_at` (TIMESTAMP WITH TIME ZONE)
+
+**Indexes:**
+- `idx_journal_threads_user_activity`: The user's threads, most recently active first
+- `idx_journal_entries_thread_id`: A thread's Steps in order (partial, on `journal_entries`)
+
+---
+
 ## Relationships Diagram
 
 ```
@@ -325,6 +343,7 @@ users (1) ──────< (N) magic_link_tokens
   ├──────< (N) user_unblocked_sessions >────── (1) course_sessions (1) ────── (0..1) session_unlock_codes
   │
   ├──────< (N) journal_entries (1) ────── (0..1) journal_entry_sources
+  │              >────── (0..1) journal_threads
   │
   ├──────< (N) journal_custom_topics
   │

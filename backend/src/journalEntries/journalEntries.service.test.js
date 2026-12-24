@@ -102,7 +102,7 @@ test("user B cannot patch topics on user A's journal entry", async () => {
     ['reflection'],
     db,
   );
-  assert.equal(patched, null);
+  assert.equal(patched.error, 'entryNotFound');
   assert.deepEqual(db.rows[0].topics, ['work']);
 });
 

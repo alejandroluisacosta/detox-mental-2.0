@@ -41,13 +41,23 @@ export const mapJoinedRow = (row) => ({
         episode: row.source_episode,
       })
     : null,
+  thread: row.thread_id
+    ? { id: row.thread_id, name: row.thread_name, step: row.thread_step }
+    : null,
 });
 
+// A Step's number is its rank by (created_at, id) among its thread's entries.
+// Every query that orders Steps must use the same order.
 export const JOINED_SELECT = `SELECT e.id, e.content, e.topics, e.created_at,
          s.kind AS source_kind, s.title AS source_title,
-         s.author AS source_author, s.episode AS source_episode
+         s.author AS source_author, s.episode AS source_episode,
+         t.id AS thread_id, t.name AS thread_name,
+         (SELECT COUNT(*)::int FROM journal_entries p
+          WHERE p.thread_id = e.thread_id
+            AND (p.created_at, p.id) <= (e.created_at, e.id)) AS thread_step
   FROM journal_entries e
-  LEFT JOIN journal_entry_sources s ON s.entry_id = e.id`;
+  LEFT JOIN journal_entry_sources s ON s.entry_id = e.id
+  LEFT JOIN journal_threads t ON t.id = e.thread_id`;
 
 const insertEntry = async (client, userId, content, topics) => {
   const { rows } = await client.query(
@@ -67,7 +77,7 @@ export const createJournalEntry = async (
   source = null,
 ) => {
   if (!source) {
-    return { ...(await insertEntry(db, userId, content, topics)), source: null };
+    return { ...(await insertEntry(db, userId, content, topics)), source: null, thread: null };
   }
 
   const columns = sourceToColumns(source);
@@ -78,7 +88,7 @@ export const createJournalEntry = async (
        VALUES ($1, $2, $3, $4, $5)`,
       [entry.id, columns.kind, columns.title, columns.author, columns.episode],
     );
-    return { ...entry, source: columnsToSource(columns) };
+    return { ...entry, source: columnsToSource(columns), thread: null };
   });
 };
 
@@ -113,15 +123,26 @@ export const listJournalEntriesInWindowForUser = async (userId, start, end, db =
   return rows.map(mapJoinedRow);
 };
 
-export const deleteJournalEntryForUser = async (userId, entryId, db = pool) => {
-  const { rows } = await db.query(
-    `DELETE FROM journal_entries
-     WHERE id = $1 AND user_id = $2
-     RETURNING id`,
-    [entryId, userId],
-  );
-  return rows[0]?.id ?? null;
-};
+export const deleteJournalEntryForUser = async (userId, entryId, db = pool) =>
+  withTransaction(db, async (client) => {
+    const { rows } = await client.query(
+      `DELETE FROM journal_entries
+       WHERE id = $1 AND user_id = $2
+       RETURNING id, thread_id`,
+      [entryId, userId],
+    );
+    const deleted = rows[0];
+    if (!deleted) return null;
+    if (deleted.thread_id) {
+      await client.query(
+        `DELETE FROM journal_threads t
+         WHERE t.id = $1
+           AND NOT EXISTS (SELECT 1 FROM journal_entries e WHERE e.thread_id = t.id)`,
+        [deleted.thread_id],
+      );
+    }
+    return deleted.id;
+  });
 
 const foldText = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
@@ -149,16 +170,27 @@ export const listSavedSourcesForUser = async (userId, kind, db = pool) => {
   return [...byTitle.values()];
 };
 
+/**
+ * Returns `{ entry }`, or `{ error: 'entryNotFound' | 'stepTopicsLocked' }`:
+ * a Step's Topics change only through its thread.
+ */
 export const updateJournalEntryTopicsForUser = async (userId, entryId, topics, db = pool) =>
   withTransaction(db, async (client) => {
     const { rows } = await client.query(
       `UPDATE journal_entries
        SET topics = $3
-       WHERE id = $1 AND user_id = $2
+       WHERE id = $1 AND user_id = $2 AND thread_id IS NULL
        RETURNING id, content, topics, created_at`,
       [entryId, userId, topics],
     );
-    if (!rows[0]) return null;
+    if (!rows[0]) {
+      const { rows: existing } = await client.query(
+        `SELECT thread_id FROM journal_entries WHERE id = $1 AND user_id = $2`,
+        [entryId, userId],
+      );
+      return { error: existing[0] ? 'stepTopicsLocked' : 'entryNotFound' };
+    }
+    const entry = { ...mapRow(rows[0]), thread: null };
 
     const { rows: sources } = await client.query(
       `SELECT kind, title, author, episode
@@ -169,7 +201,7 @@ export const updateJournalEntryTopicsForUser = async (userId, entryId, topics, d
     const source = sources[0];
     if (source && !topics.includes(SOURCE_KINDS[source.kind].topic)) {
       await client.query(`DELETE FROM journal_entry_sources WHERE entry_id = $1`, [entryId]);
-      return { ...mapRow(rows[0]), source: null };
+      return { entry: { ...entry, source: null } };
     }
-    return { ...mapRow(rows[0]), source: source ? columnsToSource(source) : null };
+    return { entry: { ...entry, source: source ? columnsToSource(source) : null } };
   });

@@ -219,16 +219,17 @@ export const patchJournalEntryTopics = async (req, res) => {
       return res.status(400).json({ message: parsedTopics.message });
     }
 
-    const entry = await updateJournalEntryTopicsForUser(
+    const result = await updateJournalEntryTopicsForUser(
       req.user.id,
       entryId,
       parsedTopics.topics,
       db,
     );
-    if (!entry) {
-      return res.status(404).json({ message: journalMessage(locale, 'entryNotFound') });
+    if (result.error) {
+      const status = result.error === 'stepTopicsLocked' ? 409 : 404;
+      return res.status(status).json({ message: journalMessage(locale, result.error) });
     }
-    return res.status(200).json({ entry });
+    return res.status(200).json({ entry: result.entry });
   } catch (err) {
     console.error('[journal-entries PATCH]', err);
     return res.status(500).json({ message: journalMessage(locale, 'topicsUpdateFailed') });
