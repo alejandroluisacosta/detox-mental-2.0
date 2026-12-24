@@ -18,6 +18,7 @@ import PromoGate from './Pages/Promo/PromoGate.jsx';
 import Tests from './Pages/Tests/Tests.jsx';
 import Journal from './Pages/Journal/Journal.jsx';
 import JournalHistory from './Pages/JournalHistory/JournalHistory.jsx';
+import JournalThreads from './Pages/JournalThreads/JournalThreads.jsx';
 import JournalMeditations from './Pages/JournalMeditations/JournalMeditations.jsx';
 import JournalSummary from './Pages/JournalSummary/JournalSummary.jsx';
 import JournalCompass from './Pages/JournalCompass/JournalCompass.jsx';
@@ -50,6 +51,7 @@ const App = () => {
                                         {/* Journaling module — independent of onboarding */}
                                         <Route path='/journal' element={<Journal />} />
                                         <Route path='/journal/history' element={<JournalHistory />} />
+                                        <Route path='/journal/threads' element={<JournalThreads />} />
                                         <Route path='/journal/meditations' element={<JournalMeditations />} />
                                         <Route path='/journal/summary' element={<JournalSummary />} />
                                         <Route path='/journal/compass' element={<JournalCompass />} />

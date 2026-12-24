@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import Navigation from '../../Components/Navigation/Navigation.jsx';
 import { useAuth } from '../../Context/AuthContext.jsx';
 import { useJournalTopics } from '../../Context/JournalTopicsContext.jsx';
@@ -12,6 +12,7 @@ import {
   MAX_UPLOAD_BYTES,
 } from '../../utils/journalImage.js';
 import { MAX_CUSTOM_JOURNAL_TOPICS } from '../../data/journalTopics.js';
+import { THREAD_QUERY_PARAM } from '../../data/journalThreads.js';
 import {
   canSelectJournalTopic,
   sourceTopicOf,
@@ -42,6 +43,8 @@ import JournalTopicNameModal from '../../Components/JournalTopicNameModal/Journa
 import OnboardingHelpButton from '../../Components/OnboardingHelpButton/OnboardingHelpButton.jsx';
 import JournalMemoryChip from '../../Components/JournalMemoryChip/JournalMemoryChip.jsx';
 import JournalMemorySheet from '../../Components/JournalMemorySheet/JournalMemorySheet.jsx';
+import JournalThreadSheet from '../../Components/JournalThreadSheet/JournalThreadSheet.jsx';
+import SpoolIcon from '../../Components/SpoolIcon/SpoolIcon.jsx';
 import JournalSummaryLoadingScreen from '../../Components/JournalSummaryLoadingScreen/JournalSummaryLoadingScreen.jsx';
 import JournalOnboarding, {
   JOURNAL_ONBOARDING_SEEN_KEY,
@@ -54,6 +57,7 @@ const MAX_ENTRY_CHARS = 10000;
 
 const Journal = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { user, status } = useAuth();
   const { customTopics, allTopics, createTopic, renameTopic } = useJournalTopics();
   const { t, topicLabel } = useLocale();
@@ -66,6 +70,7 @@ const Journal = () => {
   const chipPressRef = useRef(new Map());
   const helpButtonRef = useRef(null);
   const memoryChipRef = useRef(null);
+  const threadPillRef = useRef(null);
   const [text, setText] = useState('');
   const [selectedTopics, setSelectedTopics] = useState([]);
   const [sourceFields, setSourceFields] = useState(EMPTY_SOURCE_FIELDS);
@@ -86,15 +91,23 @@ const Journal = () => {
   const [journalMemory, setJournalMemory] = useState(null);
   const [memorySeen, setMemorySeen] = useState(false);
   const [showMemory, setShowMemory] = useState(false);
+  const [loadedThread, setLoadedThread] = useState(null);
+  const [showThread, setShowThread] = useState(false);
 
+  // Thread mode: the route names a thread, and the composer adds its next Step.
+  const threadId = status === 'ready' && user ? searchParams.get(THREAD_QUERY_PARAM) : null;
+  const threadMode = !!threadId;
+  const thread = loadedThread?.id === threadId ? loadedThread : null;
   const canUseImages = status === 'ready' && !!user;
-  const canManageTopics = status === 'ready' && !!user;
+  const canManageTopics = status === 'ready' && !!user && !threadMode;
   const canShowAddChip =
     canManageTopics && customTopics.length < MAX_CUSTOM_JOURNAL_TOPICS;
   const busy = saving || transcribing || reflecting;
   const guestCharCount = text.trim().length;
   const canRequestReflection = guestCharCount >= FIRST_REFLECTION_MIN_CHARS;
-  const sourceTopic = sourceTopicOf(selectedTopics);
+  // A Step takes its thread's Topics and never has a Source.
+  const shownTopics = threadMode ? thread?.topics ?? [] : selectedTopics;
+  const sourceTopic = threadMode ? null : sourceTopicOf(selectedTopics);
   const sourceKind = sourceKindOfTopic(sourceTopic);
 
   const resizeTextarea = () => {
@@ -148,6 +161,38 @@ const Journal = () => {
       cancelled = true;
     };
   }, [status, userId]);
+
+  useEffect(() => {
+    if (!threadId) return undefined;
+    let cancelled = false;
+    const leaveThreadMode = (messageKey) => {
+      if (cancelled) return;
+      emitToast(t(messageKey));
+      navigate('/journal', { replace: true });
+    };
+    const loadThread = async () => {
+      try {
+        const res = await apiFetch('/auth/me/journal-threads');
+        if (!res.ok) throw new Error('threads request failed');
+        const data = await res.json();
+        const found = data?.threads?.find((candidate) => candidate.id === threadId);
+        if (!found) {
+          leaveThreadMode('threads.notFound');
+          return;
+        }
+        if (!cancelled) setLoadedThread(found);
+      } catch (err) {
+        console.error('[journal-threads GET]', err);
+        leaveThreadMode('threads.loadFailed');
+      }
+    };
+    loadThread();
+    return () => {
+      cancelled = true;
+    };
+    // `t` changes with the locale; reloading the thread for that is not wanted.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threadId, navigate]);
 
   useEffect(() => {
     if (status !== 'ready' || !userId || !sourceKind) return undefined;
@@ -330,6 +375,32 @@ const Journal = () => {
     }
   };
 
+  const saveStep = async () => {
+    const content = text.trim();
+    if (!content || busy || !thread) return;
+
+    setSaving(true);
+    try {
+      const res = await apiFetch(`/auth/me/journal-threads/${encodeURIComponent(thread.id)}/steps`, {
+        method: 'POST',
+        body: { content },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || t('journal.saveFailed'));
+      setText('');
+      setShowThread(false);
+      emitToast(
+        t('threads.stepSaved', { step: data.entry?.thread?.step ?? '', name: thread.name }),
+      );
+      navigate('/journal', { replace: true });
+    } catch (err) {
+      console.error('[journal-threads steps POST]', err);
+      emitToast(err.message || t('journal.saveFailed'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const saveEntry = async () => {
     const content = text.trim();
     if (!content || busy) return;
@@ -365,7 +436,8 @@ const Journal = () => {
       return;
     }
 
-    saveEntry();
+    if (threadMode) saveStep();
+    else saveEntry();
   };
 
   const closeOnboarding = () => {
@@ -387,10 +459,26 @@ const Journal = () => {
     setShowMemory(true);
   };
 
+  const closeThread = useCallback(() => {
+    setShowThread(false);
+    threadPillRef.current?.focus();
+  }, []);
+
   const closeMemory = useCallback(() => {
     setShowMemory(false);
     memoryChipRef.current?.focus();
   }, []);
+
+  const replaceMemoryEntry = (step) =>
+    setJournalMemory((prev) => ({
+      ...prev,
+      memory: {
+        ...prev.memory,
+        entries: prev.memory.entries.map((entry) =>
+          entry.id === step.id ? { ...entry, ...step } : entry,
+        ),
+      },
+    }));
 
   const handleGuestLogin = () => {
     setShowGuestModal(false);
@@ -440,7 +528,11 @@ const Journal = () => {
         />
       )}
       <main className="journal-page__main" hidden={reflecting}>
-        <div className="journal-page__prompt-row">
+        <div
+          className={`journal-page__prompt-row${
+            threadMode ? ' journal-page__prompt-row--thread' : ''
+          }`}
+        >
           <div className="journal-page__prompt-cluster">
             {journalMemory && (
               <div className="journal-page__memory">
@@ -452,7 +544,9 @@ const Journal = () => {
                 />
               </div>
             )}
-            <h1 className="journal-page__prompt">{t('journal.prompt')}</h1>
+            <h1 className="journal-page__prompt">
+              {t(threadMode ? 'threads.nextStepPrompt' : 'journal.prompt')}
+            </h1>
             <OnboardingHelpButton
               ref={helpButtonRef}
               label={t('journalOnboarding.open')}
@@ -461,6 +555,48 @@ const Journal = () => {
             />
           </div>
         </div>
+
+        {threadMode && (
+          <div className="journal-page__thread-row">
+            {thread && (
+              <button
+                ref={threadPillRef}
+                type="button"
+                className="journal-page__thread-pill"
+                onClick={() => setShowThread(true)}
+                aria-haspopup="dialog"
+                aria-label={t('threads.openThread', { name: thread.name })}
+              >
+                <SpoolIcon size={20} />
+                <span className="journal-page__thread-name">{thread.name}</span>
+                <span className="journal-page__thread-chevron" aria-hidden="true" />
+              </button>
+            )}
+            {thread && (
+              <button
+                type="button"
+                className="journal-page__thread-exit"
+                onClick={() => navigate('/journal', { replace: true })}
+                disabled={busy}
+                aria-label={t('threads.leave')}
+              >
+                <svg
+                  width="12"
+                  height="12"
+                  viewBox="0 0 12 12"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M2 2l8 8M10 2l-8 8" />
+                </svg>
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="journal-page__composer">
           <div className="journal-page__topics-block">
@@ -480,7 +616,9 @@ const Journal = () => {
               onScroll={updateFadeEdges}
               className={`journal-page__topics${
                 fadeEdges.left ? ' journal-page__topics--fade-left' : ''
-              }${fadeEdges.right ? ' journal-page__topics--fade-right' : ''}`}
+              }${fadeEdges.right ? ' journal-page__topics--fade-right' : ''}${
+                threadMode ? ' journal-page__topics--locked' : ''
+              }`}
               role="group"
               aria-label={t('journal.topicsLabel')}
               style={{
@@ -488,8 +626,9 @@ const Journal = () => {
               }}
             >
               {allTopics.map((topic) => {
-                const selected = selectedTopics.includes(topic);
-                const disabled = busy || !canSelectJournalTopic(selectedTopics, topic);
+                const selected = shownTopics.includes(topic);
+                const disabled =
+                  threadMode || busy || !canSelectJournalTopic(selectedTopics, topic);
                 const press = getChipPress(topic);
                 return (
                   <button
@@ -632,7 +771,7 @@ const Journal = () => {
             type="button"
             className="journal-page__complete-button"
             onClick={handleComplete}
-            disabled={!text.trim() || busy || status === 'loading'}
+            disabled={!text.trim() || busy || status === 'loading' || (threadMode && !thread)}
           >
             {saving ? t('journal.saving') : t('journal.complete')}
           </button>
@@ -668,8 +807,14 @@ const Journal = () => {
         />
       )}
 
+      {showThread && thread && <JournalThreadSheet thread={thread} onClose={closeThread} />}
+
       {showMemory && journalMemory && (
-        <JournalMemorySheet memory={journalMemory.memory} onClose={closeMemory} />
+        <JournalMemorySheet
+          memory={journalMemory.memory}
+          onClose={closeMemory}
+          onEntryChange={replaceMemoryEntry}
+        />
       )}
 
       {showOnboarding && <JournalOnboarding onClose={closeOnboarding} />}

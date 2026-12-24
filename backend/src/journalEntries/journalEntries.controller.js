@@ -40,7 +40,7 @@ const MAX_TOPICS = 3;
 // Bounds storage and the text each weekly summary sends to the model.
 export const MAX_ENTRY_CHARS = 10000;
 
-const parseTopics = async (raw, locale, userId, db) => {
+export const parseTopics = async (raw, locale, userId, db) => {
   if (raw === undefined || raw === null) {
     return { ok: true, topics: [] };
   }
@@ -139,20 +139,25 @@ export const getJournalEntries = async (req, res) => {
   }
 };
 
+export const parseEntryContent = (raw, locale) => {
+  const content = typeof raw === 'string' ? raw.trim() : '';
+  if (!content) return { ok: false, message: journalMessage(locale, 'emptyContent') };
+  if (content.length > MAX_ENTRY_CHARS) {
+    return {
+      ok: false,
+      message: journalMessage(locale, 'contentTooLong', { max: MAX_ENTRY_CHARS }),
+    };
+  }
+  return { ok: true, content };
+};
+
 export const postJournalEntry = async (req, res) => {
   const locale = localeFromRequest(req);
-  const raw = req.body?.content;
-  const content = typeof raw === 'string' ? raw.trim() : '';
-
-  if (!content) {
-    return res.status(400).json({ message: journalMessage(locale, 'emptyContent') });
+  const parsedContent = parseEntryContent(req.body?.content, locale);
+  if (!parsedContent.ok) {
+    return res.status(400).json({ message: parsedContent.message });
   }
-
-  if (content.length > MAX_ENTRY_CHARS) {
-    return res.status(400).json({
-      message: journalMessage(locale, 'contentTooLong', { max: MAX_ENTRY_CHARS }),
-    });
-  }
+  const { content } = parsedContent;
 
   try {
     const db = req.db ?? pool;
@@ -219,16 +224,17 @@ export const patchJournalEntryTopics = async (req, res) => {
       return res.status(400).json({ message: parsedTopics.message });
     }
 
-    const entry = await updateJournalEntryTopicsForUser(
+    const result = await updateJournalEntryTopicsForUser(
       req.user.id,
       entryId,
       parsedTopics.topics,
       db,
     );
-    if (!entry) {
-      return res.status(404).json({ message: journalMessage(locale, 'entryNotFound') });
+    if (result.error) {
+      const status = result.error === 'stepTopicsLocked' ? 409 : 404;
+      return res.status(status).json({ message: journalMessage(locale, result.error) });
     }
-    return res.status(200).json({ entry });
+    return res.status(200).json({ entry: result.entry });
   } catch (err) {
     console.error('[journal-entries PATCH]', err);
     return res.status(500).json({ message: journalMessage(locale, 'topicsUpdateFailed') });

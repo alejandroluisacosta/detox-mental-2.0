@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { LocaleProvider } from '../../Context/LocaleContext.jsx';
 import { writeStoredLocale } from '../../utils/locale.js';
 import { JOURNAL_TOPIC_IDS } from '../../data/journalTopics.js';
+import { threadComposerPath } from '../../data/journalThreads.js';
 import { emitToast } from '../../lib/toastBus.js';
 import { JOURNAL_ONBOARDING_SEEN_KEY } from '../../Components/JournalOnboarding/JournalOnboarding.jsx';
 import { apiFetch } from '../../api/client.js';
@@ -14,14 +16,27 @@ const mockUseDemoMode = vi.fn();
 const mockUseJournalTopics = vi.fn();
 const mockNavigate = vi.fn();
 
-vi.mock('react-router-dom', () => ({
-  Link: ({ children, to, ...props }) => (
-    <a href={to} {...props}>
-      {children}
-    </a>
-  ),
-  useNavigate: () => mockNavigate,
-}));
+// Pages rendered without a router get stand-ins; inside a MemoryRouter the real
+// router runs, so thread-mode tests can follow the route.
+vi.mock('react-router-dom', async () => {
+  const actual = await vi.importActual('react-router-dom');
+  return {
+    ...actual,
+    Link: (props) =>
+      actual.useInRouterContext() ? (
+        <actual.Link {...props} />
+      ) : (
+        <a href={props.to} {...props}>
+          {props.children}
+        </a>
+      ),
+    useNavigate: () => (actual.useInRouterContext() ? actual.useNavigate() : mockNavigate),
+    useSearchParams: () =>
+      actual.useInRouterContext()
+        ? actual.useSearchParams()
+        : [new URLSearchParams(), vi.fn()],
+  };
+});
 
 vi.mock(
   '../../Components/JournalSummaryLoadingScreen/JournalSummaryLoadingScreen.jsx',
@@ -50,9 +65,13 @@ vi.mock('../../Context/JournalTopicsContext.jsx', () => ({
   useJournalTopics: () => mockUseJournalTopics(),
 }));
 
-vi.mock('../../Components/Navigation/Navigation.jsx', () => ({
-  default: () => null,
-}));
+// Inside a router, the menu's link to the plain composer is how a user leaves thread mode.
+vi.mock('../../Components/Navigation/Navigation.jsx', async () => {
+  const { Link, useInRouterContext } = await import('react-router-dom');
+  const MockNavigation = () =>
+    useInRouterContext() ? <Link to="/journal">Menu: Journal</Link> : null;
+  return { default: MockNavigation };
+});
 
 vi.mock('../../Components/CloseIcon/CloseIcon.jsx', () => ({
   default: () => null,
@@ -1074,5 +1093,280 @@ describe('Journal saved-sources dropdown', () => {
 
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(screen.getByRole('combobox', { name: 'Title' }).value).toBe('');
+  });
+});
+
+const threadStep = (id, content, n, createdAt) => ({
+  id,
+  content,
+  topics: ['books', 'wisdom'],
+  createdAt,
+  source: null,
+  thread: { id: 't1', name: 'The move', step: n },
+});
+
+const THREAD = {
+  id: 't1',
+  name: 'The move',
+  topics: ['books', 'wisdom'],
+  createdAt: '2026-10-12T09:00:00.000Z',
+  latestActivityAt: '2026-10-20T09:00:00.000Z',
+  stepCount: 2,
+  steps: [
+    threadStep('e1', 'First thought about the move.', 1, '2026-10-12T09:00:00.000Z'),
+    threadStep('e2', 'Second thought about the move.', 2, '2026-10-20T09:00:00.000Z'),
+  ],
+};
+
+const ok = (body, status = 200) => Promise.resolve({ ok: true, status, json: async () => body });
+
+const stubApi = ({ threads = [THREAD] } = {}) => {
+  apiFetch.mockImplementation((path, options) => {
+    if (path === '/auth/me/journal-threads') return ok({ threads });
+    if (options?.method === 'POST' && path.endsWith('/steps')) {
+      return ok({ entry: threadStep('e3', options.body.content, 3, '2026-12-01T09:00:00.000Z') }, 201);
+    }
+    if (options?.method === 'POST') return ok({ entry: { id: 'x' } }, 201);
+    return ok({});
+  });
+};
+
+const postedRequests = () => apiFetch.mock.calls.filter(([, options]) => options?.method === 'POST');
+
+const renderJournalAt = (path) => {
+  writeStoredLocale('en');
+  window.localStorage.setItem(JOURNAL_ONBOARDING_SEEN_KEY, 'true');
+  return render(
+    <LocaleProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/journal" element={<Journal />} />
+        </Routes>
+      </MemoryRouter>
+    </LocaleProvider>,
+  );
+};
+
+const topicChip = (name) =>
+  within(screen.getByRole('group', { name: 'Journal topics' })).getByRole('button', { name });
+
+const write = (text) =>
+  fireEvent.change(screen.getByLabelText('Journal text'), { target: { value: text } });
+
+describe('Journal composer in thread mode', () => {
+  beforeEach(() => {
+    apiFetch.mockReset();
+    emitToast.mockReset();
+    mockUseDemoMode.mockReturnValue({ demoMode: false, toggleDemoMode: vi.fn() });
+    mockUseJournalTopics.mockReturnValue(defaultTopicsValue);
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+    global.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    };
+  });
+
+  afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+  });
+
+  test("shows the next-step heading, the thread pill and the thread's Topics as disabled chips", async () => {
+    stubApi();
+    renderJournalAt(threadComposerPath('t1'));
+
+    expect(await screen.findByRole('button', { name: /The move/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe("What's the next step?");
+
+    const topics = within(screen.getByRole('group', { name: 'Journal topics' })).getAllByRole(
+      'button',
+    );
+    expect(topics.length).toBeGreaterThan(0);
+    expect(topics.every((button) => button.disabled)).toBe(true);
+    expect(
+      topics.filter((button) => button.getAttribute('aria-pressed') === 'true').map((b) => b.textContent),
+    ).toEqual(['Wisdom', 'Books']);
+    expect(screen.queryByRole('button', { name: 'Add topic' })).toBeNull();
+    // A Step is saved without a Source, so the Books title page stays hidden.
+    expect(screen.queryByLabelText('Title')).toBeNull();
+  });
+
+  test('COMPLETE posts only the text to the steps endpoint, then returns to the normal composer', async () => {
+    stubApi();
+    renderJournalAt(threadComposerPath('t1'));
+    await screen.findByRole('button', { name: /The move/ });
+
+    write('  Third thought.  ');
+    fireEvent.click(screen.getByRole('button', { name: 'COMPLETE' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe("What's on your mind?"),
+    );
+    expect(postedRequests()).toEqual([
+      ['/auth/me/journal-threads/t1/steps', { method: 'POST', body: { content: 'Third thought.' } }],
+    ]);
+    expect(screen.getByLabelText('Journal text').value).toBe('');
+    expect(topicChip('Books').disabled).toBe(false);
+  });
+
+  test('the pill opens the whole thread oldest first, ending in "Your next step"', async () => {
+    stubApi();
+    renderJournalAt(threadComposerPath('t1'));
+
+    fireEvent.click(await screen.findByRole('button', { name: /The move/ }));
+
+    const sheet = screen.getByRole('dialog', { name: 'The move' });
+    const items = within(sheet).getAllByRole('listitem').map((item) => item.textContent);
+    expect(items).toHaveLength(3);
+    expect(items[0]).toContain('First thought about the move.');
+    expect(items[0]).toContain('Step 1');
+    expect(items[1]).toContain('Second thought about the move.');
+    expect(items[1]).toContain('Step 2');
+    expect(items[2]).toContain('Your next step');
+
+    fireEvent.click(within(sheet).getAllByRole('button', { name: 'Close' })[0]);
+    expect(screen.queryByRole('dialog', { name: 'The move' })).toBeNull();
+  });
+
+  test('leaving thread mode without writing returns to the normal composer', async () => {
+    stubApi();
+    renderJournalAt(threadComposerPath('t1'));
+    await screen.findByRole('button', { name: /The move/ });
+
+    fireEvent.click(screen.getByRole('link', { name: 'Menu: Journal' }));
+
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe("What's on your mind?");
+    expect(screen.queryByRole('button', { name: /The move/ })).toBeNull();
+    fireEvent.click(topicChip('Work'));
+    write('A loose entry.');
+    fireEvent.click(screen.getByRole('button', { name: 'COMPLETE' }));
+
+    await waitFor(() => expect(postedRequests()).toHaveLength(1));
+    expect(postedRequests()[0]).toEqual([
+      '/auth/me/journal-entries',
+      { method: 'POST', body: { content: 'A loose entry.', topics: ['work'] } },
+    ]);
+  });
+
+  test('the X beside the pill returns to the normal composer, keeping the text', async () => {
+    stubApi();
+    renderJournalAt(threadComposerPath('t1'));
+    await screen.findByRole('button', { name: /The move/ });
+    write('Not a step after all.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Leave thread' }));
+
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe("What's on your mind?");
+    expect(screen.queryByRole('button', { name: /The move/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Leave thread' })).toBeNull();
+    expect(screen.getByLabelText('Journal text').value).toBe('Not a step after all.');
+    fireEvent.click(topicChip('Work'));
+    fireEvent.click(screen.getByRole('button', { name: 'COMPLETE' }));
+
+    await waitFor(() => expect(postedRequests()).toHaveLength(1));
+    expect(postedRequests()[0]).toEqual([
+      '/auth/me/journal-entries',
+      { method: 'POST', body: { content: 'Not a step after all.', topics: ['work'] } },
+    ]);
+  });
+
+  test('a thread that is not the user\'s falls back to the normal composer with a message', async () => {
+    stubApi({ threads: [] });
+    renderJournalAt(threadComposerPath('someone-elses'));
+
+    await waitFor(() => expect(emitToast).toHaveBeenCalledWith('Thread not found.'));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe("What's on your mind?");
+    expect(topicChip('Work').disabled).toBe(false);
+  });
+});
+
+describe('Journal "on this day" thread actions', () => {
+  const entry = {
+    id: 'e1',
+    content: 'A year ago I wrote this\nand more.',
+    topics: [],
+    createdAt: '2025-11-19T08:47:00.000Z',
+    thread: null,
+  };
+
+  beforeEach(() => {
+    apiFetch.mockReset();
+    emitToast.mockReset();
+    mockUseDemoMode.mockReturnValue({ demoMode: false, toggleDemoMode: vi.fn() });
+    mockUseJournalTopics.mockReturnValue(defaultTopicsValue);
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+    global.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    };
+    window.scrollTo = () => {};
+    let started = null;
+    apiFetch.mockImplementation((path, options) => {
+      if (path.startsWith('/auth/me/journal-memory')) {
+        return ok({
+          today: '2026-11-19',
+          memory: { horizon: '1y', date: '2025-11-19', entries: [entry] },
+        });
+      }
+      if (path === '/auth/me/journal-threads' && options?.method === 'POST') {
+        const { name } = options.body;
+        started = {
+          id: 't9',
+          name,
+          topics: [],
+          stepCount: 1,
+          steps: [{ ...entry, thread: { id: 't9', name, step: 1 } }],
+        };
+        return ok({ thread: started }, 201);
+      }
+      if (path === '/auth/me/journal-threads') return ok({ threads: [started] });
+      return ok({});
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+  });
+
+  const openMemory = async () =>
+    fireEvent.click(await screen.findByRole('button', { name: /one year ago today/i }));
+
+  const startThreadNamed = async (name) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Start thread' }));
+    fireEvent.change(screen.getByLabelText('Thread name'), { target: { value: name } });
+    fireEvent.click(screen.getByRole('button', { name: 'START' }));
+    await waitFor(() => expect(screen.queryByLabelText('Thread name')).toBeNull());
+  };
+
+  test('"Start thread" sends the entry id and name, and the entry stays a Step after reopening', async () => {
+    renderJournalAt('/journal');
+    await openMemory();
+    await startThreadNamed('Anniversary idea');
+
+    expect(postedRequests()).toEqual([
+      [
+        '/auth/me/journal-threads',
+        { method: 'POST', body: { entryId: 'e1', name: 'Anniversary idea' } },
+      ],
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await openMemory();
+    expect(screen.getByText('Step 1 · Anniversary idea')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start thread' })).toBeNull();
+  });
+
+  test('"Continue thread" closes the sheet and opens the composer in thread mode', async () => {
+    renderJournalAt('/journal');
+    await openMemory();
+    await startThreadNamed('Anniversary idea');
+
+    fireEvent.click(screen.getByRole('link', { name: 'Continue thread' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByRole('button', { name: /Anniversary idea/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe("What's the next step?");
   });
 });

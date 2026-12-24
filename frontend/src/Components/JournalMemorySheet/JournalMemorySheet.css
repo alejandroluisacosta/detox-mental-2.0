@@ -164,6 +164,22 @@
   box-shadow: var(--shadow);
 }
 
+.journal-memory-sheet__step-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -8px -8px 2px 0;
+}
+
+.journal-memory-sheet__step-label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
 .journal-memory-sheet__text {
   margin: 0;
   max-height: min(300px, 45svh);

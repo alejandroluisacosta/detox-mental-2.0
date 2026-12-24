@@ -41,6 +41,12 @@ export const JOURNALING_LINKS = [
         isActive: (pathname) => pathname.startsWith('/journal/history'),
     },
     {
+        labelKey: 'nav.threads',
+        path: '/journal/threads',
+        icon: 'threads',
+        isActive: (pathname) => pathname.startsWith('/journal/threads'),
+    },
+    {
         labelKey: 'nav.meditations',
         path: '/journal/meditations',
         icon: 'meditations',

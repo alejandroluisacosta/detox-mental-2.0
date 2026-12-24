@@ -1,21 +1,44 @@
 import crypto from 'node:crypto';
+import { UUID_PATTERN } from '../journalThreads/journalThreads.controller.js';
 
 // Answers only the SQL the service sends; any other query throws.
 
 const pgError = (code, message) => Object.assign(new Error(message), { code });
 
+// The journalEntries JOINED_SELECT, as one normalized line.
+const JOINED = String.raw`SELECT e\.id, e\.content, e\.topics, e\.created_at, s\.kind AS source_kind, s\.title AS source_title, s\.author AS source_author, s\.episode AS source_episode, t\.id AS thread_id, t\.name AS thread_name, \(SELECT COUNT\(\*\)::int FROM journal_entries p WHERE p\.thread_id = e\.thread_id AND \(p\.created_at, p\.id\) <= \(e\.created_at, e\.id\)\) AS thread_step FROM journal_entries e LEFT JOIN journal_entry_sources s ON s\.entry_id = e\.id LEFT JOIN journal_threads t ON t\.id = e\.thread_id`;
+
+const assertUuid = (value) => {
+  if (!UUID_PATTERN.test(String(value))) throw pgError('22P02', 'invalid input syntax for type uuid');
+};
+
+// Postgres orders Steps by (created_at, id); uuids compare like lowercase hex.
+const threadRow = ({ id, name, topics, created_at, latest_activity_at }) =>
+  structuredClone({ id, name, topics, created_at, latest_activity_at });
+
+const stepOrder = (a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
 export const memoryJournalDb = ({
   customTopics = {},
   clock = () => new Date('2026-12-01T10:00:00.000Z'),
 } = {}) => {
-  let state = { entries: [], sources: [] };
+  let state = { entries: [], sources: [], threads: [] };
   let snapshot = null;
   let failOn = null;
   const statements = [];
   const clone = (value) => structuredClone(value);
 
+  // ON DELETE SET NULL: a deleted thread's entries survive as ordinary entries.
+  const deleteThreads = (ids) => {
+    state.threads = state.threads.filter((t) => !ids.includes(t.id));
+    for (const entry of state.entries) {
+      if (ids.includes(entry.thread_id)) entry.thread_id = null;
+    }
+  };
+
   const joined = (entry) => {
     const source = state.sources.find((s) => s.entry_id === entry.id);
+    const thread = state.threads.find((t) => t.id === entry.thread_id);
     return {
       id: entry.id,
       content: entry.content,
@@ -25,6 +48,11 @@ export const memoryJournalDb = ({
       source_title: source?.title ?? null,
       source_author: source?.author ?? null,
       source_episode: source?.episode ?? null,
+      thread_id: thread?.id ?? null,
+      thread_name: thread?.name ?? null,
+      thread_step: thread
+        ? state.entries.filter((p) => p.thread_id === thread.id && stepOrder(p, entry) <= 0).length
+        : 0,
     };
   };
 
@@ -89,7 +117,7 @@ export const memoryJournalDb = ({
     }
 
     if (
-      /^SELECT e\.id, e\.content, e\.topics, e\.created_at, s\.kind AS source_kind, s\.title AS source_title, s\.author AS source_author, s\.episode AS source_episode FROM journal_entries e LEFT JOIN journal_entry_sources s ON s\.entry_id = e\.id WHERE e\.user_id = \$1( AND \$2 = ANY\(e\.topics\))? ORDER BY e\.created_at DESC$/.test(
+      new RegExp(`^${JOINED} WHERE e\\.user_id = \\$1( AND \\$2 = ANY\\(e\\.topics\\))? ORDER BY e\\.created_at DESC$`).test(
         text,
       )
     ) {
@@ -103,7 +131,7 @@ export const memoryJournalDb = ({
     }
 
     if (
-      /^SELECT e\.id, e\.content, e\.topics, e\.created_at, s\.kind AS source_kind, s\.title AS source_title, s\.author AS source_author, s\.episode AS source_episode FROM journal_entries e LEFT JOIN journal_entry_sources s ON s\.entry_id = e\.id WHERE e\.user_id = \$1 AND e\.created_at >= \$2 AND e\.created_at < \$3 ORDER BY e\.created_at ASC$/.test(
+      new RegExp(`^${JOINED} WHERE e\\.user_id = \\$1 AND e\\.created_at >= \\$2 AND e\\.created_at < \\$3 ORDER BY e\\.created_at ASC$`).test(
         text,
       )
     ) {
@@ -123,22 +151,46 @@ export const memoryJournalDb = ({
       };
     }
 
-    if (/^DELETE FROM journal_entries WHERE id = \$1 AND user_id = \$2 RETURNING id$/.test(text)) {
+    if (/^DELETE FROM journal_entries WHERE id = \$1 AND user_id = \$2 RETURNING id, thread_id$/.test(text)) {
       const [entryId, userId] = params;
       const index = state.entries.findIndex((e) => e.id === entryId && e.user_id === userId);
       if (index === -1) return { rows: [] };
       const [deleted] = state.entries.splice(index, 1);
       state.sources = state.sources.filter((s) => s.entry_id !== deleted.id);
-      return { rows: [{ id: deleted.id }] };
+      return { rows: [{ id: deleted.id, thread_id: deleted.thread_id ?? null }] };
     }
 
     if (
-      /^UPDATE journal_entries SET topics = \$3 WHERE id = \$1 AND user_id = \$2 RETURNING id, content, topics, created_at$/.test(
+      /^DELETE FROM journal_threads t WHERE t\.id = \$1 AND NOT EXISTS \(SELECT 1 FROM journal_entries e WHERE e\.thread_id = t\.id\)$/.test(
+        text,
+      )
+    ) {
+      const [threadId] = params;
+      const doomed = state.threads.filter(
+        (t) => t.id === threadId && !state.entries.some((e) => e.thread_id === t.id),
+      );
+      deleteThreads(doomed.map((t) => t.id));
+      return { rows: [], rowCount: doomed.length };
+    }
+
+    if (/^SELECT thread_id FROM journal_entries WHERE id = \$1 AND user_id = \$2$/.test(text)) {
+      const [entryId, userId] = params;
+      return {
+        rows: state.entries
+          .filter((e) => e.id === entryId && e.user_id === userId)
+          .map((e) => ({ thread_id: e.thread_id ?? null })),
+      };
+    }
+
+    if (
+      /^UPDATE journal_entries SET topics = \$3 WHERE id = \$1 AND user_id = \$2 AND thread_id IS NULL RETURNING id, content, topics, created_at$/.test(
         text,
       )
     ) {
       const [entryId, userId, topics] = params;
-      const row = state.entries.find((e) => e.id === entryId && e.user_id === userId);
+      const row = state.entries.find(
+        (e) => e.id === entryId && e.user_id === userId && !e.thread_id,
+      );
       if (!row) return { rows: [] };
       row.topics = topics;
       return { rows: [clone(row)] };
@@ -172,6 +224,213 @@ export const memoryJournalDb = ({
       return { rows: [] };
     }
 
+    if (
+      /^SELECT topics, thread_id FROM journal_entries WHERE id = \$1 AND user_id = \$2 FOR UPDATE$/.test(text)
+    ) {
+      const [entryId, userId] = params;
+      assertUuid(entryId);
+      return {
+        rows: state.entries
+          .filter((e) => e.id === entryId && e.user_id === userId)
+          .map((e) => ({ topics: clone(e.topics), thread_id: e.thread_id ?? null })),
+      };
+    }
+
+    if (
+      /^INSERT INTO journal_threads \(user_id, name, topics\) VALUES \(\$1, \$2, \$3\) RETURNING id, name, topics, created_at, latest_activity_at$/.test(
+        text,
+      )
+    ) {
+      const [userId, name, topics] = params;
+      if (typeof name !== 'string' || !name.trim()) {
+        throw pgError('23514', 'violates check constraint "journal_threads_name_not_empty"');
+      }
+      const now = clock();
+      const row = {
+        id: crypto.randomUUID(),
+        user_id: userId,
+        name,
+        topics,
+        created_at: now,
+        latest_activity_at: now,
+      };
+      state.threads.push(row);
+      return { rows: [threadRow(row)] };
+    }
+
+    if (/^UPDATE journal_entries SET thread_id = \$1 WHERE id = \$2 AND user_id = \$3$/.test(text)) {
+      const [threadId, entryId, userId] = params;
+      if (!state.threads.some((t) => t.id === threadId)) {
+        throw pgError('23503', 'violates foreign key constraint "fk_journal_entries_thread_id"');
+      }
+      const rows = state.entries.filter((e) => e.id === entryId && e.user_id === userId);
+      for (const row of rows) row.thread_id = threadId;
+      return { rows: [], rowCount: rows.length };
+    }
+
+    if (
+      new RegExp(
+        `^${JOINED} WHERE e\\.user_id = \\$1 AND e\\.thread_id = \\$2 ORDER BY e\\.created_at ASC, e\\.id ASC$`,
+      ).test(text)
+    ) {
+      const [userId, threadId] = params;
+      return {
+        rows: state.entries
+          .filter((e) => e.user_id === userId && e.thread_id === threadId)
+          .sort(stepOrder)
+          .map(joined),
+      };
+    }
+
+    if (/^SELECT topics FROM journal_threads WHERE id = \$1 AND user_id = \$2 FOR UPDATE$/.test(text)) {
+      const [threadId, userId] = params;
+      assertUuid(threadId);
+      return {
+        rows: state.threads
+          .filter((t) => t.id === threadId && t.user_id === userId)
+          .map((t) => ({ topics: clone(t.topics) })),
+      };
+    }
+
+    if (
+      /^INSERT INTO journal_entries \(user_id, content, topics, thread_id\) VALUES \(\$1, \$2, \$3, \$4\) RETURNING id, created_at$/.test(
+        text,
+      )
+    ) {
+      const [userId, content, topics, threadId] = params;
+      if (!state.threads.some((t) => t.id === threadId)) {
+        throw pgError('23503', 'violates foreign key constraint "fk_journal_entries_thread_id"');
+      }
+      const row = {
+        id: crypto.randomUUID(),
+        user_id: userId,
+        content,
+        topics,
+        thread_id: threadId,
+        created_at: clock(),
+      };
+      state.entries.push(row);
+      return { rows: [{ id: row.id, created_at: row.created_at }] };
+    }
+
+    if (/^UPDATE journal_threads SET latest_activity_at = \$2 WHERE id = \$1$/.test(text)) {
+      const [threadId, at] = params;
+      const rows = state.threads.filter((t) => t.id === threadId);
+      for (const row of rows) row.latest_activity_at = new Date(at);
+      return { rows: [], rowCount: rows.length };
+    }
+
+    if (new RegExp(`^${JOINED} WHERE e\\.user_id = \\$1 AND e\\.id = \\$2$`).test(text)) {
+      const [userId, entryId] = params;
+      return {
+        rows: state.entries.filter((e) => e.user_id === userId && e.id === entryId).map(joined),
+      };
+    }
+
+    if (
+      /^SELECT id, name, topics, created_at, latest_activity_at FROM journal_threads WHERE user_id = \$1 ORDER BY latest_activity_at DESC, id DESC$/.test(
+        text,
+      )
+    ) {
+      return {
+        rows: state.threads
+          .filter((t) => t.user_id === params[0])
+          .sort(
+            (a, b) =>
+              b.latest_activity_at - a.latest_activity_at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+          )
+          .map(threadRow),
+      };
+    }
+
+    if (
+      new RegExp(
+        `^${JOINED} WHERE e\\.user_id = \\$1 AND e\\.thread_id IS NOT NULL ORDER BY e\\.created_at ASC, e\\.id ASC$`,
+      ).test(text)
+    ) {
+      return {
+        rows: state.entries
+          .filter((e) => e.user_id === params[0] && e.thread_id)
+          .sort(stepOrder)
+          .map(joined),
+      };
+    }
+
+    if (
+      /^SELECT id, name, topics, created_at, latest_activity_at FROM journal_threads WHERE id = \$1 AND user_id = \$2 FOR UPDATE$/.test(
+        text,
+      )
+    ) {
+      const [threadId, userId] = params;
+      assertUuid(threadId);
+      return {
+        rows: state.threads
+          .filter((t) => t.id === threadId && t.user_id === userId)
+          .map(threadRow),
+      };
+    }
+
+    if (
+      /^UPDATE journal_threads SET topics = \$3 WHERE id = \$1 AND user_id = \$2 RETURNING id, name, topics, created_at, latest_activity_at$/.test(
+        text,
+      )
+    ) {
+      const [threadId, userId, topics] = params;
+      const rows = state.threads.filter((t) => t.id === threadId && t.user_id === userId);
+      for (const row of rows) row.topics = clone(topics);
+      return {
+        rows: rows.map(threadRow),
+      };
+    }
+
+    if (/^UPDATE journal_entries SET topics = \$3 WHERE thread_id = \$1 AND user_id = \$2$/.test(text)) {
+      const [threadId, userId, topics] = params;
+      const rows = state.entries.filter((e) => e.thread_id === threadId && e.user_id === userId);
+      for (const row of rows) row.topics = clone(topics);
+      return { rows: [], rowCount: rows.length };
+    }
+
+    if (
+      /^DELETE FROM journal_entry_sources s USING journal_entries e WHERE s\.entry_id = e\.id AND e\.thread_id = \$1 AND e\.user_id = \$2 AND s\.kind = ANY\(\$3\)$/.test(
+        text,
+      )
+    ) {
+      const [threadId, userId, kinds] = params;
+      const inThread = new Set(
+        state.entries
+          .filter((e) => e.thread_id === threadId && e.user_id === userId)
+          .map((e) => e.id),
+      );
+      const kept = state.sources.filter((s) => !inThread.has(s.entry_id) || !kinds.includes(s.kind));
+      const rowCount = state.sources.length - kept.length;
+      state.sources = kept;
+      return { rows: [], rowCount };
+    }
+
+    if (
+      /^UPDATE journal_threads SET name = \$3 WHERE id = \$1 AND user_id = \$2 RETURNING id, name, topics, created_at, latest_activity_at$/.test(
+        text,
+      )
+    ) {
+      const [threadId, userId, name] = params;
+      if (typeof name !== 'string' || !name.trim()) {
+        throw pgError('23514', 'violates check constraint "journal_threads_name_not_empty"');
+      }
+      const rows = state.threads.filter((t) => t.id === threadId && t.user_id === userId);
+      for (const row of rows) row.name = name;
+      return {
+        rows: rows.map(threadRow),
+      };
+    }
+
+    if (/^DELETE FROM journal_threads WHERE id = \$1 AND user_id = \$2$/.test(text)) {
+      const [threadId, userId] = params;
+      assertUuid(threadId);
+      const doomed = state.threads.filter((t) => t.id === threadId && t.user_id === userId);
+      deleteThreads(doomed.map((t) => t.id));
+      return { rows: [], rowCount: doomed.length };
+    }
+
     throw new Error(`unexpected SQL: ${text}`);
   };
 
@@ -183,6 +442,7 @@ export const memoryJournalDb = ({
     },
     entries: () => clone(state.entries),
     sources: () => clone(state.sources),
+    threads: () => clone(state.threads),
     seedEntry({ id, userId, content = 'seeded', topics = [], source = null, createdAt }) {
       const entry = {
         id: id ?? crypto.randomUUID(),
