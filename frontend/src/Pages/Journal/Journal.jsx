@@ -469,6 +469,17 @@ const Journal = () => {
     memoryChipRef.current?.focus();
   }, []);
 
+  const replaceMemoryEntry = (step) =>
+    setJournalMemory((prev) => ({
+      ...prev,
+      memory: {
+        ...prev.memory,
+        entries: prev.memory.entries.map((entry) =>
+          entry.id === step.id ? { ...entry, ...step } : entry,
+        ),
+      },
+    }));
+
   const handleGuestLogin = () => {
     setShowGuestModal(false);
     navigate('/login');
@@ -776,7 +787,11 @@ const Journal = () => {
       {showThread && thread && <JournalThreadSheet thread={thread} onClose={closeThread} />}
 
       {showMemory && journalMemory && (
-        <JournalMemorySheet memory={journalMemory.memory} onClose={closeMemory} />
+        <JournalMemorySheet
+          memory={journalMemory.memory}
+          onClose={closeMemory}
+          onEntryChange={replaceMemoryEntry}
+        />
       )}
 
       {showOnboarding && <JournalOnboarding onClose={closeOnboarding} />}
