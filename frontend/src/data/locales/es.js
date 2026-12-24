@@ -230,6 +230,9 @@ export const es = {
   'threads.cancel': 'Cancelar',
   'threads.complete': 'COMPLETAR',
   'threads.stepFailed': 'No se pudo guardar el paso.',
+  'threads.searchLabel': 'Buscar en tus hilos',
+  'threads.noMatches': 'Ningún hilo coincide con «{query}»',
+  'threads.searchFailed': 'No se pudo buscar en tus hilos.',
 
   'meditations.title': 'Meditaciones',
   'meditations.loading': 'Cargando…',

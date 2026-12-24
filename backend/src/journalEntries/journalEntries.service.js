@@ -144,7 +144,7 @@ export const deleteJournalEntryForUser = async (userId, entryId, db = pool) =>
     return deleted.id;
   });
 
-const foldText = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export const foldText = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /** One per title (or show), newest first; the most recent spelling and author win. */
 export const listSavedSourcesForUser = async (userId, kind, db = pool) => {

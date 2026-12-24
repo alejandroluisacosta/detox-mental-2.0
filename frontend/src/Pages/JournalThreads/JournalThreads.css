@@ -1,3 +1,51 @@
+.journal-threads__search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  margin-bottom: 16px;
+  padding: 0 14px;
+  border: 1.5px solid #d6beae;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--accent);
+}
+
+.journal-threads__search:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.journal-threads__search svg {
+  flex: none;
+}
+
+.journal-threads__search-input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  color: var(--text);
+}
+
+.journal-threads__no-matches {
+  margin: 16px 0 0;
+  text-align: center;
+  font-size: 14px;
+  color: #5f6672;
+  overflow-wrap: anywhere;
+}
+
+.journal-threads__card[hidden] {
+  display: none;
+}
+
 .journal-threads__list {
   display: flex;
   flex-direction: column;

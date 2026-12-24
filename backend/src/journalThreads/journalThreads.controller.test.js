@@ -241,8 +241,8 @@ const tickingClock = (start = '2026-12-01T10:00:00.000Z') => {
 const addStep = (db, threadId, body, userId = USER_A) =>
   call(postJournalThreadStep, { user: { id: userId }, db, params: { id: threadId }, body });
 
-const listThreads = (db, userId = USER_A) =>
-  call(getJournalThreads, { user: { id: userId }, db });
+const listThreads = (db, userId = USER_A, query = {}) =>
+  call(getJournalThreads, { user: { id: userId }, db, query });
 
 const startFrom = async (db, { userId = USER_A, name = 'Idea', ...seed } = {}) => {
   const entryId = db.seedEntry({ userId, ...seed });
@@ -490,4 +490,47 @@ test('retagging a thread that does not exist is a 404, even for a malformed id',
     const res = await patchThread(db, id, { topics: ['work'] });
     assert.equal(res.statusCode, 404, id);
   }
+});
+
+const search = async (db, q, userId = USER_A) => {
+  const res = await listThreads(db, userId, { q });
+  assert.equal(res.statusCode, 200);
+  return res.body.threads.map((t) => t.name);
+};
+
+test('search matches a thread name or the text of any Step, ignoring accents and case', async () => {
+  const db = memoryJournalDb({ clock: tickingClock() });
+  const meeting = await startFrom(db, { name: 'Reunión de equipo', content: 'Ir preparado' });
+  await startFrom(db, { name: 'Viaje', content: 'Maletas' });
+  const brother = await startFrom(db, { name: 'Mi hermano', content: 'Llamarle' });
+  await addStep(db, brother.id, { content: 'Proponer un CAFÉ el sábado' });
+
+  assert.deepEqual(await search(db, 'equipo'), [meeting.name]);
+  assert.deepEqual(await search(db, 'reunion'), [meeting.name]);
+  assert.deepEqual(await search(db, '  REUNIÓN '), [meeting.name]);
+  assert.deepEqual(await search(db, 'cafe el sabado'), [brother.name]);
+  assert.deepEqual(await search(db, 'inexistente'), []);
+});
+
+test('search results keep the latest-activity order, and a blank q lists everything', async () => {
+  const db = memoryJournalDb({ clock: tickingClock() });
+  const older = await startFrom(db, { name: 'Plan viejo' });
+  await startFrom(db, { name: 'Plan nuevo' });
+  await startFrom(db, { name: 'Otra cosa' });
+  await addStep(db, older.id, { content: 'Sigo' });
+
+  assert.deepEqual(await search(db, 'plan'), ['Plan viejo', 'Plan nuevo']);
+  for (const q of ['', '   ', undefined, ['plan', 'otra']]) {
+    assert.deepEqual(await search(db, q), ['Plan viejo', 'Otra cosa', 'Plan nuevo'], JSON.stringify(q));
+  }
+});
+
+test("search never returns another user's threads", async () => {
+  const db = memoryJournalDb({ clock: tickingClock() });
+  await startFrom(db, { userId: USER_B, name: 'Secreto de B', content: 'contraseña compartida' });
+  await startFrom(db, { name: 'Nota de A', content: 'otra cosa' });
+
+  assert.deepEqual(await search(db, 'secreto'), []);
+  assert.deepEqual(await search(db, 'contrasena'), []);
+  assert.deepEqual(await search(db, 'secreto', USER_B), ['Secreto de B']);
 });
