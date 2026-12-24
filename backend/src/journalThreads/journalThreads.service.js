@@ -1,6 +1,6 @@
 import pool from '../db/db.js';
 import { withTransaction } from '../db/withTransaction.js';
-import { JOINED_SELECT, mapJoinedRow } from '../journalEntries/journalEntries.service.js';
+import { foldText, JOINED_SELECT, mapJoinedRow } from '../journalEntries/journalEntries.service.js';
 
 const THREAD_COLUMNS = 'id, name, topics, created_at, latest_activity_at';
 
@@ -90,8 +90,16 @@ export const addThreadStepForUser = async (userId, threadId, content, db = pool)
     return { entry: mapJoinedRow(rows[0]) };
   });
 
-/** The user's threads, most recently active first, each with its Steps oldest first. */
-export const listJournalThreadsForUser = async (userId, db = pool) => {
+const matchesSearch = (thread, term) =>
+  [thread.name, ...thread.steps.map((step) => step.content)].some((text) =>
+    foldText(text).includes(term),
+  );
+
+/**
+ * The user's threads, most recently active first, each with its Steps oldest first.
+ * A non-blank `search` keeps those whose name or any Step's text contains it.
+ */
+export const listJournalThreadsForUser = async (userId, search = '', db = pool) => {
   const { rows: threads } = await db.query(
     `SELECT ${THREAD_COLUMNS} FROM journal_threads
      WHERE user_id = $1
@@ -108,5 +116,7 @@ export const listJournalThreadsForUser = async (userId, db = pool) => {
   );
   const stepsByThread = new Map(threads.map((t) => [t.id, []]));
   for (const row of stepRows) stepsByThread.get(row.thread_id)?.push(mapJoinedRow(row));
-  return threads.map((t) => mapThread(t, stepsByThread.get(t.id)));
+  const listed = threads.map((t) => mapThread(t, stepsByThread.get(t.id)));
+  const term = foldText(search.trim());
+  return term ? listed.filter((thread) => matchesSearch(thread, term)) : listed;
 };

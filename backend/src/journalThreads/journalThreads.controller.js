@@ -62,7 +62,8 @@ export const postJournalThread = async (req, res) => {
 export const getJournalThreads = async (req, res) => {
   const locale = localeFromRequest(req);
   try {
-    const threads = await listJournalThreadsForUser(req.user.id, req.db ?? pool);
+    const search = typeof req.query?.q === 'string' ? req.query.q : '';
+    const threads = await listJournalThreadsForUser(req.user.id, search, req.db ?? pool);
     return res.status(200).json({ threads });
   } catch (err) {
     console.error('[journal-threads GET]', err);

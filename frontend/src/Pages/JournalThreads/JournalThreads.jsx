@@ -15,6 +15,7 @@ import './JournalThreads.css';
 
 // Matches the grid-template-rows transition in JournalThreads.css.
 const EXPAND_MS = 350;
+const SEARCH_DEBOUNCE_MS = 250;
 const ACTIVITY_DATE = { day: 'numeric', month: 'short', year: 'numeric' };
 const STEP_DATE = { day: 'numeric', month: 'short' };
 
@@ -82,10 +83,16 @@ const JournalThreads = () => {
   const [composingId, setComposingId] = useState(null);
   const [draft, setDraft] = useState('');
   const [savingStep, setSavingStep] = useState(false);
+  const [query, setQuery] = useState('');
+  // Ids the server matched, tagged with their term: the last answer stays up while the next loads.
+  const [matches, setMatches] = useState(null);
   const endRef = useRef(null);
   const closeTimer = useRef(null);
   const scrollTimer = useRef(null);
   const signedIn = !demoMode && status === 'ready' && !!user;
+  const term = query.trim();
+  const isHidden = (threadId) => !!term && !!matches && !matches.ids.has(threadId);
+  const nothingMatches = matches?.term === term && threads.every((thread) => isHidden(thread.id));
 
   useEffect(
     () => () => {
@@ -117,6 +124,8 @@ const JournalThreads = () => {
     setClosingId(null);
     setComposingId(null);
     setLoading(false);
+    setQuery('');
+    setMatches(null);
     if (!signedIn) return undefined;
 
     let cancelled = false;
@@ -148,6 +157,37 @@ const JournalThreads = () => {
     // The linked thread is read once per load, not followed afterwards.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signedIn, t]);
+
+  useEffect(() => {
+    if (!signedIn || !term) return undefined;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiFetch(`/auth/me/journal-threads?q=${encodeURIComponent(term)}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !Array.isArray(data.threads)) {
+          throw new Error(data.message || t('threads.searchFailed'));
+        }
+        if (!cancelled) setMatches({ term, ids: new Set(data.threads.map((thread) => thread.id)) });
+      } catch (err) {
+        console.error('[journal-threads search]', err);
+        if (cancelled) return;
+        setMatches(null);
+        emitToast(err.message || t('threads.searchFailed'));
+      }
+    }, SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [signedIn, term, t]);
+
+  const changeQuery = (value) => {
+    setQuery(value);
+    if (!value.trim()) setMatches(null);
+  };
 
   const toggleThread = (threadId) => {
     if (savingStep) return;
@@ -273,6 +313,39 @@ const JournalThreads = () => {
         )}
 
         {signedIn && !loading && threads.length > 0 && (
+          <label className="journal-threads__search">
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="M20 20l-4-4" />
+            </svg>
+            <input
+              type="search"
+              className="journal-threads__search-input"
+              aria-label={t('threads.searchLabel')}
+              placeholder={t('threads.searchLabel')}
+              value={query}
+              onChange={(event) => changeQuery(event.target.value)}
+            />
+          </label>
+        )}
+
+        {signedIn && !loading && threads.length > 0 && nothingMatches && (
+          <p className="journal-threads__no-matches" role="status">
+            {t('threads.noMatches', { query: term })}
+          </p>
+        )}
+
+        {signedIn && !loading && threads.length > 0 && (
           <ul className="journal-threads__list">
             {threads.map((thread) => {
               const open = thread.id === openId;
@@ -282,7 +355,8 @@ const JournalThreads = () => {
               const activityDate = formatLocaleDate(thread.latestActivityAt, locale, ACTIVITY_DATE);
 
               return (
-                <li key={thread.id} className="journal-threads__card">
+                // Hidden, not unmounted: a remounted composer would steal focus from the search box.
+                <li key={thread.id} className="journal-threads__card" hidden={isHidden(thread.id)}>
                   <div className="journal-threads__card-top">
                     {thread.topics.length > 0 ? (
                       <ul className="journal-threads__topics" aria-label={t('threads.topics')}>

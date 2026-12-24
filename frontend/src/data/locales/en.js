@@ -228,6 +228,9 @@ export const en = {
   'threads.cancel': 'Cancel',
   'threads.complete': 'COMPLETE',
   'threads.stepFailed': 'Could not save the step.',
+  'threads.searchLabel': 'Search your threads',
+  'threads.noMatches': 'No thread matches “{query}”',
+  'threads.searchFailed': 'Could not search your threads.',
 
   'meditations.title': 'Meditations',
   'meditations.loading': 'Loading…',

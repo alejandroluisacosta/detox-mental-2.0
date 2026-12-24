@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { LocaleProvider } from '../../Context/LocaleContext.jsx';
 import { writeStoredLocale } from '../../utils/locale.js';
 import { apiFetch } from '../../api/client.js';
+import { emitToast } from '../../lib/toastBus.js';
 import { threadsPagePath } from '../../data/journalThreads.js';
 import JournalThreads from './JournalThreads.jsx';
 
@@ -73,10 +74,14 @@ const brother = {
 
 const signedIn = () => mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
 
-const serveThreads = (threads, { onStep } = {}) => {
+const serveThreads = (threads, { onStep, onSearch } = {}) => {
   apiFetch.mockImplementation((path, options = {}) => {
     if (path === '/auth/me/journal-threads' && !options.method) {
       return Promise.resolve({ ok: true, json: async () => ({ threads }) });
+    }
+    const [base, query] = path.split('?');
+    if (base === '/auth/me/journal-threads' && query && !options.method && onSearch) {
+      return onSearch(new URLSearchParams(query).get('q'));
     }
     const match = path.match(/^\/auth\/me\/journal-threads\/([^/]+)\/steps$/);
     if (match && options.method === 'POST' && onStep) {
@@ -109,6 +114,13 @@ const isExpanded = (name) =>
   within(cardOf(name)).getAllByRole('button')
     .find((button) => button.hasAttribute('aria-expanded'))
     .getAttribute('aria-expanded') === 'true';
+
+const found = (...threads) => Promise.resolve({ ok: true, json: async () => ({ threads }) });
+
+const search = (value) =>
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search your threads' }), {
+    target: { value },
+  });
 
 let scrolled;
 const originalScrollIntoView = Element.prototype.scrollIntoView;
@@ -370,5 +382,101 @@ describe('JournalThreads page', () => {
     expect(isExpanded(job.name)).toBe(false);
     expect(within(cardOf(brother.name)).getByText(brother.steps[1].content)).toBeTruthy();
     await waitFor(() => expect(scrolled.some(({ element }) => cardOf(brother.name).contains(element))).toBe(true));
+  });
+
+  test('searching lists only the threads the server matches, and clearing lists all again', async () => {
+    signedIn();
+    const queries = [];
+    serveThreads([job, video, brother], {
+      onSearch: (q) => {
+        queries.push(q);
+        return found(brother);
+      },
+    });
+    renderThreads();
+    await screen.findByRole('heading', { name: job.name });
+
+    search(' what I miss & more ');
+
+    await waitFor(() => expect(cardNames()).toEqual([brother.name]));
+    expect(queries).toEqual(['what I miss & more']);
+
+    search('');
+    expect(cardNames()).toEqual([job.name, video.name, brother.name]);
+  });
+
+  test('a search that finds nothing says so, not that there are no threads', async () => {
+    signedIn();
+    serveThreads([job, video], { onSearch: () => found() });
+    renderThreads();
+    await screen.findByRole('heading', { name: job.name });
+
+    search('zebra');
+
+    expect(await screen.findByText('No thread matches “zebra”')).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
+    expect(screen.queryByText(/You have no threads yet/i)).toBeNull();
+    expect(screen.getByRole('searchbox')).toHaveValue('zebra');
+
+    search('');
+    expect(screen.queryByText(/No thread matches/)).toBeNull();
+    expect(cardNames()).toEqual([job.name, video.name]);
+  });
+
+  test('a slow answer to an earlier search does not replace the current one', async () => {
+    signedIn();
+    let answerSlow;
+    serveThreads([job, video, brother], {
+      onSearch: (q) =>
+        q === 'trip'
+          ? new Promise((resolve) => {
+              answerSlow = () => resolve({ ok: true, json: async () => ({ threads: [video] }) });
+            })
+          : found(brother),
+    });
+    renderThreads();
+    await screen.findByRole('heading', { name: job.name });
+
+    search('trip');
+    await waitFor(() => expect(answerSlow).toBeTypeOf('function'));
+    search('brother');
+    await waitFor(() => expect(cardNames()).toEqual([brother.name]));
+    await act(async () => answerSlow());
+
+    expect(cardNames()).toEqual([brother.name]);
+  });
+
+  test('a draft survives its thread being searched away and back', async () => {
+    signedIn();
+    serveThreads([job, video], { onSearch: () => found(job) });
+    renderThreads();
+    await screen.findByRole('heading', { name: video.name });
+    openCard(video.name);
+    fireEvent.click(within(cardOf(video.name)).getByRole('button', { name: 'Your next step' }));
+    fireEvent.change(within(cardOf(video.name)).getByRole('textbox'), {
+      target: { value: 'Half a thought' },
+    });
+
+    search('job');
+    await waitFor(() => expect(cardNames()).toEqual([job.name]));
+    search('');
+
+    expect(within(cardOf(video.name)).getByRole('textbox')).toHaveValue('Half a thought');
+  });
+
+  test('a failed search says so and keeps every thread listed', async () => {
+    signedIn();
+    serveThreads([job, video], {
+      onSearch: () =>
+        Promise.resolve({ ok: false, status: 500, json: async () => ({ message: 'search boom' }) }),
+    });
+    renderThreads();
+    await screen.findByRole('heading', { name: job.name });
+
+    search('trip');
+
+    await waitFor(() => expect(emitToast).toHaveBeenCalledWith('search boom'));
+    expect(cardNames()).toEqual([job.name, video.name]);
+    expect(screen.queryByText(/No thread matches/)).toBeNull();
   });
 });
