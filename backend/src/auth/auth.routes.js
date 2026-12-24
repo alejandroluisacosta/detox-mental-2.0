@@ -20,6 +20,7 @@ import {
   getCustomTopics,
   postCustomTopic,
   patchCustomTopic,
+  removeCustomTopic,
 } from '../journalTopics/journalTopics.controller.js';
 import {
   uploadJournalImage,
@@ -66,6 +67,7 @@ router.patch(
 router.get('/me/journal-topics', requireAuth, getCustomTopics);
 router.post('/me/journal-topics', requireAuth, postCustomTopic);
 router.patch('/me/journal-topics/:id', requireAuth, patchCustomTopic);
+router.delete('/me/journal-topics/:id', requireAuth, removeCustomTopic);
 router.post(
   '/me/journal-entries/transcribe',
   requireAuth,
