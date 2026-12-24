@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { LocaleProvider } from '../../Context/LocaleContext.jsx';
 import { writeStoredLocale } from '../../utils/locale.js';
 import JournalMemorySheet from './JournalMemorySheet.jsx';
@@ -17,7 +18,9 @@ const renderSheet = (memory = twoEntries, { locale = 'en', onClose = vi.fn() } =
   writeStoredLocale(locale);
   render(
     <LocaleProvider>
-      <JournalMemorySheet memory={memory} onClose={onClose} />
+      <MemoryRouter>
+        <JournalMemorySheet memory={memory} onClose={onClose} onEntryChange={vi.fn()} />
+      </MemoryRouter>
     </LocaleProvider>,
   );
   return { onClose };
@@ -158,7 +161,9 @@ describe('JournalMemorySheet', () => {
     window.scrollY = 420;
     const { unmount } = render(
       <LocaleProvider>
-        <JournalMemorySheet memory={twoEntries} onClose={vi.fn()} />
+        <MemoryRouter>
+          <JournalMemorySheet memory={twoEntries} onClose={vi.fn()} onEntryChange={vi.fn()} />
+        </MemoryRouter>
       </LocaleProvider>,
     );
     expect(document.body.style.position).toBe('fixed');
@@ -179,5 +184,53 @@ describe('JournalMemorySheet', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Entrada 1 de 2')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cerrar' })).toBeInTheDocument();
+  });
+
+  const stepMemory = {
+    ...twoEntries,
+    entries: [
+      { ...twoEntries.entries[0], thread: { id: 't1', name: 'The move', step: 2 } },
+      twoEntries.entries[1],
+    ],
+  };
+
+  test('a Step shows its number and thread name, and continues the thread in the composer', () => {
+    const { onClose } = renderSheet(stepMemory);
+    const card = within(currentCard());
+    expect(card.getByText('Step 2 · The move')).toBeInTheDocument();
+    expect(card.queryByRole('button', { name: 'Start thread' })).toBeNull();
+
+    const link = card.getByRole('link', { name: 'Continue thread' });
+    expect(link).toHaveAttribute('href', '/journal?thread=t1');
+    fireEvent.click(link);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  test('an entry outside a thread offers to start one, with no Step line', () => {
+    renderSheet();
+    const card = within(currentCard());
+    expect(card.getByRole('button', { name: 'Start thread' })).toBeInTheDocument();
+    expect(card.queryByRole('link', { name: 'Continue thread' })).toBeNull();
+    expect(card.queryByText(/^Step /)).toBeNull();
+  });
+
+  test('Escape in the name dialog closes the dialog only, not the sheet', () => {
+    const { onClose } = renderSheet();
+    fireEvent.click(within(currentCard()).getByRole('button', { name: 'Start thread' }));
+    expect(screen.getByLabelText('Thread name')).toHaveValue('First thing that morning');
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByLabelText('Thread name')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+  });
+
+  test('a press that begins on the thread button does not drag the cards', () => {
+    renderSheet();
+    const button = within(currentCard()).getByRole('button', { name: 'Start thread' });
+    fireEvent.pointerDown(button, { clientX: 300, pointerId: 1 });
+    fireEvent.pointerMove(button, { clientX: 200, pointerId: 1 });
+    fireEvent.pointerUp(button, { clientX: 200, pointerId: 1 });
+    expect(currentCard()).toHaveTextContent('First thing that morning');
   });
 });

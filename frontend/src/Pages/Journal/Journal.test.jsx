@@ -1258,3 +1258,93 @@ describe('Journal composer in thread mode', () => {
     expect(topicChip('Work').disabled).toBe(false);
   });
 });
+
+describe('Journal "on this day" thread actions', () => {
+  const entry = {
+    id: 'e1',
+    content: 'A year ago I wrote this\nand more.',
+    topics: [],
+    createdAt: '2025-11-19T08:47:00.000Z',
+    thread: null,
+  };
+
+  beforeEach(() => {
+    apiFetch.mockReset();
+    emitToast.mockReset();
+    mockUseDemoMode.mockReturnValue({ demoMode: false, toggleDemoMode: vi.fn() });
+    mockUseJournalTopics.mockReturnValue(defaultTopicsValue);
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+    global.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    };
+    window.scrollTo = () => {};
+    let started = null;
+    apiFetch.mockImplementation((path, options) => {
+      if (path.startsWith('/auth/me/journal-memory')) {
+        return ok({
+          today: '2026-11-19',
+          memory: { horizon: '1y', date: '2025-11-19', entries: [entry] },
+        });
+      }
+      if (path === '/auth/me/journal-threads' && options?.method === 'POST') {
+        const { name } = options.body;
+        started = {
+          id: 't9',
+          name,
+          topics: [],
+          stepCount: 1,
+          steps: [{ ...entry, thread: { id: 't9', name, step: 1 } }],
+        };
+        return ok({ thread: started }, 201);
+      }
+      if (path === '/auth/me/journal-threads') return ok({ threads: [started] });
+      return ok({});
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+  });
+
+  const openMemory = async () =>
+    fireEvent.click(await screen.findByRole('button', { name: /one year ago today/i }));
+
+  const startThreadNamed = async (name) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Start thread' }));
+    fireEvent.change(screen.getByLabelText('Thread name'), { target: { value: name } });
+    fireEvent.click(screen.getByRole('button', { name: 'START' }));
+    await waitFor(() => expect(screen.queryByLabelText('Thread name')).toBeNull());
+  };
+
+  test('"Start thread" sends the entry id and name, and the entry stays a Step after reopening', async () => {
+    renderJournalAt('/journal');
+    await openMemory();
+    await startThreadNamed('Anniversary idea');
+
+    expect(postedRequests()).toEqual([
+      [
+        '/auth/me/journal-threads',
+        { method: 'POST', body: { entryId: 'e1', name: 'Anniversary idea' } },
+      ],
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await openMemory();
+    expect(screen.getByText('Step 1 · Anniversary idea')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start thread' })).toBeNull();
+  });
+
+  test('"Continue thread" closes the sheet and opens the composer in thread mode', async () => {
+    renderJournalAt('/journal');
+    await openMemory();
+    await startThreadNamed('Anniversary idea');
+
+    fireEvent.click(screen.getByRole('link', { name: 'Continue thread' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByRole('button', { name: /Anniversary idea/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe("What's the next step?");
+  });
+});

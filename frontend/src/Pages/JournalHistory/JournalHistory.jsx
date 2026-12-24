@@ -14,9 +14,9 @@ import JournalSourcePage from '../../Components/JournalSourcePage/JournalSourceP
 import JournalConfirmModal from '../../Components/JournalConfirmModal/JournalConfirmModal.jsx';
 import JournalTopicsModal from '../../Components/JournalTopicsModal/JournalTopicsModal.jsx';
 import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
-import JournalThreadNameModal from '../../Components/JournalThreadNameModal/JournalThreadNameModal.jsx';
+import JournalStartThreadModal from '../../Components/JournalStartThreadModal/JournalStartThreadModal.jsx';
+import JournalThreadPill from '../../Components/JournalThreadPill/JournalThreadPill.jsx';
 import SpoolIcon from '../../Components/SpoolIcon/SpoolIcon.jsx';
-import { firstLineOf, threadComposerPath } from '../../data/journalThreads.js';
 import './JournalHistory.css';
 
 const EXCERPT_WORD_COUNT = 40;
@@ -52,7 +52,6 @@ const JournalHistory = () => {
   const [savingTopics, setSavingTopics] = useState(false);
   const [topicsAwaitingConfirm, setTopicsAwaitingConfirm] = useState(null);
   const [entryStartingThread, setEntryStartingThread] = useState(null);
-  const [startingThread, setStartingThread] = useState(false);
   const visibleEntries = demoMode ? getDemoEntries(locale) : entries;
 
   useEffect(() => {
@@ -176,36 +175,10 @@ const JournalHistory = () => {
     }
   };
 
-  const closeStartThreadModal = () => {
-    if (startingThread) return;
-    setEntryStartingThread(null);
-  };
-
-  const startThread = async (name) => {
-    if (!entryStartingThread || startingThread) return;
-
-    const entryId = entryStartingThread.id;
-    setStartingThread(true);
-    try {
-      const res = await apiFetch('/auth/me/journal-threads', {
-        method: 'POST',
-        body: { entryId, name },
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || t('threads.startFailed'));
-
-      const step = data.thread?.steps?.find((candidate) => candidate.id === entryId);
-      setEntries((prev) =>
-        prev.map((entry) => (entry.id === entryId && step ? { ...entry, ...step } : entry)),
-      );
-      setEntryStartingThread(null);
-    } catch (err) {
-      console.error('[journal-threads POST]', err);
-      emitToast(err.message || t('threads.startFailed'));
-    } finally {
-      setStartingThread(false);
-    }
-  };
+  const replaceEntry = (step) =>
+    setEntries((prev) =>
+      prev.map((entry) => (entry.id === step.id ? { ...entry, ...step } : entry)),
+    );
 
   const confirmDeleteEntry = async () => {
     if (!entryPendingDelete || deleting) return;
@@ -401,24 +374,11 @@ const JournalHistory = () => {
                       {expanded ? t('history.showLess') : t('history.showMore')}
                     </button>
                   )}
-                  {!demoMode && entry.thread && (
-                    <Link
-                      to={threadComposerPath(entry.thread.id)}
-                      className="journal-history__thread-pill"
-                    >
-                      <SpoolIcon size={16} />
-                      {t('threads.continue')}
-                    </Link>
-                  )}
-                  {!demoMode && !entry.thread && (
-                    <button
-                      type="button"
-                      className="journal-history__thread-pill"
-                      onClick={() => setEntryStartingThread(entry)}
-                    >
-                      <SpoolIcon size={16} />
-                      {t('threads.start')}
-                    </button>
+                  {!demoMode && (
+                    <JournalThreadPill
+                      thread={entry.thread}
+                      onStart={() => setEntryStartingThread(entry)}
+                    />
                   )}
                 </li>
               );
@@ -472,14 +432,11 @@ const JournalHistory = () => {
       )}
 
       {entryStartingThread && (
-        <JournalThreadNameModal
+        <JournalStartThreadModal
           key={entryStartingThread.id}
-          title={t('threads.startTitle')}
-          submitLabel={t('threads.startSubmit')}
-          initialName={firstLineOf(entryStartingThread.content)}
-          onClose={closeStartThreadModal}
-          onSave={startThread}
-          saving={startingThread}
+          entry={entryStartingThread}
+          onStarted={replaceEntry}
+          onClose={() => setEntryStartingThread(null)}
         />
       )}
 
