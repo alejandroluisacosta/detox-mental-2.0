@@ -203,6 +203,20 @@ test("deleting a thread's only Step deletes the thread too", async () => {
   assert.deepEqual(db.threads().map((t) => t.name), ['Survivor']);
 });
 
+test("user A cannot delete user B's only Step: B keeps the entry and the thread", async () => {
+  const db = memoryJournalDb();
+  const entryOfB = db.seedEntry({ userId: USER_B, content: 'B only' });
+  await start(db, { entryId: entryOfB, name: 'B thread' }, USER_B);
+
+  const res = await removeEntry(db, entryOfB, USER_A);
+
+  assert.equal(res.statusCode, 404);
+  const entriesOfB = await listEntries(db, USER_B);
+  assert.deepEqual(entriesOfB.body.entries.map((e) => [e.id, e.thread?.name]), [[entryOfB, 'B thread']]);
+  const threadsOfB = await listThreads(db, USER_B);
+  assert.deepEqual(threadsOfB.body.threads.map((t) => [t.name, t.stepCount]), [['B thread', 1]]);
+});
+
 test('when deleting the emptied thread fails, the Step is not deleted either', async () => {
   const db = memoryJournalDb();
   const entryId = db.seedEntry({ userId: USER_A });
