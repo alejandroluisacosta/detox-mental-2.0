@@ -381,7 +381,7 @@ users (1) ──────< (N) magic_link_tokens
 - **When it runs:** before `npm run dev` / `dev:secure`, and in the production Vercel build. Preview deployments never migrate.
 - **Connection:** `MIGRATION_DATABASE_URL`, else `DATABASE_URL_UNPOOLED`, else `DATABASE_URL`. It must be a direct connection: the runner refuses a Neon `-pooler` host. The app keeps using the pooled `DATABASE_URL`.
 - **Adding a migration:** add the next file as `NNN_lower_snake_case.sql`. Never edit or rename an applied file. Keep it backward-compatible with the deployed code (add first, drop in a later release): it runs just before the new code goes live, and a Vercel rollback does not roll back the schema. Undo a change with a new migration.
-- **Safety checks:** the runner refuses invalid names, duplicate numbers (two branches both adding `023_*`), and applied files missing from disk. Concurrent runs wait up to 60s for a lock; DDL waits at most 5s for a table lock.
+- **Safety checks:** the runner refuses invalid names, duplicate numbers (two branches both adding `023_*`), and, in the production Vercel build (`VERCEL_ENV=production`), applied files missing from disk. Anywhere else a missing file is only a warning, because a shared dev database can hold a migration from another unmerged branch. That includes `npm run migrate` run by hand against production, so read its warnings. Concurrent runs wait up to 60s for a lock; DDL waits at most 5s for a table lock.
 - **Database migrated by hand:** run `node scripts/migrate.js --baseline <NNN>` once, where `<NNN>` is the last migration already applied.
 - **Seed scripts** are not migrations and are run by hand (see below).
 
