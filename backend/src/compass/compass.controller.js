@@ -1,6 +1,5 @@
 import pool from '../db/db.js';
-import { journalMessage } from '../i18n/journalMessages.js';
-import { localeFromRequest } from '../i18n/locale.js';
+import { AppError, failsWith } from '../errors/AppError.js';
 import { getWeekBounds } from '../journalSummaries/summaryWeek.js';
 import {
   acceptSuggestion,
@@ -23,165 +22,114 @@ const idParam = (req) => {
   return UUID_RE.test(raw) ? raw : null;
 };
 
-const contentError = (locale, messageKey) =>
-  journalMessage(locale, messageKey, { max: COMPASS_LIMITS.chars });
-
-const fullMessage = (locale, kind) =>
-  journalMessage(locale, kind === 'goal' ? 'compassGoalsFull' : 'compassMemoriesFull');
-
-const itemNotFound = (res, locale) =>
-  res.status(404).json({ message: journalMessage(locale, 'compassItemNotFound') });
-
-const suggestionNotFound = (res, locale) =>
-  res.status(404).json({ message: journalMessage(locale, 'compassSuggestionNotFound') });
-
-export const getCompass = async (req, res) => {
-  const locale = localeFromRequest(req);
-  const db = dbFor(req);
-  try {
-    const { weekStart } = getWeekBounds(new Date());
-    const [items, pendingSuggestionCount] = await Promise.all([
-      listCompassItems(req.user.id, db),
-      countPendingSuggestionsForWeek(req.user.id, weekStart, db),
-    ]);
-    return res.status(200).json({
-      goals: items.filter((item) => item.kind === 'goal'),
-      memories: items.filter((item) => item.kind === 'memory'),
-      limits: { ...COMPASS_LIMITS },
-      pendingSuggestionCount,
-    });
-  } catch (err) {
-    console.error('[compass GET]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'compassLoadFailed') });
+const contentFrom = (raw) => {
+  const parsed = parseCompassContent(raw);
+  if (!parsed.ok) {
+    throw new AppError(400, parsed.messageKey, { values: { max: COMPASS_LIMITS.chars } });
   }
+  return parsed.content;
 };
 
-export const postCompassItem = async (req, res) => {
-  const locale = localeFromRequest(req);
+const fullError = (kind) =>
+  new AppError(409, kind === 'goal' ? 'compassGoalsFull' : 'compassMemoriesFull', {
+    code: 'compass_full',
+  });
+
+const itemNotFound = () => new AppError(404, 'compassItemNotFound');
+
+const suggestionNotFound = () => new AppError(404, 'compassSuggestionNotFound');
+
+export const getCompass = failsWith('compassLoadFailed', async (req, res) => {
+  const db = dbFor(req);
+  const { weekStart } = getWeekBounds(new Date());
+  const [items, pendingSuggestionCount] = await Promise.all([
+    listCompassItems(req.user.id, db),
+    countPendingSuggestionsForWeek(req.user.id, weekStart, db),
+  ]);
+  return res.status(200).json({
+    goals: items.filter((item) => item.kind === 'goal'),
+    memories: items.filter((item) => item.kind === 'memory'),
+    limits: { ...COMPASS_LIMITS },
+    pendingSuggestionCount,
+  });
+});
+
+export const postCompassItem = failsWith('compassSaveFailed', async (req, res) => {
   const kind = req.body?.kind;
   if (!isCompassKind(kind)) {
-    return res.status(400).json({ message: journalMessage(locale, 'compassKindInvalid') });
+    throw new AppError(400, 'compassKindInvalid');
   }
-  const parsed = parseCompassContent(req.body?.content);
-  if (!parsed.ok) {
-    return res.status(400).json({ message: contentError(locale, parsed.messageKey) });
-  }
+  const content = contentFrom(req.body?.content);
 
-  try {
-    const item = await createCompassItem(
-      { userId: req.user.id, kind, content: parsed.content, limit: COMPASS_LIMITS[kind] },
-      dbFor(req),
-    );
-    if (!item) {
-      return res.status(409).json({ code: 'compass_full', message: fullMessage(locale, kind) });
-    }
-    return res.status(201).json({ item });
-  } catch (err) {
-    console.error('[compass POST item]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'compassSaveFailed') });
+  const item = await createCompassItem(
+    { userId: req.user.id, kind, content, limit: COMPASS_LIMITS[kind] },
+    dbFor(req),
+  );
+  if (!item) {
+    throw fullError(kind);
   }
-};
+  return res.status(201).json({ item });
+});
 
-export const patchCompassItem = async (req, res) => {
-  const locale = localeFromRequest(req);
+export const patchCompassItem = failsWith('compassSaveFailed', async (req, res) => {
   const itemId = idParam(req);
-  if (!itemId) return itemNotFound(res, locale);
+  if (!itemId) throw itemNotFound();
 
-  const parsed = parseCompassContent(req.body?.content);
-  if (!parsed.ok) {
-    return res.status(400).json({ message: contentError(locale, parsed.messageKey) });
-  }
+  const content = contentFrom(req.body?.content);
 
-  try {
-    const item = await updateCompassItem(
-      { userId: req.user.id, itemId, content: parsed.content },
-      dbFor(req),
-    );
-    if (!item) return itemNotFound(res, locale);
-    return res.status(200).json({ item });
-  } catch (err) {
-    console.error('[compass PATCH item]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'compassSaveFailed') });
-  }
-};
+  const item = await updateCompassItem(
+    { userId: req.user.id, itemId, content },
+    dbFor(req),
+  );
+  if (!item) throw itemNotFound();
+  return res.status(200).json({ item });
+});
 
-export const deleteCompassItemForUser = async (req, res) => {
-  const locale = localeFromRequest(req);
+export const deleteCompassItemForUser = failsWith('compassDeleteFailed', async (req, res) => {
   const itemId = idParam(req);
-  if (!itemId) return itemNotFound(res, locale);
+  if (!itemId) throw itemNotFound();
 
-  try {
-    const deletedId = await deleteCompassItem({ userId: req.user.id, itemId }, dbFor(req));
-    if (!deletedId) return itemNotFound(res, locale);
-    return res.status(204).send();
-  } catch (err) {
-    console.error('[compass DELETE item]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'compassDeleteFailed') });
-  }
-};
+  const deletedId = await deleteCompassItem({ userId: req.user.id, itemId }, dbFor(req));
+  if (!deletedId) throw itemNotFound();
+  return res.status(204).send();
+});
 
-export const acceptCompassSuggestion = async (req, res) => {
-  const locale = localeFromRequest(req);
+export const acceptCompassSuggestion = failsWith('compassSuggestionFailed', async (req, res) => {
   const suggestionId = idParam(req);
-  if (!suggestionId) return suggestionNotFound(res, locale);
+  if (!suggestionId) throw suggestionNotFound();
 
   const rawContent = req.body?.content;
-  let content;
-  if (rawContent !== undefined && rawContent !== null) {
-    const parsed = parseCompassContent(rawContent);
-    if (!parsed.ok) {
-      return res.status(400).json({ message: contentError(locale, parsed.messageKey) });
-    }
-    content = parsed.content;
-  }
+  const content =
+    rawContent === undefined || rawContent === null ? undefined : contentFrom(rawContent);
 
-  try {
-    const result = await acceptSuggestion(
-      { userId: req.user.id, suggestionId, content, limits: COMPASS_LIMITS },
-      dbFor(req),
-    );
-    if (result.error === 'not_found') return suggestionNotFound(res, locale);
-    if (result.error === 'content_not_allowed') {
-      return res.status(400).json({
-        message: journalMessage(locale, 'compassSuggestionContentNotAllowed'),
-      });
-    }
-    if (result.error === 'stale') {
-      return res.status(409).json({
-        code: 'compass_suggestion_stale',
-        message: journalMessage(locale, 'compassSuggestionStale'),
-      });
-    }
-    if (result.error === 'full') {
-      return res.status(409).json({
-        code: 'compass_full',
-        message: fullMessage(locale, result.kind),
-      });
-    }
-    if (result.removedItemId) {
-      return res.status(200).json({ removedItemId: result.removedItemId });
-    }
-    return res.status(200).json({ item: result.item });
-  } catch (err) {
-    console.error('[compass POST accept]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'compassSuggestionFailed') });
+  const result = await acceptSuggestion(
+    { userId: req.user.id, suggestionId, content, limits: COMPASS_LIMITS },
+    dbFor(req),
+  );
+  if (result.error === 'not_found') throw suggestionNotFound();
+  if (result.error === 'content_not_allowed') {
+    throw new AppError(400, 'compassSuggestionContentNotAllowed');
   }
-};
+  if (result.error === 'stale') {
+    throw new AppError(409, 'compassSuggestionStale');
+  }
+  if (result.error === 'full') {
+    throw fullError(result.kind);
+  }
+  if (result.removedItemId) {
+    return res.status(200).json({ removedItemId: result.removedItemId });
+  }
+  return res.status(200).json({ item: result.item });
+});
 
-export const dismissCompassSuggestion = async (req, res) => {
-  const locale = localeFromRequest(req);
+export const dismissCompassSuggestion = failsWith('compassSuggestionFailed', async (req, res) => {
   const suggestionId = idParam(req);
-  if (!suggestionId) return suggestionNotFound(res, locale);
+  if (!suggestionId) throw suggestionNotFound();
 
-  try {
-    const dismissedId = await dismissSuggestion(
-      { userId: req.user.id, suggestionId },
-      dbFor(req),
-    );
-    if (!dismissedId) return suggestionNotFound(res, locale);
-    return res.status(204).send();
-  } catch (err) {
-    console.error('[compass POST dismiss]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'compassSuggestionFailed') });
-  }
-};
+  const dismissedId = await dismissSuggestion(
+    { userId: req.user.id, suggestionId },
+    dbFor(req),
+  );
+  if (!dismissedId) throw suggestionNotFound();
+  return res.status(204).send();
+});

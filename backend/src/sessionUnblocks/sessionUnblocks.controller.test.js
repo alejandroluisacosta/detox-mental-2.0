@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { runHandler } from '../errors/runHandler.testHelper.js';
 import { postSessionUnblock } from './sessionUnblocks.controller.js';
 import { hashToken } from '../auth/token.js';
 
@@ -55,7 +56,7 @@ test('rejects a wrong code and does not unblock the session', async () => {
   const req = { user: { id: 'user-1' }, body: { sessionId: 4, code: 'WRONGCODE' }, db };
   const res = mockRes();
 
-  await postSessionUnblock(req, res);
+  await runHandler(postSessionUnblock, req, res);
 
   assert.equal(res.statusCode, 403);
   assert.equal(db._unblocked.length, 0);
@@ -66,7 +67,7 @@ test('rejects a request with no code at all', async () => {
   const req = { user: { id: 'user-1' }, body: { sessionId: 4 }, db };
   const res = mockRes();
 
-  await postSessionUnblock(req, res);
+  await runHandler(postSessionUnblock, req, res);
 
   assert.equal(res.statusCode, 403);
   assert.equal(db._unblocked.length, 0);
@@ -77,7 +78,7 @@ test('rejects any code when the session has no configured code', async () => {
   const req = { user: { id: 'user-1' }, body: { sessionId: 4, code: 'ANYTHING' }, db };
   const res = mockRes();
 
-  await postSessionUnblock(req, res);
+  await runHandler(postSessionUnblock, req, res);
 
   assert.equal(res.statusCode, 403);
   assert.equal(db._unblocked.length, 0);
@@ -88,7 +89,7 @@ test('accepts the correct code and records the unblock for that user', async () 
   const req = { user: { id: 'user-1' }, body: { sessionId: 4, code: 'XAATZP' }, db };
   const res = mockRes();
 
-  await postSessionUnblock(req, res);
+  await runHandler(postSessionUnblock, req, res);
 
   assert.equal(res.statusCode, 201);
   assert.deepEqual(db._unblocked, [{ userId: 'user-1', sessionId: 4 }]);

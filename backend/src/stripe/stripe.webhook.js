@@ -1,5 +1,6 @@
 import Stripe from 'stripe';
 import { findUserById } from '../auth/auth.service.js';
+import { AppError } from '../errors/AppError.js';
 import {
   findUserByStripeCustomerId,
   updateUserPaidStatus,
@@ -32,8 +33,7 @@ export function createHandleWebhook({
         process.env.STRIPE_WEBHOOK_SECRET,
       );
     } catch (err) {
-      console.error('[stripe/webhook] signature verification failed:', err.message);
-      return res.status(400).json({ message: `Webhook error: ${err.message}` });
+      throw new AppError(400, 'webhookSignatureInvalid', { cause: err });
     }
 
     if (event.type === 'checkout.session.completed') {
@@ -48,8 +48,9 @@ export function createHandleWebhook({
       }
 
       if (!user) {
-        console.error('[stripe/webhook] no user found for session:', session.id);
-        return res.status(400).json({ message: 'User not found.' });
+        throw new AppError(400, 'webhookUserNotFound', {
+          cause: new Error(`No user found for checkout session ${session.id}`),
+        });
       }
 
       await grantPaid(user.id, session.payment_intent);

@@ -22,6 +22,7 @@ import {
 import {
   generateWeeklySummaryContent,
   generateWeeklySummaryRevision,
+  generationFailure,
 } from './journalSummaries.generation.js';
 import { parseRevisionComments } from './parseRevisionComments.js';
 import pool from '../db/db.js';
@@ -31,7 +32,8 @@ import {
   listPendingSuggestionsForSummary,
   replacePendingSuggestions,
 } from '../compass/compass.service.js';
-import { journalMessage } from '../i18n/journalMessages.js';
+import { AppError, failsWith } from '../errors/AppError.js';
+import { logError } from '../errors/logError.js';
 import { localeFromRequest } from '../i18n/locale.js';
 
 const dbFor = (req) => req.db ?? pool;
@@ -40,47 +42,28 @@ const dbFor = (req) => req.db ?? pool;
  * Store the new suggestions in place of the summary's pending ones.
  * The summary is already saved, so a failure here is logged, not surfaced.
  */
-const saveCompassSuggestions = async (userId, summaryId, suggestions, db) => {
+const saveCompassSuggestions = async (req, summaryId, suggestions, db) => {
   try {
     return await replacePendingSuggestions(
-      { userId, summaryId, suggestions: suggestions ?? [] },
+      { userId: req.user.id, summaryId, suggestions: suggestions ?? [] },
       db,
     );
   } catch (err) {
-    console.error('[journal-summaries compass save]', err);
+    logError(req, 'compass_suggestions_save_failed', err);
     return [];
   }
 };
 
-const quotaExhausted = (locale) => ({
-  message: journalMessage(locale, 'summaryQuotaExhausted'),
-});
+const quotaExhausted = () => new AppError(429, 'summaryQuotaExhausted');
 
-const feedbackExhausted = (locale) => ({
-  code: 'summary_feedback_exhausted',
-  message: journalMessage(locale, 'summaryFeedbackExhausted'),
-});
+const feedbackExhausted = () => new AppError(429, 'summaryFeedbackExhausted');
 
-const rateLimited = (locale) => ({
-  code: 'summary_rate_limited',
-  message: journalMessage(locale, 'summaryTryLater'),
-});
+const rateLimited = () =>
+  new AppError(429, 'summaryTryLater', { code: 'summary_rate_limited' });
 
-const sendGenerationFailure = (res, locale, genErr) => {
-  if (genErr.code === 'missing_hf_token') {
-    return res.status(503).json({
-      message: journalMessage(locale, 'summaryServiceUnconfigured'),
-    });
-  }
-  if (genErr.code === 'summary_timeout') {
-    return res.status(504).json({
-      code: 'summary_timeout',
-      message: journalMessage(locale, 'summaryTimeout'),
-    });
-  }
-  return res.status(502).json({
-    message: journalMessage(locale, 'summaryGenerateFailed'),
-  });
+const FAILURE_KEYS = {
+  unconfiguredKey: 'summaryServiceUnconfigured',
+  failedKey: 'summaryGenerateFailed',
 };
 
 const displayRange = (summary, range) => {
@@ -124,227 +107,198 @@ const buildCurrentPayload = async (userId, now = new Date(), db = pool) => {
   };
 };
 
-export const getCurrentJournalSummary = async (req, res) => {
-  const locale = localeFromRequest(req);
-  try {
-    const payload = await buildCurrentPayload(req.user.id, new Date(), dbFor(req));
-    return res.status(200).json(payload);
-  } catch (err) {
-    console.error('[journal-summaries GET current]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'summaryLoadFailed') });
-  }
-};
+export const getCurrentJournalSummary = failsWith('summaryLoadFailed', async (req, res) => {
+  const payload = await buildCurrentPayload(req.user.id, new Date(), dbFor(req));
+  return res.status(200).json(payload);
+});
 
-export const postCurrentJournalSummary = async (req, res) => {
+export const postCurrentJournalSummary = failsWith('summaryCreateFailed', async (req, res) => {
   const locale = localeFromRequest(req);
   const db = dbFor(req);
+  const now = new Date();
+  const quotaWeek = getWeekBounds(now);
+  const range = getRollingEntryRange(now);
+
+  const existing = await getWeeklySummaryForUser(
+    req.user.id,
+    quotaWeek.weekStart,
+    db,
+  );
+  if ((existing?.generationCount ?? 0) >= SUMMARY_GENERATIONS_PER_WEEK) {
+    throw quotaExhausted();
+  }
+
+  const recentAttempts = await countRecentGenerateAttempts(req.user.id, now, db);
+  if (recentAttempts >= MAX_GENERATE_ATTEMPTS_IN_WINDOW) {
+    throw rateLimited();
+  }
+
+  const entries = await listJournalEntriesInRange(
+    req.user.id,
+    range.periodStart,
+    range.periodEnd,
+    db,
+  );
+
+  if (entries.length < MIN_ENTRIES_FOR_SUMMARY) {
+    throw new AppError(422, 'needEntries', {
+      values: { minEntries: MIN_ENTRIES_FOR_SUMMARY },
+    });
+  }
+
+  await recordGenerateAttempt(req.user.id, db);
+  const compass = await loadCompassContext(req.user.id, now, db);
+
+  const abort = new AbortController();
+  const onClose = () => abort.abort();
+  req.on('close', onClose);
+
+  let generated;
   try {
-    const now = new Date();
-    const quotaWeek = getWeekBounds(now);
-    const range = getRollingEntryRange(now);
-
-    const existing = await getWeeklySummaryForUser(
-      req.user.id,
-      quotaWeek.weekStart,
-      db,
-    );
-    if ((existing?.generationCount ?? 0) >= SUMMARY_GENERATIONS_PER_WEEK) {
-      return res.status(429).json(quotaExhausted(locale));
-    }
-
-    const recentAttempts = await countRecentGenerateAttempts(req.user.id, now, db);
-    if (recentAttempts >= MAX_GENERATE_ATTEMPTS_IN_WINDOW) {
-      return res.status(429).json(rateLimited(locale));
-    }
-
-    const entries = await listJournalEntriesInRange(
-      req.user.id,
-      range.periodStart,
-      range.periodEnd,
-      db,
-    );
-
-    if (entries.length < MIN_ENTRIES_FOR_SUMMARY) {
-      return res.status(422).json({
-        message: journalMessage(locale, 'needEntries', {
-          minEntries: MIN_ENTRIES_FOR_SUMMARY,
-        }),
-        entryCount: entries.length,
-        minEntries: MIN_ENTRIES_FOR_SUMMARY,
-      });
-    }
-
-    await recordGenerateAttempt(req.user.id, db);
-    const compass = await loadCompassContext(req.user.id, now, db);
-
-    const abort = new AbortController();
-    const onClose = () => abort.abort();
-    req.on('close', onClose);
-
-    let generated;
-    try {
-      generated = await generateWeeklySummaryContent({
-        entries,
-        weekStart: range.rangeStart,
-        weekEnd: range.rangeEnd,
-        locale,
-        signal: abort.signal,
-        compass,
-        complete: req.summaryCompletion,
-      });
-    } catch (genErr) {
-      console.error('[journal-summaries POST generate]', genErr);
-      return sendGenerationFailure(res, locale, genErr);
-    } finally {
-      req.removeListener('close', onClose);
-    }
-
-    const summary = await upsertWeeklySummary({
-      userId: req.user.id,
-      weekStart: quotaWeek.weekStart,
-      weekEnd: quotaWeek.weekEnd,
-      periodStart: range.periodStart,
-      periodEnd: range.periodEnd,
-      summaryText: generated.summaryText,
-      mainTopics: generated.mainTopics,
-      bestQuote: generated.bestQuote,
-      bestQuoteEntryId: generated.bestQuoteEntryId,
-      socraticText: generated.socraticText,
-      machiavelliText: generated.machiavelliText,
-      entryCount: entries.length,
-      modelId: generated.modelId,
-      locale,
-      limit: SUMMARY_GENERATIONS_PER_WEEK,
-    }, db);
-
-    if (!summary) {
-      return res.status(429).json(quotaExhausted(locale));
-    }
-
-    const compassSuggestions = await saveCompassSuggestions(
-      req.user.id,
-      summary.id,
-      generated.compassSuggestions,
-      db,
-    );
-
-    return res.status(201).json({
-      summary,
+    generated = await generateWeeklySummaryContent({
+      entries,
       weekStart: range.rangeStart,
       weekEnd: range.rangeEnd,
-      compassSuggestions,
+      locale,
+      signal: abort.signal,
+      compass,
+      complete: req.summaryCompletion,
     });
-  } catch (err) {
-    console.error('[journal-summaries POST current]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'summaryCreateFailed') });
+  } catch (genErr) {
+    throw generationFailure(genErr, FAILURE_KEYS);
+  } finally {
+    req.removeListener('close', onClose);
   }
-};
 
-export const postCurrentJournalSummaryRevision = async (req, res) => {
+  const summary = await upsertWeeklySummary({
+    userId: req.user.id,
+    weekStart: quotaWeek.weekStart,
+    weekEnd: quotaWeek.weekEnd,
+    periodStart: range.periodStart,
+    periodEnd: range.periodEnd,
+    summaryText: generated.summaryText,
+    mainTopics: generated.mainTopics,
+    bestQuote: generated.bestQuote,
+    bestQuoteEntryId: generated.bestQuoteEntryId,
+    socraticText: generated.socraticText,
+    machiavelliText: generated.machiavelliText,
+    entryCount: entries.length,
+    modelId: generated.modelId,
+    locale,
+    limit: SUMMARY_GENERATIONS_PER_WEEK,
+  }, db);
+
+  if (!summary) {
+    throw quotaExhausted();
+  }
+
+  const compassSuggestions = await saveCompassSuggestions(
+    req,
+    summary.id,
+    generated.compassSuggestions,
+    db,
+  );
+
+  return res.status(201).json({
+    summary,
+    weekStart: range.rangeStart,
+    weekEnd: range.rangeEnd,
+    compassSuggestions,
+  });
+});
+
+export const postCurrentJournalSummaryRevision = failsWith('summaryReviseFailed', async (req, res) => {
   const locale = localeFromRequest(req);
   const db = dbFor(req);
+  const now = new Date();
+  const quotaWeek = getWeekBounds(now);
+  const range = getRollingEntryRange(now);
+
+  const existing = await getWeeklySummaryForUser(
+    req.user.id,
+    quotaWeek.weekStart,
+    db,
+  );
+  if (!existing) {
+    throw new AppError(404, 'summaryNotFound');
+  }
+  if (existing.feedbackCount >= 1) {
+    throw feedbackExhausted();
+  }
+
+  const parsedComments = parseRevisionComments(req.body?.comments);
+  if (!parsedComments.ok) {
+    throw new AppError(400, 'summaryInvalidComments', { code: parsedComments.error });
+  }
+
+  const recentAttempts = await countRecentReviseAttempts(req.user.id, now, db);
+  if (recentAttempts >= MAX_REVISE_ATTEMPTS_IN_WINDOW) {
+    throw rateLimited();
+  }
+
+  const entries = await listJournalEntriesInRange(
+    req.user.id,
+    range.periodStart,
+    range.periodEnd,
+    db,
+  );
+
+  await recordReviseAttempt(req.user.id, db);
+  const compass = await loadCompassContext(req.user.id, now, db);
+
+  const abort = new AbortController();
+  const onClose = () => abort.abort();
+  req.on('close', onClose);
+
+  let generated;
   try {
-    const now = new Date();
-    const quotaWeek = getWeekBounds(now);
-    const range = getRollingEntryRange(now);
-
-    const existing = await getWeeklySummaryForUser(
-      req.user.id,
-      quotaWeek.weekStart,
-      db,
-    );
-    if (!existing) {
-      return res.status(404).json({
-        message: journalMessage(locale, 'summaryNotFound'),
-      });
-    }
-    if (existing.feedbackCount >= 1) {
-      return res.status(429).json(feedbackExhausted(locale));
-    }
-
-    const parsedComments = parseRevisionComments(req.body?.comments);
-    if (!parsedComments.ok) {
-      return res.status(400).json({
-        code: parsedComments.error,
-        message: journalMessage(locale, 'summaryInvalidComments'),
-      });
-    }
-
-    const recentAttempts = await countRecentReviseAttempts(req.user.id, now, db);
-    if (recentAttempts >= MAX_REVISE_ATTEMPTS_IN_WINDOW) {
-      return res.status(429).json(rateLimited(locale));
-    }
-
-    const entries = await listJournalEntriesInRange(
-      req.user.id,
-      range.periodStart,
-      range.periodEnd,
-      db,
-    );
-
-    await recordReviseAttempt(req.user.id, db);
-    const compass = await loadCompassContext(req.user.id, now, db);
-
-    const abort = new AbortController();
-    const onClose = () => abort.abort();
-    req.on('close', onClose);
-
-    let generated;
-    try {
-      generated = await generateWeeklySummaryRevision({
-        entries,
-        weekStart: range.rangeStart,
-        weekEnd: range.rangeEnd,
-        locale,
-        generationCount: existing.generationCount,
-        previousSummary: existing,
-        comments: parsedComments.value,
-        signal: abort.signal,
-        compass,
-        complete: req.summaryCompletion,
-      });
-    } catch (genErr) {
-      console.error('[journal-summaries POST revise]', genErr);
-      return sendGenerationFailure(res, locale, genErr);
-    } finally {
-      req.removeListener('close', onClose);
-    }
-
-    const summary = await reviseWeeklySummary({
-      userId: req.user.id,
-      weekStart: quotaWeek.weekStart,
-      summaryText: generated.summaryText,
-      mainTopics: generated.mainTopics,
-      bestQuote: generated.bestQuote,
-      bestQuoteEntryId: generated.bestQuoteEntryId,
-      socraticText: generated.socraticText,
-      machiavelliText: generated.machiavelliText,
-      entryCount: entries.length,
-      modelId: generated.modelId,
-      locale,
-    }, db);
-
-    if (!summary) {
-      return res.status(429).json(feedbackExhausted(locale));
-    }
-
-    const compassSuggestions = await saveCompassSuggestions(
-      req.user.id,
-      summary.id,
-      generated.compassSuggestions,
-      db,
-    );
-
-    return res.status(201).json({
-      summary,
+    generated = await generateWeeklySummaryRevision({
+      entries,
       weekStart: range.rangeStart,
       weekEnd: range.rangeEnd,
-      compassSuggestions,
+      locale,
+      generationCount: existing.generationCount,
+      previousSummary: existing,
+      comments: parsedComments.value,
+      signal: abort.signal,
+      compass,
+      complete: req.summaryCompletion,
     });
-  } catch (err) {
-    console.error('[journal-summaries POST revise]', err);
-    return res.status(500).json({
-      message: journalMessage(locale, 'summaryReviseFailed'),
-    });
+  } catch (genErr) {
+    throw generationFailure(genErr, FAILURE_KEYS);
+  } finally {
+    req.removeListener('close', onClose);
   }
-};
+
+  const summary = await reviseWeeklySummary({
+    userId: req.user.id,
+    weekStart: quotaWeek.weekStart,
+    summaryText: generated.summaryText,
+    mainTopics: generated.mainTopics,
+    bestQuote: generated.bestQuote,
+    bestQuoteEntryId: generated.bestQuoteEntryId,
+    socraticText: generated.socraticText,
+    machiavelliText: generated.machiavelliText,
+    entryCount: entries.length,
+    modelId: generated.modelId,
+    locale,
+  }, db);
+
+  if (!summary) {
+    throw feedbackExhausted();
+  }
+
+  const compassSuggestions = await saveCompassSuggestions(
+    req,
+    summary.id,
+    generated.compassSuggestions,
+    db,
+  );
+
+  return res.status(201).json({
+    summary,
+    weekStart: range.rangeStart,
+    weekEnd: range.rangeEnd,
+    compassSuggestions,
+  });
+});

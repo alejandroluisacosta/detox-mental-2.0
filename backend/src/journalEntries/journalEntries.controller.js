@@ -9,8 +9,7 @@ import {
 } from './journalEntries.service.js';
 import pool from '../db/db.js';
 import { listCustomTopicsForUser } from '../journalTopics/journalTopics.service.js';
-import { journalMessage } from '../i18n/journalMessages.js';
-import { localeFromRequest } from '../i18n/locale.js';
+import { AppError, failsWith } from '../errors/AppError.js';
 import {
   memoryLookupDates,
   parseIsoDate,
@@ -40,20 +39,17 @@ const MAX_TOPICS = 3;
 // Bounds storage and the text each weekly summary sends to the model.
 export const MAX_ENTRY_CHARS = 10000;
 
-const parseTopics = async (raw, locale, userId, db) => {
+const parseTopics = async (raw, userId, db) => {
   if (raw === undefined || raw === null) {
-    return { ok: true, topics: [] };
+    return [];
   }
 
   if (!Array.isArray(raw)) {
-    return { ok: false, message: journalMessage(locale, 'topicsMustBeList') };
+    throw new AppError(400, 'topicsMustBeList');
   }
 
   if (raw.length > MAX_TOPICS) {
-    return {
-      ok: false,
-      message: journalMessage(locale, 'tooManyTopics', { max: MAX_TOPICS }),
-    };
+    throw new AppError(400, 'tooManyTopics', { values: { max: MAX_TOPICS } });
   }
 
   const custom = await listCustomTopicsForUser(userId, db);
@@ -65,35 +61,35 @@ const parseTopics = async (raw, locale, userId, db) => {
   const topics = [];
   for (const item of raw) {
     if (typeof item !== 'string' || !allowed.has(item)) {
-      return { ok: false, message: journalMessage(locale, 'invalidTopic') };
+      throw new AppError(400, 'invalidTopic');
     }
     if (topics.includes(item)) {
-      return { ok: false, message: journalMessage(locale, 'duplicateTopic') };
+      throw new AppError(400, 'duplicateTopic');
     }
     topics.push(item);
   }
 
   if (topics.includes('books') && topics.includes('podcasts')) {
-    return { ok: false, message: journalMessage(locale, 'sourceTopicsConflict') };
+    throw new AppError(400, 'sourceTopicsConflict');
   }
 
-  return { ok: true, topics };
+  return topics;
 };
 
-const parseSource = (raw, topics, locale) => {
-  if (raw === undefined || raw === null) return { ok: true, source: null };
+const parseSource = (raw, topics) => {
+  if (raw === undefined || raw === null) return null;
 
   const kind = sourceKindOfTopics(topics);
   if (!kind) {
-    return { ok: false, message: journalMessage(locale, 'sourceNeedsTopic') };
+    throw new AppError(400, 'sourceNeedsTopic');
   }
   if (typeof raw !== 'object' || Array.isArray(raw)) {
-    return { ok: false, message: journalMessage(locale, 'sourceInvalid') };
+    throw new AppError(400, 'sourceInvalid');
   }
   const fields = Object.keys(SOURCE_KINDS[kind].columns);
   const foreign = Object.keys(MAX_SOURCE_CHARS).filter((field) => !fields.includes(field));
   if (foreign.some((field) => raw[field] !== undefined && raw[field] !== null)) {
-    return { ok: false, message: journalMessage(locale, 'sourceInvalid') };
+    throw new AppError(400, 'sourceInvalid');
   }
 
   const values = {};
@@ -101,155 +97,100 @@ const parseSource = (raw, topics, locale) => {
     const max = MAX_SOURCE_CHARS[field];
     const value = raw[field];
     if (value !== undefined && value !== null && typeof value !== 'string') {
-      return { ok: false, message: journalMessage(locale, 'sourceInvalid') };
+      throw new AppError(400, 'sourceInvalid');
     }
     const trimmed = (value ?? '').trim();
     if (trimmed.length > max) {
-      return { ok: false, message: journalMessage(locale, 'sourceFieldTooLong', { max }) };
+      throw new AppError(400, 'sourceFieldTooLong', { values: { max } });
     }
     values[field] = trimmed || null;
   }
 
   if (Object.values(values).every((value) => value === null)) {
-    return { ok: true, source: null };
+    return null;
   }
 
-  return { ok: true, source: { kind, ...values } };
+  return { kind, ...values };
 };
 
-export const getJournalEntries = async (req, res) => {
-  const locale = localeFromRequest(req);
+export const getJournalEntries = failsWith('entriesLoadFailed', async (req, res) => {
   const rawTopic = req.query?.topic;
   let filter = null;
 
   if (rawTopic !== undefined) {
     if (typeof rawTopic !== 'string' || rawTopic !== 'meditations') {
-      return res.status(400).json({ message: journalMessage(locale, 'invalidTopic') });
+      throw new AppError(400, 'invalidTopic');
     }
     filter = { topic: 'meditations' };
   }
 
-  try {
-    const db = req.db ?? pool;
-    const entries = await listJournalEntriesForUser(req.user.id, db, filter);
-    return res.status(200).json({ entries });
-  } catch (err) {
-    console.error('[journal-entries GET]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'entriesLoadFailed') });
-  }
-};
+  const db = req.db ?? pool;
+  const entries = await listJournalEntriesForUser(req.user.id, db, filter);
+  return res.status(200).json({ entries });
+});
 
-export const postJournalEntry = async (req, res) => {
-  const locale = localeFromRequest(req);
+export const postJournalEntry = failsWith('saveFailed', async (req, res) => {
   const raw = req.body?.content;
   const content = typeof raw === 'string' ? raw.trim() : '';
 
   if (!content) {
-    return res.status(400).json({ message: journalMessage(locale, 'emptyContent') });
+    throw new AppError(400, 'emptyContent');
   }
 
   if (content.length > MAX_ENTRY_CHARS) {
-    return res.status(400).json({
-      message: journalMessage(locale, 'contentTooLong', { max: MAX_ENTRY_CHARS }),
-    });
+    throw new AppError(400, 'contentTooLong', { values: { max: MAX_ENTRY_CHARS } });
   }
 
-  try {
-    const db = req.db ?? pool;
-    const parsedTopics = await parseTopics(req.body?.topics, locale, req.user.id, db);
-    if (!parsedTopics.ok) {
-      return res.status(400).json({ message: parsedTopics.message });
-    }
+  const db = req.db ?? pool;
+  const topics = await parseTopics(req.body?.topics, req.user.id, db);
+  const source = parseSource(req.body?.source, topics);
+  const entry = await createJournalEntry(req.user.id, content, topics, db, source);
+  return res.status(201).json({ entry });
+});
 
-    const parsedSource = parseSource(req.body?.source, parsedTopics.topics, locale);
-    if (!parsedSource.ok) {
-      return res.status(400).json({ message: parsedSource.message });
-    }
-
-    const entry = await createJournalEntry(
-      req.user.id,
-      content,
-      parsedTopics.topics,
-      db,
-      parsedSource.source,
-    );
-    return res.status(201).json({ entry });
-  } catch (err) {
-    console.error('[journal-entries POST]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'saveFailed') });
-  }
-};
-
-export const deleteJournalEntry = async (req, res) => {
-  const locale = localeFromRequest(req);
+export const deleteJournalEntry = failsWith('deleteFailed', async (req, res) => {
   const entryId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
 
   if (!entryId) {
-    return res.status(400).json({ message: journalMessage(locale, 'invalidEntryId') });
+    throw new AppError(400, 'invalidEntryId');
   }
 
-  try {
-    const deletedId = await deleteJournalEntryForUser(req.user.id, entryId, req.db ?? pool);
-    if (!deletedId) {
-      return res.status(404).json({ message: journalMessage(locale, 'entryNotFound') });
-    }
-    return res.status(204).send();
-  } catch (err) {
-    console.error('[journal-entries DELETE]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'deleteFailed') });
+  const deletedId = await deleteJournalEntryForUser(req.user.id, entryId, req.db ?? pool);
+  if (!deletedId) {
+    throw new AppError(404, 'entryNotFound');
   }
-};
+  return res.status(204).send();
+});
 
-export const patchJournalEntryTopics = async (req, res) => {
-  const locale = localeFromRequest(req);
+export const patchJournalEntryTopics = failsWith('topicsUpdateFailed', async (req, res) => {
   const entryId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
 
   if (!entryId) {
-    return res.status(400).json({ message: journalMessage(locale, 'invalidEntryId') });
+    throw new AppError(400, 'invalidEntryId');
   }
 
   if (!Object.hasOwn(req.body ?? {}, 'topics')) {
-    return res.status(400).json({ message: journalMessage(locale, 'topicsMustBeList') });
+    throw new AppError(400, 'topicsMustBeList');
   }
 
-  try {
-    const db = req.db ?? pool;
-    const parsedTopics = await parseTopics(req.body.topics, locale, req.user.id, db);
-    if (!parsedTopics.ok) {
-      return res.status(400).json({ message: parsedTopics.message });
-    }
-
-    const entry = await updateJournalEntryTopicsForUser(
-      req.user.id,
-      entryId,
-      parsedTopics.topics,
-      db,
-    );
-    if (!entry) {
-      return res.status(404).json({ message: journalMessage(locale, 'entryNotFound') });
-    }
-    return res.status(200).json({ entry });
-  } catch (err) {
-    console.error('[journal-entries PATCH]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'topicsUpdateFailed') });
+  const db = req.db ?? pool;
+  const topics = await parseTopics(req.body.topics, req.user.id, db);
+  const entry = await updateJournalEntryTopicsForUser(req.user.id, entryId, topics, db);
+  if (!entry) {
+    throw new AppError(404, 'entryNotFound');
   }
-};
+  return res.status(200).json({ entry });
+});
 
-export const getSavedSources = async (req, res) => {
-  const locale = localeFromRequest(req);
+export const getSavedSources = failsWith('sourcesLoadFailed', async (req, res) => {
   const kind = req.query?.kind;
   if (!Object.keys(SOURCE_KINDS).includes(kind)) {
-    return res.status(400).json({ message: journalMessage(locale, 'sourceKindInvalid') });
+    throw new AppError(400, 'sourceKindInvalid');
   }
 
-  try {
-    const sources = await listSavedSourcesForUser(req.user.id, kind, req.db ?? pool);
-    return res.status(200).json({ sources });
-  } catch (err) {
-    console.error('[journal-sources GET]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'sourcesLoadFailed') });
-  }
-};
+  const sources = await listSavedSourcesForUser(req.user.id, kind, req.db ?? pool);
+  return res.status(200).json({ sources });
+});
 
 /**
  * Picks "today" as a UTC date. Outside production `?date=YYYY-MM-DD` overrides
@@ -265,26 +206,20 @@ const memoryToday = (req) => {
   return today ? { ok: true, today } : { ok: false };
 };
 
-export const getJournalMemory = async (req, res) => {
-  const locale = localeFromRequest(req);
+export const getJournalMemory = failsWith('memoryLoadFailed', async (req, res) => {
   const resolved = memoryToday(req);
   if (!resolved.ok) {
-    return res.status(400).json({ message: journalMessage(locale, 'memoryDateInvalid') });
+    throw new AppError(400, 'memoryDateInvalid');
   }
 
   const { today } = resolved;
   const db = req.db ?? pool;
-  try {
-    for (const { horizon, date } of memoryLookupDates(today)) {
-      const { start, end } = utcDayWindow(date);
-      const entries = await listJournalEntriesInWindowForUser(req.user.id, start, end, db);
-      if (entries.length > 0) {
-        return res.status(200).json({ today, memory: { horizon, date, entries } });
-      }
+  for (const { horizon, date } of memoryLookupDates(today)) {
+    const { start, end } = utcDayWindow(date);
+    const entries = await listJournalEntriesInWindowForUser(req.user.id, start, end, db);
+    if (entries.length > 0) {
+      return res.status(200).json({ today, memory: { horizon, date, entries } });
     }
-    return res.status(200).json({ today, memory: null });
-  } catch (err) {
-    console.error('[journal-memory GET]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'memoryLoadFailed') });
   }
-};
+  return res.status(200).json({ today, memory: null });
+});

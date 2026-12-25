@@ -10,6 +10,8 @@ import { recommendationHandler } from "./handlers/recommendationHandler.js";
 import pool from "../db/db.js";
 import { allowChatLlmCall } from "../rateLimit/limits.js";
 import { clientIp } from "../rateLimit/clientIp.js";
+import { AppError } from "../errors/AppError.js";
+import { logError, withoutMessage } from "../errors/logError.js";
 
 export { FALLBACK_CHALLENGE } from "./handlers/pqaChallengeHandler.js";
 
@@ -62,6 +64,8 @@ export const chatController = async ({
       message,
       chipId,
       allowLlmCall,
+    }).catch((err) => {
+      throw new AppError(500, "internalError", { cause: withoutMessage(err) });
     });
     reply = lastResult.reply;
     safety++;
@@ -97,7 +101,7 @@ export const buildAllowLlmCall = (req) => async () => {
       db: req.db ?? pool,
     });
   } catch (err) {
-    console.error("[chat/rateLimit]", err);
+    logError(req, "chat_rate_limit_failed", err);
     return false;
   }
 };
@@ -106,26 +110,19 @@ export const buildAllowLlmCall = (req) => async () => {
  * Express middleware wrapper for backward compatibility.
  */
 export const chatControllerExpressMiddleware = async (req, res) => {
-  try {
-    const { message, sessionState, chipId } = req.body;
+  const { message, sessionState, chipId } = req.body;
 
-    if (chipId != null && typeof chipId !== "string") {
-      return res.status(400).json({ error: "chipId must be a string when provided." });
-    }
-
-    const result = await chatController({
-      message,
-      sessionState,
-      chipId,
-      client: req.llmClient,
-      allowLlmCall: buildAllowLlmCall(req),
-    });
-
-    return res.json(result);
-  } catch (err) {
-    console.error("CHAT ERROR:", err);
-    return res.status(500).json({
-      error: err.response?.data || err.message || "Internal error while processing chat.",
-    });
+  if (chipId != null && typeof chipId !== "string") {
+    throw new AppError(400, "chatChipIdInvalid");
   }
+
+  const result = await chatController({
+    message,
+    sessionState,
+    chipId,
+    client: req.llmClient,
+    allowLlmCall: buildAllowLlmCall(req),
+  });
+
+  return res.json(result);
 };

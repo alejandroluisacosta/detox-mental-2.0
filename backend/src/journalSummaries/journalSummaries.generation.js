@@ -10,6 +10,8 @@ import {
   parseSummaryOutput,
 } from './parseSummaryOutput.js';
 import { parseCompassSuggestions } from '../compass/parseCompassSuggestions.js';
+import { AppError } from '../errors/AppError.js';
+import { withoutMessage } from '../errors/logError.js';
 
 const DEFAULT_SUMMARY_MODEL = 'Qwen/Qwen3-235B-A22B-Instruct-2507';
 
@@ -69,6 +71,14 @@ const huggingFaceCompletion = async ({ messages, maxTokens, signal, modelId }) =
   }
 
   return response.choices?.[0]?.message?.content ?? '';
+};
+
+/** Maps a failed generation to the response each feature words its own way. */
+export const generationFailure = (err, { unconfiguredKey, failedKey }) => {
+  const cause = withoutMessage(err);
+  if (err?.code === 'missing_hf_token') return new AppError(503, unconfiguredKey, { cause });
+  if (err?.code === 'summary_timeout') return new AppError(504, 'summaryTimeout', { cause });
+  return new AppError(502, failedKey, { cause });
 };
 
 /** Suggestions never fail the summary: anything unexpected means none. */
