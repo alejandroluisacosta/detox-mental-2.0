@@ -122,10 +122,13 @@ export async function runMigrations({
     const missing = [...applied].filter((name) => !files.includes(name)).sort();
     if (missing.length > 0) {
       const problem = `Applied migration(s) missing from disk: ${missing.join(', ')}.`;
-      const advice = 'Was an applied file renamed or deleted? Restore it instead of re-running it under a new name.';
-      if (env.VERCEL_ENV === 'production') throw new Error(`${problem} ${advice}`);
+      if (env.VERCEL_ENV === 'production') {
+        throw new Error(
+          `${problem} Was an applied file renamed or deleted? Restore it instead of re-running it under a new name.`,
+        );
+      }
       // A shared dev database also holds migrations applied from other unmerged branches.
-      log(`Warning: ${problem} Expected if another unmerged branch applied them. Otherwise: ${advice}`);
+      log(`Warning: ${problem} Expected if another unmerged branch applied them. A renamed file runs again under its new name.`);
     }
 
     const pending = files.filter((name) => !applied.has(name));
