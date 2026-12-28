@@ -63,6 +63,7 @@ There is no root script runner. Run package scripts inside each package:
 
 - In `frontend/` and `backend/`: `npm run lint`, `npm run test`
 - In `frontend/` only: `npm run build`
+- At the root, for `.github/scripts/`: `node --test ".github/scripts/*.test.js"`
 
 ## Workflow
 
@@ -84,6 +85,27 @@ migration or env step.
 
 Commit verified changes with a descriptive message. Ask before deploying.
 When a ticket's implementation passes review, write the PR body with the `pr` skill.
+
+## Owner review
+
+Before a PR is ready, a fresh session or subagent that did not write the code
+reviews the diff against its issue. Flag a change for the owner when any of
+these is true:
+
+- A query reads or writes user-owned rows without filtering by `req.user.id`,
+  or a protected route has no cross-user test.
+- User content is sent somewhere new: a model provider, a log, an email, a
+  public page.
+- A new endpoint is public, or a new model call has no rate limit.
+- Existing behavior changes in a way the issue did not ask for.
+- The change cannot be undone by reverting the PR.
+- The reviewer is unsure whether one of these applies.
+
+Do not flag style, naming, or anything fixed during review.
+
+The PR body has an `## Owner attention` section. Write `None` or, for each
+flag: the file, what could go wrong in plain language, how to undo it, and the
+decision needed. Never remove a flag because the author disagrees with it.
 
 ## Preferences
 
