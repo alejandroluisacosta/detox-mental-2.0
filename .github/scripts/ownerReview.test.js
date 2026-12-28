@@ -194,6 +194,7 @@ test('a new table and a new requireAuth route stay clear', () => {
         CREATE TABLE goals (
           id SERIAL PRIMARY KEY,
           user_id INTEGER NOT NULL REFERENCES users(user_id) ON UPDATE CASCADE ON DELETE SET NULL,
+          owner_id INTEGER REFERENCES users(user_id) ON UPDATE SET NULL,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
         CREATE TRIGGER goals_updated BEFORE UPDATE ON goals
@@ -238,6 +239,8 @@ for (const sql of [
   "UPDATE ONLY public.goals AS g\nSET title = '';",
   "UPDATE goals -- every row\nSET title = '';",
   "INSERT INTO goals VALUES (1) ON CONFLICT (id) DO UPDATE SET title = '';",
+  "MERGE INTO goals USING seed ON seed.id = goals.id WHEN MATCHED THEN UPDATE SET title = '';",
+  "UPDATE año SET title = '';",
   'ALTER TABLE goals RENAME TO aims;',
   'ALTER TABLE goals ALTER COLUMN title TYPE TEXT;',
   'ALTER TABLE goals ALTER title SET NOT NULL;',
@@ -294,9 +297,29 @@ for (const [from, to] of [
   });
 }
 
+test('a major bump is flagged when another section keeps the old version', () => {
+  assertFlagged(
+    {
+      before: { [PACKAGE]: manifest({ dependencies: { pg: '^8.0.0' }, devDependencies: { pg: '^8.0.0' } }) },
+      after: { [PACKAGE]: manifest({ dependencies: { pg: '^8.0.0' }, devDependencies: { pg: '^9.0.0' } }) },
+    },
+    PACKAGE,
+    'Dependencies',
+  );
+});
+
+test('moving a dependency between sections stays clear', () => {
+  assertClear({
+    before: { [PACKAGE]: manifest({ devDependencies: { pg: '^8.0.0' } }) },
+    after: { [PACKAGE]: manifest({ dependencies: { pg: '^8.0.0' } }) },
+  });
+});
+
 for (const [from, to] of [
   ['^8.20.0', '^8.21.0'],
   ['8.20.0', '8.20.1'],
+  ['^8.0', '^8.1'],
+  ['8', '8.x'],
 ]) {
   test(`changing a dependency from ${from} to ${to} stays clear`, () => {
     assertClear(bump(from, to));

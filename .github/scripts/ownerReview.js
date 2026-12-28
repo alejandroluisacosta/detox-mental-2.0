@@ -42,14 +42,17 @@ const changedLines = (path) => {
   };
 };
 
+const DELETE_FROM = /\bDELETE\s+FROM\b/i;
+
 const RISKY_SQL = [
   /\b(DROP|TRUNCATE|RENAME)\b/i,
-  /\bDELETE\s+FROM\b/i,
+  DELETE_FROM,
   /\bALTER\s+COLUMN\b/i,
   /\bSET\s+NOT\s+NULL\b/i,
-  // Names a table before SET, so ON UPDATE CASCADE and BEFORE UPDATE triggers do not match.
-  /\bUPDATE\s+(ONLY\s+)?("[^"]+"|[\w.])+(\s*\*)?(\s+(AS\s+)?("[^"]+"|\w+))?\s+SET\b/i,
-  /\bDO\s+UPDATE\s+SET\b/i,
+  // Needs a table name before SET, so BEFORE UPDATE triggers do not match.
+  /\bUPDATE\s+(ONLY\s+)?("[^"]+"|[^\s;"])+(\s*\*)?(\s+(AS\s+)?[^\s;]+)?\s+SET\b/i,
+  // Upserts and MERGE. ON UPDATE SET NULL is a foreign key rule, not a data change.
+  /(?<!\bON\s+)\bUPDATE\s+SET\b/i,
 ];
 
 const isRiskySql = (sql) => {
@@ -60,22 +63,24 @@ const isRiskySql = (sql) => {
 const touchesExistingData = ({ status, path }) =>
   path.startsWith('backend/src/db/migrations/') && (status !== 'A' || isRiskySql(readAfter(path)));
 
-const dependenciesOf = (json) => {
-  const { dependencies, devDependencies, optionalDependencies, peerDependencies } = JSON.parse(json);
-  return { ...peerDependencies, ...optionalDependencies, ...devDependencies, ...dependencies };
-};
+const SECTIONS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
 
-const majorOf = (range) => Number(range.match(/^[\^~]?(\d+)\.\d+\.\d+[\w.+-]*$/)?.[1]);
+const majorOf = (range) => Number(range.match(/^[\^~]?(\d+)(\.[\w.+-]+)?$/)?.[1]);
 
 // A range without one clear major (a URL, `*`, `a || b`) cannot be shown to be a minor update.
 const raisesMajor = (from, to) => from !== to && !(majorOf(to) <= majorOf(from));
 
 const addsOrRaisesDependency = ({ status, path }) => {
   if (!/(^|\/)package\.json$/.test(path) || status === 'D') return false;
-  const before = status === 'A' ? {} : dependenciesOf(readBefore(path));
-  return Object.entries(dependenciesOf(readAfter(path))).some(
-    ([name, range]) => !Object.hasOwn(before, name) || raisesMajor(before[name], range),
-  );
+  const before = status === 'A' ? {} : JSON.parse(readBefore(path));
+  const after = JSON.parse(readAfter(path));
+  const anywhereBefore = Object.assign({}, ...SECTIONS.map((section) => before[section]));
+  return SECTIONS.some((section) => {
+    const previous = { ...anywhereBefore, ...before[section] };
+    return Object.entries(after[section] ?? {}).some(
+      ([name, range]) => !Object.hasOwn(previous, name) || raisesMajor(previous[name], range),
+    );
+  });
 };
 
 const reasonsFor = (change) => {
@@ -85,7 +90,7 @@ const reasonsFor = (change) => {
   if (path.startsWith('backend/')) {
     const { added, removed } = changedLines(path);
     if (removed.some((line) => line.includes('requireAuth'))) reasons.push('Route protection');
-    if (path.startsWith('backend/src/') && added.some((line) => /\bDELETE\s+FROM\b/i.test(line))) {
+    if (path.startsWith('backend/src/') && added.some((line) => DELETE_FROM.test(line))) {
       reasons.push('Deletes data');
     }
   }
