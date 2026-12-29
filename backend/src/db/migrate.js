@@ -110,6 +110,7 @@ async function readApplied(client) {
 export async function runMigrations({
   db = pool,
   dir = MIGRATIONS_DIR,
+  env = process.env,
   log = console.log,
   lockWaitMs = 60_000,
   lockRetryMs = 1_000,
@@ -120,10 +121,14 @@ export async function runMigrations({
 
     const missing = [...applied].filter((name) => !files.includes(name)).sort();
     if (missing.length > 0) {
-      throw new Error(
-        `Applied migration(s) missing from disk: ${missing.join(', ')}. ` +
-          'Was an applied file renamed or deleted? Restore it instead of re-running it under a new name.',
-      );
+      const problem = `Applied migration(s) missing from disk: ${missing.join(', ')}.`;
+      if (env.VERCEL_ENV === 'production') {
+        throw new Error(
+          `${problem} Was an applied file renamed or deleted? Restore it instead of re-running it under a new name.`,
+        );
+      }
+      // A shared dev database also holds migrations applied from other unmerged branches.
+      log(`Warning: ${problem} Expected if another unmerged branch applied them. A renamed file runs again under its new name.`);
     }
 
     const pending = files.filter((name) => !applied.has(name));
