@@ -25,6 +25,9 @@ jobs:
             frontend/package-lock.json
             backend/package-lock.json
 
+      - name: Test CI scripts
+        run: node --test ".github/scripts/*.test.js"
+
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
@@ -108,3 +111,31 @@ jobs:
         run: |
           npm run migrate | tee rerun.log
           grep -q "No pending migrations" rerun.log
+
+  # Red means "read the listed files", so this must not be a required check.
+  owner-read:
+    name: Owner read
+    runs-on: ubuntu-latest
+    steps:
+      # The base branch's script judges the PR, so a PR cannot relax its own rules.
+      - name: Checkout base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.base_ref }}
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: List the files the owner must read
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ ! -f .github/scripts/ownerReview.js ]; then
+            echo "The base branch has no ownerReview.js, so read the whole PR." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          git fetch --no-tags origin "$HEAD_SHA"
+          node .github/scripts/ownerReview.js HEAD "$HEAD_SHA"
