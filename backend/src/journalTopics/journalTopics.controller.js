@@ -1,3 +1,4 @@
+import pool from '../db/db.js';
 import {
   countCustomTopicsForUser,
   createCustomTopic,
@@ -67,7 +68,7 @@ export const patchCustomTopic = async (req, res) => {
   }
 
   try {
-    const topic = await renameCustomTopic(req.user.id, topicId, parsed.name);
+    const topic = await renameCustomTopic(req.user.id, topicId, parsed.name, req.db ?? pool);
     if (!topic) {
       return res.status(404).json({ message: journalMessage(locale, 'customTopicNotFound') });
     }

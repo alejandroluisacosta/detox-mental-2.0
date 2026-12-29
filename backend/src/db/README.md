@@ -191,7 +191,7 @@ Stores per-user custom topic names for the journal composer. Built-in slugs stay
 - `idx_journal_custom_topics_user_name`: Case-insensitive uniqueness per user
 - `idx_journal_custom_topics_user_id`: User-scoped retrieval
 
-Renaming a custom topic updates this row and rewrites matching values in that user's `journal_entries.topics`. It does not change `journal_weekly_summaries.main_topics`.
+Renaming a custom topic updates this row and rewrites matching values in that user's `journal_entries.topics` and `journal_threads.topics`. It does not change `journal_weekly_summaries.main_topics`.
 
 ---
 

@@ -16,13 +16,22 @@ const assertUuid = (value) => {
 const threadRow = ({ id, name, topics, created_at, latest_activity_at }) =>
   structuredClone({ id, name, topics, created_at, latest_activity_at });
 
+const customTopicRow = ({ id, name, created_at }) => structuredClone({ id, name, created_at });
+
 const stepOrder = (a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 export const memoryJournalDb = ({
   customTopics = {},
   clock = () => new Date('2026-12-01T10:00:00.000Z'),
 } = {}) => {
-  let state = { entries: [], sources: [], threads: [] };
+  let state = {
+    entries: [],
+    sources: [],
+    threads: [],
+    customTopics: Object.entries(customTopics).flatMap(([userId, names]) =>
+      names.map((name) => ({ id: crypto.randomUUID(), user_id: userId, name, created_at: clock() })),
+    ),
+  };
   let snapshot = null;
   let failOn = null;
   const statements = [];
@@ -75,9 +84,60 @@ export const memoryJournalDb = ({
       return { rows: [] };
     }
 
-    if (/^SELECT id, name, created_at FROM journal_custom_topics WHERE user_id = \$1/.test(text)) {
-      const names = customTopics[params[0]] ?? [];
-      return { rows: names.map((name) => ({ id: `topic-${name}`, name, created_at: clock() })) };
+    if (
+      /^SELECT id, name, created_at FROM journal_custom_topics WHERE user_id = \$1 ORDER BY created_at ASC$/.test(
+        text,
+      )
+    ) {
+      return { rows: state.customTopics.filter((t) => t.user_id === params[0]).map(customTopicRow) };
+    }
+
+    if (
+      /^SELECT id, name, created_at FROM journal_custom_topics WHERE id = \$2 AND user_id = \$1 FOR UPDATE$/.test(
+        text,
+      )
+    ) {
+      const [userId, topicId] = params;
+      assertUuid(topicId);
+      return {
+        rows: state.customTopics
+          .filter((t) => t.id === topicId && t.user_id === userId)
+          .map(customTopicRow),
+      };
+    }
+
+    if (
+      /^UPDATE journal_custom_topics SET name = \$3 WHERE id = \$2 AND user_id = \$1 RETURNING id, name, created_at$/.test(
+        text,
+      )
+    ) {
+      const [userId, topicId, name] = params;
+      const row = state.customTopics.find((t) => t.id === topicId && t.user_id === userId);
+      if (!row) return { rows: [] };
+      if (!name.trim() || name.length > 24) {
+        throw pgError('23514', 'violates check constraint "journal_custom_topics_name_not_empty"');
+      }
+      const taken = state.customTopics.some(
+        (t) => t !== row && t.user_id === userId && t.name.toLowerCase() === name.toLowerCase(),
+      );
+      if (taken) {
+        throw pgError('23505', 'duplicate key value violates unique constraint "idx_journal_custom_topics_user_name"');
+      }
+      row.name = name;
+      return { rows: [customTopicRow(row)] };
+    }
+
+    const replaceTopic =
+      /^UPDATE journal_(entries|threads) SET topics = array_replace\(topics, \$2, \$3\) WHERE user_id = \$1 AND topics @> ARRAY\[\$2\]::text\[\]$/.exec(
+        text,
+      );
+    if (replaceTopic) {
+      const [userId, from, to] = params;
+      const rows = state[replaceTopic[1]].filter(
+        (row) => row.user_id === userId && row.topics.includes(from),
+      );
+      for (const row of rows) row.topics = row.topics.map((topic) => (topic === from ? to : topic));
+      return { rows: [], rowCount: rows.length };
     }
 
     if (
@@ -443,6 +503,7 @@ export const memoryJournalDb = ({
     entries: () => clone(state.entries),
     sources: () => clone(state.sources),
     threads: () => clone(state.threads),
+    customTopics: () => clone(state.customTopics),
     seedEntry({ id, userId, content = 'seeded', topics = [], source = null, createdAt }) {
       const entry = {
         id: id ?? crypto.randomUUID(),
