@@ -164,7 +164,6 @@
 .stats-page__month {
   flex: 1 1 0;
   min-width: 0;
-  margin: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr 36px;
@@ -243,7 +242,6 @@
 
 .stats-page__topic {
   grid-column: 1 / -1;
-  margin: 0;
   display: grid;
   grid-template-columns: subgrid;
   align-items: center;
