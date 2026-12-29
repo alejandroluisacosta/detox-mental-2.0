@@ -5,7 +5,7 @@ const codeFromKey = (messageKey) =>
  * An expected failure. Throw it from a service or controller and `errorHandler`
  * sends `{ code, message }`. `code` defaults to the message key in snake_case,
  * so renaming a key changes the public code unless `code` is passed.
- * `cause` is logged and never sent to the client.
+ * `cause` is logged for a 5xx and never sent to the client.
  */
 export class AppError extends Error {
   constructor(status, messageKey, { code = codeFromKey(messageKey), values, cause } = {}) {

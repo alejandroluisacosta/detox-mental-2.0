@@ -16,7 +16,7 @@ afterEach(() => mock.restoreAll());
 
 const request = async (handler, { path = '/thing', locale = 'en' } = {}) => {
   const app = express();
-  app.get('/thing', handler);
+  app.get(['/thing', '/thing/:id'], handler);
   app.use(errorHandler);
   const server = app.listen(0);
   try {
@@ -89,7 +89,7 @@ test('a failed request is one log line with its cause, and shares a request id w
       logError(req, 'side_task_failed', new Error('ignored'));
       throw Object.assign(new Error('db down'), { code: '57P01', detail: 'private entry text' });
     }),
-    { path: '/thing?token=login-secret' },
+    { path: '/thing/entry-id-42?token=login-secret' },
   );
 
   assert.deepEqual(logged.map((line) => line.event), ['side_task_failed', 'request_failed']);
@@ -97,18 +97,26 @@ test('a failed request is one log line with its cause, and shares a request id w
   assert.ok(failure.requestId);
   assert.equal(side.requestId, failure.requestId);
   assert.equal(failure.status, 500);
-  assert.equal(failure.method, 'GET');
-  assert.equal(failure.path, '/thing');
   assert.equal(failure.error.code, '57P01');
   assert.match(failure.error.stack, /db down/);
-  assert.doesNotMatch(JSON.stringify(logged), /login-secret|private entry text/);
+  assert.doesNotMatch(JSON.stringify(logged), /login-secret|private entry text|entry-id-42/);
 });
 
 test('two requests get different request ids', async () => {
   const fail = async () => {
-    throw new AppError(404, 'notFound');
+    throw new Error('db down');
   };
   await request(fail);
   await request(fail);
   assert.notEqual(logged[0].requestId, logged[1].requestId);
+});
+
+test('a rejected request and a feature switched off on purpose write nothing to the log', async () => {
+  await request(async () => {
+    throw new AppError(409, 'topicNameDuplicate', { cause: new Error('duplicate key') });
+  });
+  await request(async () => {
+    throw new AppError(503, 'firstReflectionUnavailable');
+  });
+  assert.deepEqual(logged, []);
 });

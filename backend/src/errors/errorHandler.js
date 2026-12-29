@@ -13,10 +13,7 @@ const isBadRequest = (err) =>
 const toAppError = (err) => {
   if (err instanceof AppError) return err;
   if (isBadRequest(err)) {
-    // A JSON parse error quotes the request body, so only its type is kept.
-    return new AppError(err.status, 'invalidRequest', {
-      cause: { name: err.name, code: err.type },
-    });
+    return new AppError(err.status, 'invalidRequest');
   }
   return new AppError(500, 'internalError', { cause: err });
 };
@@ -30,11 +27,8 @@ export const errorHandler = (err, req, res, next) => {
   const appError = toAppError(err);
   const { status, code, messageKey, values, cause } = appError;
 
-  logError(req, 'request_failed', cause, {
-    level: status >= 500 ? 'error' : 'warn',
-    status,
-    code,
-  });
+  // Rejected requests and features switched off on purpose are not failures.
+  if (status >= 500 && cause) logError(req, 'request_failed', cause, { status, code });
 
   if (res.headersSent) return next(err);
   return res.status(status).json({

@@ -52,6 +52,8 @@ test('a chat failure is a JSON 500 that does not echo the internal error', async
   assert.deepEqual(Object.keys(res.body).sort(), ['code', 'message']);
   assert.equal(res.body.code, 'internal_error');
   assert.doesNotMatch(res.text, /BOGUS_STATE|No handler/);
+  assert.equal(logged.length, 1);
+  assert.doesNotMatch(logged[0], /BOGUS_STATE/);
 });
 
 test('malformed JSON is a JSON 400, and the private text in it reaches neither response nor logs', async () => {
@@ -63,8 +65,7 @@ test('malformed JSON is a JSON 400, and the private text in it reaches neither r
   assert.equal(res.status, 400);
   assert.equal(res.body.code, 'invalid_request');
   assert.doesNotMatch(res.text, /dear|SyntaxError/);
-  assert.equal(logged.length, 1);
-  assert.doesNotMatch(logged[0], /dear|diary/);
+  assert.deepEqual(logged, []);
 });
 
 test('an oversized body keeps its 413', async () => {

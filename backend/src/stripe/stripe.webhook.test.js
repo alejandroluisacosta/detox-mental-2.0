@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { runHandler } from '../errors/runHandler.testHelper.js';
 import { createHandleWebhook } from './stripe.webhook.js';
@@ -125,7 +125,9 @@ test('falls back to session.customer when metadata is absent', async () => {
   assert.deepEqual(grants.unlock, ['user-a']);
 });
 
-test('unknown user is 400 and does not grant access', async () => {
+test('a payment without a matching user is 400, grants nothing and is logged without its session id', async (t) => {
+  t.after(() => mock.restoreAll());
+  const errorLog = mock.method(console, 'error', () => {});
   const { grants, deps } = createDeps({
     findUserById: async () => null,
     findUserByStripeCustomerId: async () => null,
@@ -137,6 +139,10 @@ test('unknown user is 400 and does not grant access', async () => {
 
   assert.equal(res.statusCode, 400);
   assert.deepEqual(res.body, { code: 'webhook_user_not_found', message: 'User not found.' });
+  assert.equal(errorLog.mock.callCount(), 1);
+  const [line] = errorLog.mock.calls[0].arguments;
+  assert.equal(JSON.parse(line).event, 'webhook_user_not_found');
+  assert.doesNotMatch(line, /cs_1/);
   assert.deepEqual(grants.paid, []);
   assert.deepEqual(grants.unlock, []);
 });

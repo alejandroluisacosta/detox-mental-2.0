@@ -212,11 +212,11 @@ code, `message` is localized from `Accept-Language` and may be shown to the user
   404 for unknown routes. Bad client input rejected by Express keeps its 4xx;
   anything else unknown is a generic 500. `backend/api/chat.js` runs outside
   Express and calls the same handler.
-- `src/errors/logError.js` writes one JSON line per failed request (`warn` for
-  4xx, `error` for 5xx) with a `requestId` shared by all of that request's
-  `logError` lines. The query string and the error's extra fields are left out,
-  and `withoutMessage` drops the message of a model call's error, because each can
-  carry a token or journal text.
+- `src/errors/logError.js` writes one JSON line per server failure, with a
+  `requestId` shared by all of that request's `logError` lines. Rejected requests
+  (4xx) are not logged. The URL and the error's extra fields are left out, and
+  `withoutMessage` drops the message of a model call's error, because each can
+  carry an id, a token or journal text.
 
 `GET /auth/verify` is the exception: it is a browser navigation, so it redirects
 to `/auth/error` instead of answering with JSON.

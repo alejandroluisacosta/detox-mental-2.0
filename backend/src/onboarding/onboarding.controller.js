@@ -56,7 +56,7 @@ export const chatController = async ({
 
   while (!reply && safety < 3) {
     const handler = handlers[session.state];
-    if (!handler) throw new Error(`No handler for state ${session.state}`);
+    if (!handler) throw new Error("No handler for the session state");
 
     lastResult = await handler({
       client,

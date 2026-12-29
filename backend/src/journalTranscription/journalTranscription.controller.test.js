@@ -108,9 +108,8 @@ test('a request without an image is a 400 in the language of the request', async
   });
 });
 
-test('a database error fails closed: 429, no model call, and a log line tied to the request', async (t) => {
+test('a database error fails closed: 429, no model call, and the cause is logged', async (t) => {
   const errorLog = mock.method(console, 'error', () => {});
-  const warnLog = mock.method(console, 'warn', () => {});
   t.after(() => mock.restoreAll());
   const { calls, send } = makeHarness();
   const brokenDb = {
@@ -123,10 +122,8 @@ test('a database error fails closed: 429, no model call, and a log line tied to 
   assert.equal(res.statusCode, 429);
   assert.equal(calls.transcriber, 0);
 
-  const cause = JSON.parse(errorLog.mock.calls[0].arguments[0]);
-  const denial = JSON.parse(warnLog.mock.calls[0].arguments[0]);
-  assert.match(cause.error.stack, /db down/);
-  assert.equal(cause.requestId, denial.requestId);
+  assert.equal(errorLog.mock.callCount(), 1);
+  assert.match(JSON.parse(errorLog.mock.calls[0].arguments[0]).error.stack, /db down/);
 });
 
 test('the allowance returns once 24 hours have passed', async (t) => {

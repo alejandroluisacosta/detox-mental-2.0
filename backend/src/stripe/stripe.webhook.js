@@ -1,6 +1,7 @@
 import Stripe from 'stripe';
 import { findUserById } from '../auth/auth.service.js';
 import { AppError } from '../errors/AppError.js';
+import { logError } from '../errors/logError.js';
 import {
   findUserByStripeCustomerId,
   updateUserPaidStatus,
@@ -48,9 +49,9 @@ export function createHandleWebhook({
       }
 
       if (!user) {
-        throw new AppError(400, 'webhookUserNotFound', {
-          cause: new Error(`No user found for checkout session ${session.id}`),
-        });
+        // A 4xx is not logged by default, but here someone paid and got nothing.
+        logError(req, 'webhook_user_not_found');
+        throw new AppError(400, 'webhookUserNotFound');
       }
 
       await grantPaid(user.id, session.payment_intent);
