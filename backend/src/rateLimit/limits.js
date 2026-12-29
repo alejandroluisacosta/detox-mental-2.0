@@ -1,5 +1,6 @@
 import { consumeRateLimit } from './rateLimit.service.js';
 import { hashToken } from '../auth/token.js';
+import { logError } from '../errors/logError.js';
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -68,7 +69,7 @@ export async function allowChatLlmCall({ ip, now = new Date(), db }) {
  * because it is neither an IP nor an email. Returns false on a database error
  * so the caller fails closed and makes no model call.
  */
-export async function allowTranscription({ userId, now = new Date(), db }) {
+export async function allowTranscription({ req, userId, now = new Date(), db }) {
   try {
     return await consumeRateLimit({
       bucket: 'transcribe',
@@ -78,7 +79,7 @@ export async function allowTranscription({ userId, now = new Date(), db }) {
       db,
     });
   } catch (err) {
-    console.error('[rate-limit transcribe]', err);
+    logError(req, 'transcribe_rate_limit_failed', err);
     return false;
   }
 }
@@ -89,7 +90,7 @@ export async function allowTranscription({ userId, now = new Date(), db }) {
  * Returns false on a database error so the caller fails closed and makes no
  * model call.
  */
-export async function allowFirstReflection({ ip, now = new Date(), db }) {
+export async function allowFirstReflection({ req, ip, now = new Date(), db }) {
   const checks = [
     { bucket: 'first_reflection_ip', subject: hashToken(ip), limits: FIRST_REFLECTION_IP_LIMITS },
     { bucket: 'first_reflection_global', subject: '*', limits: FIRST_REFLECTION_GLOBAL_LIMITS },
@@ -101,7 +102,7 @@ export async function allowFirstReflection({ ip, now = new Date(), db }) {
     }
     return true;
   } catch (err) {
-    console.error('[rate-limit first-reflection]', err);
+    logError(req, 'first_reflection_rate_limit_failed', err);
     return false;
   }
 }

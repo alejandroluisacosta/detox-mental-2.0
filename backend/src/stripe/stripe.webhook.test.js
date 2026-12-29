@@ -1,5 +1,6 @@
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { runHandler } from '../errors/runHandler.testHelper.js';
 import { createHandleWebhook } from './stripe.webhook.js';
 
 const mockRes = () => {
@@ -68,10 +69,11 @@ test('a bad signature is 400 and does not grant access', async () => {
   const handleWebhook = createHandleWebhook(deps);
   const res = mockRes();
 
-  await handleWebhook({ headers: { 'stripe-signature': 'nope' }, body: '{}' }, res);
+  await runHandler(handleWebhook, { headers: { 'stripe-signature': 'nope' }, body: '{}' }, res);
 
   assert.equal(res.statusCode, 400);
-  assert.equal(res.body.message, 'Webhook error: bad sig');
+  assert.equal(res.body.code, 'webhook_signature_invalid');
+  assert.doesNotMatch(JSON.stringify(res.body), /bad sig/);
   assert.deepEqual(grants.paid, []);
   assert.deepEqual(grants.unlock, []);
 });
@@ -81,7 +83,7 @@ test('checkout.session.completed grants the user from metadata.user_id', async (
   const handleWebhook = createHandleWebhook(deps);
   const res = mockRes();
 
-  await handleWebhook({ headers: { 'stripe-signature': 'sig' }, body: '{}' }, res);
+  await runHandler(handleWebhook, { headers: { 'stripe-signature': 'sig' }, body: '{}' }, res);
 
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.body, { received: true });
@@ -115,7 +117,7 @@ test('falls back to session.customer when metadata is absent', async () => {
   const handleWebhook = createHandleWebhook(deps);
   const res = mockRes();
 
-  await handleWebhook({ headers: { 'stripe-signature': 'sig' }, body: '{}' }, res);
+  await runHandler(handleWebhook, { headers: { 'stripe-signature': 'sig' }, body: '{}' }, res);
 
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.body, { received: true });
@@ -123,7 +125,9 @@ test('falls back to session.customer when metadata is absent', async () => {
   assert.deepEqual(grants.unlock, ['user-a']);
 });
 
-test('unknown user is 400 and does not grant access', async () => {
+test('a payment without a matching user is 400, grants nothing and is logged without its session id', async (t) => {
+  t.after(() => mock.restoreAll());
+  const errorLog = mock.method(console, 'error', () => {});
   const { grants, deps } = createDeps({
     findUserById: async () => null,
     findUserByStripeCustomerId: async () => null,
@@ -131,10 +135,14 @@ test('unknown user is 400 and does not grant access', async () => {
   const handleWebhook = createHandleWebhook(deps);
   const res = mockRes();
 
-  await handleWebhook({ headers: { 'stripe-signature': 'sig' }, body: '{}' }, res);
+  await runHandler(handleWebhook, { headers: { 'stripe-signature': 'sig' }, body: '{}' }, res);
 
   assert.equal(res.statusCode, 400);
-  assert.deepEqual(res.body, { message: 'User not found.' });
+  assert.deepEqual(res.body, { code: 'webhook_user_not_found', message: 'User not found.' });
+  assert.equal(errorLog.mock.callCount(), 1);
+  const [line] = errorLog.mock.calls[0].arguments;
+  assert.equal(JSON.parse(line).event, 'webhook_user_not_found');
+  assert.doesNotMatch(line, /cs_1/);
   assert.deepEqual(grants.paid, []);
   assert.deepEqual(grants.unlock, []);
 });
@@ -152,7 +160,7 @@ test('an unrelated event type is 200 and does not grant access', async () => {
   const handleWebhook = createHandleWebhook(deps);
   const res = mockRes();
 
-  await handleWebhook({ headers: { 'stripe-signature': 'sig' }, body: '{}' }, res);
+  await runHandler(handleWebhook, { headers: { 'stripe-signature': 'sig' }, body: '{}' }, res);
 
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.body, { received: true });

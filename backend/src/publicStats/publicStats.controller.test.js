@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { runHandler } from '../errors/runHandler.testHelper.js';
 import { getPublicStats } from './publicStats.controller.js';
 import { memoryPublicStatsDb } from './publicStats.testDb.js';
 
@@ -49,7 +50,7 @@ const seed = () => {
 
 const run = async (data, options) => {
   const res = mockRes();
-  await getPublicStats({ db: memoryPublicStatsDb(data, options), now: NOW }, res);
+  await runHandler(getPublicStats, { db: memoryPublicStatsDb(data, options), now: NOW }, res);
   return res;
 };
 

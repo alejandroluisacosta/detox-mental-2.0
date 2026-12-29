@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { runHandler } from '../errors/runHandler.testHelper.js';
 import {
   getJournalEntries,
   getJournalMemory,
@@ -31,7 +32,7 @@ test('getJournalEntries returns 400 for an unsupported topic filter', async () =
   };
   const res = mockRes();
 
-  await getJournalEntries(req, res);
+  await runHandler(getJournalEntries, req, res);
 
   assert.equal(res.statusCode, 400);
   assert.match(res.body.message, /not valid/i);
@@ -45,7 +46,7 @@ test('postJournalEntry rejects an entry over 10,000 characters before touching t
   };
   const res = mockRes();
 
-  await postJournalEntry(req, res);
+  await runHandler(postJournalEntry, req, res);
 
   assert.equal(res.statusCode, 400);
   assert.match(res.body.message, /10000 characters/);
@@ -83,7 +84,8 @@ const getMemory = async ({
   locale = 'en',
 }) => {
   const res = mockRes();
-  await getJournalMemory(
+  await runHandler(
+    getJournalMemory,
     { user: { id: userId }, db, now, query, headers: { 'accept-language': locale } },
     res,
   );
@@ -272,7 +274,7 @@ test('a database failure is a localized 500 that leaks no internals', async () =
     assert.equal(es.statusCode, 500);
     assert.doesNotMatch(JSON.stringify(en.body), /secret-host|connection/);
     assert.notEqual(en.body.message, es.body.message);
-    assert.deepEqual(Object.keys(en.body), ['message']);
+    assert.deepEqual(Object.keys(en.body).sort(), ['code', 'message']);
   } finally {
     console.error = originalError;
   }
