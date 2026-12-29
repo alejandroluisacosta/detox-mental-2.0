@@ -361,6 +361,88 @@ describe('JournalThreads page', () => {
     expect(card.queryByText('Try it by hand first.')).toBeNull();
   });
 
+  describe('an unsaved Step', () => {
+    const dot = (name) => within(cardOf(name)).getByRole('button', { name: 'Your next step' });
+    const draftOf = (name) => within(cardOf(name)).getByRole('textbox');
+    const write = (name, value) => {
+      ensureOpen(name);
+      fireEvent.click(dot(name));
+      fireEvent.change(draftOf(name), { target: { value } });
+    };
+
+    beforeEach(async () => {
+      signedIn();
+      serveThreads([job, video, brother]);
+      renderThreads();
+      await screen.findByRole('heading', { name: video.name });
+    });
+
+    test('survives tapping the dot again', () => {
+      write(video.name, 'Half a thought');
+
+      fireEvent.click(dot(video.name));
+
+      expect(draftOf(video.name)).toHaveValue('Half a thought');
+    });
+
+    test('is still there when the card is collapsed by its summary and reopened', async () => {
+      write(video.name, 'Half a thought');
+
+      fireEvent.click(within(cardOf(video.name)).getByText(video.steps[0].content));
+      expect(isExpanded(video.name)).toBe(false);
+      await waitFor(() => expect(within(cardOf(video.name)).queryByRole('textbox')).toBeNull());
+      openCard(video.name);
+
+      expect(draftOf(video.name)).toHaveValue('Half a thought');
+    });
+
+    test('stays with its own thread while another Step is written, and COMPLETE sends the open one', async () => {
+      write(video.name, 'For the video');
+      write(brother.name, 'For my brother');
+      expect(draftOf(brother.name)).toHaveValue('For my brother');
+
+      openCard(video.name);
+      expect(draftOf(video.name)).toHaveValue('For the video');
+      serveThreads([], {
+        onStep: (id, body) =>
+          Promise.resolve({
+            ok: true,
+            json: async () => ({
+              entry: step(id, video.name, 4, body.content, '2026-12-24T09:00:00.000Z'),
+            }),
+          }),
+      });
+      fireEvent.click(within(cardOf(video.name)).getByRole('button', { name: 'COMPLETE' }));
+
+      await waitFor(() => expect(within(cardOf(video.name)).getByText('Step 4')).toBeTruthy());
+      expect(writes()).toEqual([
+        ['/auth/me/journal-threads/t2/steps', { method: 'POST', body: { content: 'For the video' } }],
+      ]);
+      expect(within(cardOf(video.name)).queryByRole('textbox')).toBeNull();
+      openCard(brother.name);
+      expect(draftOf(brother.name)).toHaveValue('For my brother');
+    });
+
+    test('is discarded by Cancel, so the dot opens an empty composer', () => {
+      write(video.name, 'Half a thought');
+
+      fireEvent.click(within(cardOf(video.name)).getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(dot(video.name));
+
+      expect(draftOf(video.name)).toHaveValue('');
+    });
+
+    test('an empty composer does not come back when its card is reopened', async () => {
+      write(video.name, '  ');
+
+      openCard(video.name);
+      await waitFor(() => expect(within(cardOf(video.name)).queryByRole('textbox')).toBeNull());
+      openCard(video.name);
+
+      expect(within(cardOf(video.name)).queryByRole('textbox')).toBeNull();
+    });
+  });
+
   test('COMPLETE posts the Step, appends it to the line and moves the thread to the top', async () => {
     signedIn();
     const sent = [];

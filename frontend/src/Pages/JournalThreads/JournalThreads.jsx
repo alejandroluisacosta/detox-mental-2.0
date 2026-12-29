@@ -83,8 +83,8 @@ const JournalThreads = () => {
   const [openId, setOpenId] = useState(null);
   // A card that is closing keeps its Steps mounted until the collapse finishes.
   const [closingId, setClosingId] = useState(null);
-  const [composingId, setComposingId] = useState(null);
-  const [draft, setDraft] = useState('');
+  // Unsaved Steps by thread id. A thread with an entry here shows its composer when open.
+  const [drafts, setDrafts] = useState({});
   const [savingStep, setSavingStep] = useState(false);
   const [topicsThreadId, setTopicsThreadId] = useState(null);
   const [savingTopics, setSavingTopics] = useState(false);
@@ -131,7 +131,7 @@ const JournalThreads = () => {
     setThreads([]);
     setOpenId(null);
     setClosingId(null);
-    setComposingId(null);
+    setDrafts({});
     setTopicsThreadId(null);
     setRenameThreadId(null);
     setDeleteThreadId(null);
@@ -201,6 +201,15 @@ const JournalThreads = () => {
     if (!value.trim()) setMatches(null);
   };
 
+  const changeDraft = (threadId, text) => setDrafts((prev) => ({ ...prev, [threadId]: text }));
+
+  const discardDraft = (threadId) =>
+    setDrafts((prev) => {
+      const next = { ...prev };
+      delete next[threadId];
+      return next;
+    });
+
   const toggleThread = (threadId) => {
     if (savingStep) return;
     clearTimeout(closeTimer.current);
@@ -212,8 +221,7 @@ const JournalThreads = () => {
         prefersReducedMotion() ? 0 : EXPAND_MS,
       );
     }
-    setComposingId(null);
-    setDraft('');
+    if (closing && !drafts[closing]?.trim()) discardDraft(closing);
     if (closing === threadId) {
       setOpenId(null);
       return;
@@ -223,21 +231,13 @@ const JournalThreads = () => {
   };
 
   const openComposer = (threadId) => {
-    setComposingId(threadId);
-    setDraft('');
+    changeDraft(threadId, drafts[threadId] ?? '');
     scrollToDot(60);
   };
 
-  const closeComposer = () => {
-    if (savingStep) return;
-    setComposingId(null);
-    setDraft('');
-  };
-
-  const submitStep = async () => {
-    const content = draft.trim();
-    const thread = threads.find((candidate) => candidate.id === composingId);
-    if (!thread || !content || savingStep) return;
+  const submitStep = async (thread) => {
+    const content = drafts[thread.id].trim();
+    if (!content || savingStep) return;
 
     setSavingStep(true);
     try {
@@ -260,8 +260,7 @@ const JournalThreads = () => {
         };
         return [grown, ...prev.filter((candidate) => candidate !== current)];
       });
-      setComposingId(null);
-      setDraft('');
+      discardDraft(thread.id);
       emitToast(
         t('threads.stepSaved', {
           step: data.entry.thread?.step ?? thread.stepCount + 1,
@@ -345,10 +344,7 @@ const JournalThreads = () => {
       }
       setThreads((prev) => prev.filter((thread) => thread.id !== threadId));
       if (openId === threadId) setOpenId(null);
-      if (composingId === threadId) {
-        setComposingId(null);
-        setDraft('');
-      }
+      discardDraft(threadId);
       emitToast(t('threads.deleteSuccess'));
     } catch (err) {
       console.error('[journal-threads DELETE]', err);
@@ -561,14 +557,14 @@ const JournalThreads = () => {
                             steps={laterSteps}
                             onNextStep={() => openComposer(thread.id)}
                           />
-                          {composingId === thread.id && (
+                          {drafts[thread.id] !== undefined && (
                             <ThreadComposer
                               thread={thread}
-                              draft={draft}
+                              draft={drafts[thread.id]}
                               saving={savingStep}
-                              onChange={setDraft}
-                              onCancel={closeComposer}
-                              onSubmit={submitStep}
+                              onChange={(text) => changeDraft(thread.id, text)}
+                              onCancel={() => discardDraft(thread.id)}
+                              onSubmit={() => submitStep(thread)}
                             />
                           )}
                           <div ref={open ? endRef : undefined} className="journal-threads__end" />
