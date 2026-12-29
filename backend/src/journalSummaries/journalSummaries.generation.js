@@ -11,7 +11,7 @@ import {
 } from './parseSummaryOutput.js';
 import { parseCompassSuggestions } from '../compass/parseCompassSuggestions.js';
 import { AppError } from '../errors/AppError.js';
-import { withoutMessage } from '../errors/logError.js';
+import { logError, withoutMessage } from '../errors/logError.js';
 
 const DEFAULT_SUMMARY_MODEL = 'Qwen/Qwen3-235B-A22B-Instruct-2507';
 
@@ -82,12 +82,12 @@ export const generationFailure = (err, { unconfiguredKey, failedKey }) => {
 };
 
 /** Suggestions never fail the summary: anything unexpected means none. */
-const compassSuggestionsFrom = (raw, compass) => {
+const compassSuggestionsFrom = (req, raw, compass) => {
   if (!compass) return [];
   try {
     return parseCompassSuggestions(extractJsonObject(raw)?.compass, compass);
   } catch (err) {
-    console.error('[journal-summaries compass parse]', err);
+    logError(req, 'compass_suggestions_parse_failed', withoutMessage(err));
     return [];
   }
 };
@@ -99,6 +99,7 @@ const compassSuggestionsFrom = (raw, compass) => {
  * @throws Error with code-like message prefixes for controller mapping
  */
 const completeSummaryFromMessages = async ({
+  req,
   messages,
   entries,
   signal,
@@ -124,11 +125,12 @@ const completeSummaryFromMessages = async ({
     ...parsed.value,
     bestQuoteEntryId,
     modelId,
-    compassSuggestions: compassSuggestionsFrom(raw, compass),
+    compassSuggestions: compassSuggestionsFrom(req, raw, compass),
   };
 };
 
 export const generateWeeklySummaryContent = async ({
+  req,
   entries,
   weekStart,
   weekEnd,
@@ -144,10 +146,11 @@ export const generateWeeklySummaryContent = async ({
     locale,
     compass,
   });
-  return completeSummaryFromMessages({ messages, entries, signal, compass, complete });
+  return completeSummaryFromMessages({ req, messages, entries, signal, compass, complete });
 };
 
 export const generateWeeklySummaryRevision = async ({
+  req,
   entries,
   weekStart,
   weekEnd,
@@ -169,7 +172,7 @@ export const generateWeeklySummaryRevision = async ({
     comments,
     compass,
   });
-  return completeSummaryFromMessages({ messages, entries, signal, compass, complete });
+  return completeSummaryFromMessages({ req, messages, entries, signal, compass, complete });
 };
 
 /** Anonymous preview: one entry, a shorter reflection, a smaller token budget. */

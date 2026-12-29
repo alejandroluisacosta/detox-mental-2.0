@@ -156,6 +156,7 @@ export const postCurrentJournalSummary = failsWith('summaryCreateFailed', async 
   let generated;
   try {
     generated = await generateWeeklySummaryContent({
+      req,
       entries,
       weekStart: range.rangeStart,
       weekEnd: range.rangeEnd,
@@ -253,6 +254,7 @@ export const postCurrentJournalSummaryRevision = failsWith('summaryReviseFailed'
   let generated;
   try {
     generated = await generateWeeklySummaryRevision({
+      req,
       entries,
       weekStart: range.rangeStart,
       weekEnd: range.rangeEnd,

@@ -27,23 +27,14 @@ Add a new numbered file in `backend/src/db/migrations/`. Never edit an
 applied one.
 
 ## 6. Throw errors; never build an error response
-Throw `AppError` for an expected failure. Wrap the controller in `failsWith` when
-an unexpected one needs that endpoint's own message instead of the generic 500. `errorHandler` sends
-`{ code, message }` and writes the log line.
+ESLint rejects `res.status(4xx/5xx)` and `console.error`: throw `AppError` and
+log with `logError`. What it cannot check:
 
-```javascript
-// BAD
-try { ... } catch (err) { return res.status(500).json({ message: err.message }); }
-// GOOD
-export const deleteEntry = failsWith('deleteFailed', async (req, res) => {
-  ...
-  if (!deletedId) throw new AppError(404, 'entryNotFound');
-});
-```
-
-Catch locally only when that changes behavior (a fallback, failing closed).
-Then log with `logError(req, event, err)`. A model call's error can quote the
-prompt: pass it through `withoutMessage` before logging it or using it as `cause`.
+- Wrap the controller in `failsWith` when an unexpected error needs that
+  endpoint's own message instead of the generic 500.
+- Catch locally only when that changes behavior (a fallback, failing closed).
+- A model call's error can quote the prompt: pass it through `withoutMessage`
+  before logging it or using it as `cause`.
 
 ## Additional constraints
 
