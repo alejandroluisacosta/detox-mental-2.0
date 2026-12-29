@@ -50,7 +50,7 @@ const RISKY_SQL = [
   /\bALTER\s+COLUMN\b/i,
   /\bSET\s+NOT\s+NULL\b/i,
   // Needs a table name before SET, so BEFORE UPDATE triggers do not match.
-  /\bUPDATE\s+(ONLY\s+)?("[^"]+"|[^\s;"])+(\s*\*)?(\s+(AS\s+)?[^\s;]+)?\s+SET\b/i,
+  /\bUPDATE\s+(ONLY\s+)?("[^"]+"|[^\s;"])+(\s*\*)?(\s+(AS\s+)?("[^"]+"|[^\s;]+))?\s+SET\b/i,
   // Upserts and MERGE. ON UPDATE SET NULL is a foreign key rule, not a data change.
   /(?<!\bON\s+)\bUPDATE\s+SET\b/i,
 ];

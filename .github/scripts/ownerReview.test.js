@@ -241,6 +241,7 @@ for (const sql of [
   "INSERT INTO goals VALUES (1) ON CONFLICT (id) DO UPDATE SET title = '';",
   "MERGE INTO goals USING seed ON seed.id = goals.id WHEN MATCHED THEN UPDATE SET title = '';",
   "UPDATE año SET title = '';",
+  `UPDATE goals AS "my goals" SET title = '';`,
   'ALTER TABLE goals RENAME TO aims;',
   'ALTER TABLE goals ALTER COLUMN title TYPE TEXT;',
   'ALTER TABLE goals ALTER title SET NOT NULL;',
