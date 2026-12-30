@@ -141,6 +141,48 @@ export const memoryJournalDb = ({
     }
 
     if (
+      /^SELECT t\.id, t\.name, t\.created_at, \(SELECT COUNT\(\*\)::int FROM journal_entries e WHERE e\.user_id = t\.user_id AND t\.name = ANY\(e\.topics\)\) AS entry_count FROM journal_custom_topics t WHERE t\.user_id = \$1 ORDER BY t\.created_at ASC$/.test(
+        text,
+      )
+    ) {
+      return {
+        rows: state.customTopics
+          .filter((t) => t.user_id === params[0])
+          .map((t) => ({
+            ...customTopicRow(t),
+            entry_count: state.entries.filter(
+              (e) => e.user_id === t.user_id && e.topics.includes(t.name),
+            ).length,
+          })),
+      };
+    }
+
+    if (
+      /^DELETE FROM journal_custom_topics WHERE id = \$2 AND user_id = \$1 RETURNING name$/.test(text)
+    ) {
+      const [userId, topicId] = params;
+      assertUuid(topicId);
+      const index = state.customTopics.findIndex((t) => t.id === topicId && t.user_id === userId);
+      if (index === -1) return { rows: [] };
+      const [removed] = state.customTopics.splice(index, 1);
+      return { rows: [{ name: removed.name }] };
+    }
+
+    if (
+      /^UPDATE journal_entries SET topics = array_remove\(topics, \$2\) WHERE user_id = \$1 AND topics @> ARRAY\[\$2\]::text\[\]$/.test(
+        text,
+      )
+    ) {
+      const [userId, name] = params;
+      for (const entry of state.entries) {
+        if (entry.user_id === userId && entry.topics.includes(name)) {
+          entry.topics = entry.topics.filter((topic) => topic !== name);
+        }
+      }
+      return { rows: [] };
+    }
+
+    if (
       /^INSERT INTO journal_entries \(user_id, content, topics\) VALUES \(\$1, \$2, \$3\) RETURNING id, content, topics, created_at$/.test(
         text,
       )

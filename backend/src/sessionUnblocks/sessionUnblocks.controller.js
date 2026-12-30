@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import pool from '../db/db.js';
 import { hashToken } from '../auth/token.js';
+import { AppError, failsWith } from '../errors/AppError.js';
 import {
   isValidSessionId,
   listSessionUnblockIdsForUser,
@@ -21,41 +22,31 @@ const hashesMatch = (a, b) => {
   return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
 };
 
-export async function getSessionUnblocks(req, res) {
-  try {
-    const sessionIds = await listSessionUnblockIdsForUser(req.user.id);
-    return res.status(200).json({ sessionIds });
-  } catch (err) {
-    console.error('[session-unblocks GET]', err);
-    return res.status(500).json({ message: 'Error al cargar sesiones desbloqueadas.' });
-  }
-}
+export const getSessionUnblocks = failsWith('sessionUnblocksLoadFailed', async (req, res) => {
+  const sessionIds = await listSessionUnblockIdsForUser(req.user.id);
+  return res.status(200).json({ sessionIds });
+});
 
-export async function postSessionUnblock(req, res) {
+export const postSessionUnblock = failsWith('sessionUnblockSaveFailed', async (req, res) => {
   const raw = req.body?.sessionId;
   const sessionId = typeof raw === 'string' ? parseInt(raw, 10) : raw;
   const code = req.body?.code;
 
   if (!isValidSessionId(sessionId)) {
-    return res.status(400).json({ message: 'sessionId inválido.' });
+    throw new AppError(400, 'sessionIdInvalid');
   }
 
   if (typeof code !== 'string' || !code) {
-    return res.status(403).json({ message: 'Código inválido.' });
+    throw new AppError(403, 'unlockCodeInvalid');
   }
 
-  try {
-    const db = dbFor(req);
-    const storedHash = await findUnlockCodeHash(sessionId, db);
+  const db = dbFor(req);
+  const storedHash = await findUnlockCodeHash(sessionId, db);
 
-    if (!storedHash || !hashesMatch(hashToken(code), storedHash)) {
-      return res.status(403).json({ message: 'Código inválido.' });
-    }
-
-    await recordSessionUnblock(req.user.id, sessionId, db);
-    return res.status(201).json({ ok: true, sessionId });
-  } catch (err) {
-    console.error('[session-unblocks POST]', err);
-    return res.status(500).json({ message: 'No se pudo guardar el desbloqueo.' });
+  if (!storedHash || !hashesMatch(hashToken(code), storedHash)) {
+    throw new AppError(403, 'unlockCodeInvalid');
   }
-}
+
+  await recordSessionUnblock(req.user.id, sessionId, db);
+  return res.status(201).json({ ok: true, sessionId });
+});

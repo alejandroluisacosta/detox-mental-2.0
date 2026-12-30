@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { runHandler } from '../errors/runHandler.testHelper.js';
 import {
   deleteJournalThread,
   getJournalThreads,
@@ -40,7 +41,7 @@ const mockRes = () => {
 
 const call = async (handler, req) => {
   const res = mockRes();
-  await handler({ headers: { 'accept-language': 'en' }, query: {}, ...req }, res);
+  await runHandler(handler, { headers: { 'accept-language': 'en' }, query: {}, ...req }, res);
   return res;
 };
 
@@ -117,7 +118,7 @@ test("user A cannot start a thread from user B's entry, or from one that doesn't
 
   assert.equal(foreign.statusCode, 404);
   assert.equal(missing.statusCode, 404);
-  assert.deepEqual(Object.keys(foreign.body), ['message']);
+  assert.deepEqual(Object.keys(foreign.body).sort(), ['code', 'message']);
   assert.equal(db.threads().length, 0);
   const listedForB = await listEntries(db, USER_B);
   assert.equal(listedForB.body.entries[0].thread, null);
@@ -357,7 +358,7 @@ test("user A cannot list user B's threads or add a Step to them", async () => {
 
   assert.deepEqual(listed.body.threads, []);
   assert.equal(added.statusCode, 404);
-  assert.deepEqual(Object.keys(added.body), ['message']);
+  assert.deepEqual(Object.keys(added.body).sort(), ['code', 'message']);
   assert.equal(db.entries().length, 1);
   const forB = await listThreads(db, USER_B);
   assert.equal(forB.body.threads[0].stepCount, 1);
@@ -492,7 +493,7 @@ test("user A cannot retag user B's thread", async () => {
   const res = await patchThread(db, started.body.thread.id, { topics: ['work'] }, USER_A);
 
   assert.equal(res.statusCode, 404);
-  assert.deepEqual(Object.keys(res.body), ['message']);
+  assert.deepEqual(Object.keys(res.body).sort(), ['code', 'message']);
   assert.deepEqual(db.threads()[0].topics, ['books']);
   assert.deepEqual(db.entries()[0].topics, ['books']);
   assert.equal(db.sources().length, 1);
@@ -600,7 +601,7 @@ test("user A cannot rename user B's thread", async () => {
   const res = await patchThread(db, threadOfB.id, { name: 'Stolen' }, USER_A);
 
   assert.equal(res.statusCode, 404);
-  assert.deepEqual(Object.keys(res.body), ['message']);
+  assert.deepEqual(Object.keys(res.body).sort(), ['code', 'message']);
   assert.equal(db.threads()[0].name, 'B only');
 });
 

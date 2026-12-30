@@ -59,7 +59,8 @@ const Journal = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user, status } = useAuth();
-  const { customTopics, allTopics, createTopic, renameTopic } = useJournalTopics();
+  const { customTopics, allTopics, createTopic, renameTopic, deleteTopic, refreshTopics } =
+    useJournalTopics();
   const { t, topicLabel } = useLocale();
   const textareaRef = useRef(null);
   const cameraInputRef = useRef(null);
@@ -83,6 +84,8 @@ const Journal = () => {
   const [fadeEdges, setFadeEdges] = useState({ left: false, right: false });
   const [topicModal, setTopicModal] = useState(null);
   const [topicNameSaving, setTopicNameSaving] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState(null);
+  const [topicDeleting, setTopicDeleting] = useState(false);
   const [showImageSourceSheet, setShowImageSourceSheet] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [pulseHelp, setPulseHelp] = useState(false);
@@ -311,6 +314,51 @@ const Journal = () => {
     } finally {
       setTopicNameSaving(false);
     }
+  };
+
+  const handleRequestDeleteTopic = async () => {
+    if (!topicModal || topicModal.mode !== 'rename' || topicNameSaving) return;
+    const { id, name } = topicModal;
+    let topics;
+    try {
+      topics = await refreshTopics();
+    } catch (err) {
+      console.error('[journal-topics refresh]', err);
+    }
+    // A cached count could understate how many entries lose the tag for good.
+    if (!topics) {
+      emitToast(t('journal.topicDeleteFailed'));
+      return;
+    }
+    const current = topics.find((item) => item.id === id);
+    if (!current) {
+      setTopicModal(null);
+      emitToast(t('journal.topicDeleteFailed'));
+      return;
+    }
+    setTopicModal(null);
+    setDeleteConfirm({ id, name, entryCount: current.entryCount });
+  };
+
+  const handleConfirmDeleteTopic = async () => {
+    if (!deleteConfirm || topicDeleting) return;
+    setTopicDeleting(true);
+    try {
+      await deleteTopic(deleteConfirm.id);
+      setSelectedTopics((prev) => prev.filter((item) => item !== deleteConfirm.name));
+      emitToast(t('journal.topicDeleteSuccess'));
+      setDeleteConfirm(null);
+    } catch (err) {
+      emitToast(err.message || t('journal.topicDeleteFailed'));
+    } finally {
+      setTopicDeleting(false);
+    }
+  };
+
+  const deleteConfirmText = (count) => {
+    if (count === 0) return t('journal.deleteTopicTextNone');
+    if (count === 1) return t('journal.deleteTopicTextOne');
+    return t('journal.deleteTopicTextMany', { count });
   };
 
   const clearImage = () => {
@@ -803,11 +851,33 @@ const Journal = () => {
             if (!topicNameSaving) setTopicModal(null);
           }}
           onSave={handleSaveTopicName}
+          onDelete={topicModal.mode === 'rename' ? handleRequestDeleteTopic : undefined}
           saving={topicNameSaving}
         />
       )}
 
       {showThread && thread && <JournalThreadSheet thread={thread} onClose={closeThread} />}
+
+      {deleteConfirm && (
+        <JournalConfirmModal
+          labelledById="journal-delete-topic-title"
+          title={t('journal.deleteTopicTitle')}
+          text={deleteConfirmText(deleteConfirm.entryCount)}
+          onClose={() => {
+            if (!topicDeleting) setDeleteConfirm(null);
+          }}
+          primary={{
+            label: t('journal.deleteTopicConfirm'),
+            onClick: handleConfirmDeleteTopic,
+            disabled: topicDeleting,
+          }}
+          secondary={{
+            label: t('journal.cancel'),
+            onClick: () => setDeleteConfirm(null),
+            disabled: topicDeleting,
+          }}
+        />
+      )}
 
       {showMemory && journalMemory && (
         <JournalMemorySheet

@@ -15,6 +15,25 @@ export default [
     },
   },
   {
+    files: ['src/**/*.js', 'api/**/*.js'],
+    ignores: ['**/*.test.js'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'CallExpression[callee.property.name=/^(status|sendStatus)$/][arguments.0.value>=400]',
+          message: 'Throw an AppError instead. See backend/AGENTS.md, section 6.',
+        },
+      ],
+      'no-console': ['error', { allow: ['log'] }],
+    },
+  },
+  {
+    files: ['src/errors/logError.js'],
+    rules: { 'no-console': 'off' },
+  },
+  {
     files: ['**/*.test.js'],
     languageOptions: {
       globals: { ...globals.node },

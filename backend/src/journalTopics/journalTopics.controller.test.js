@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { patchCustomTopic } from './journalTopics.controller.js';
+import { getCustomTopics, patchCustomTopic, removeCustomTopic } from './journalTopics.controller.js';
 import {
   getJournalThreads,
   patchJournalThread,
   postJournalThread,
   postJournalThreadStep,
 } from '../journalThreads/journalThreads.controller.js';
+import { runHandler } from '../errors/runHandler.testHelper.js';
 import { memoryJournalDb } from '../journalEntries/journalEntries.testDb.js';
 
 const USER_A = 'user-a';
@@ -16,6 +17,7 @@ const call = async (handler, db, { userId = USER_A, ...req }) => {
   const res = {
     statusCode: null,
     body: null,
+    ended: false,
     status(code) {
       res.statusCode = code;
       return res;
@@ -24,8 +26,13 @@ const call = async (handler, db, { userId = USER_A, ...req }) => {
       res.body = payload;
       return res;
     },
+    end() {
+      res.ended = true;
+      return res;
+    },
   };
-  await handler(
+  await runHandler(
+    handler,
     { headers: { 'accept-language': 'en' }, query: {}, user: { id: userId }, db, ...req },
     res,
   );
@@ -123,4 +130,103 @@ test('when any write fails, the topic, its threads and its entries keep the old 
     assert.deepEqual(db.threads()[0].topics, ['Family']);
     assert.deepEqual(db.entries()[0].topics, ['Family']);
   }
+});
+
+const setup = () => {
+  const db = memoryJournalDb({
+    customTopics: { [USER_A]: ['Family', 'Gym'], [USER_B]: ['Family'] },
+  });
+  db.seedEntry({ id: 'a1', userId: USER_A, topics: ['Family', 'work'] });
+  db.seedEntry({ id: 'a2', userId: USER_A, topics: ['Gym', 'Family', 'reflection'] });
+  db.seedEntry({ id: 'a3', userId: USER_A, topics: ['Gym'] });
+  db.seedEntry({ id: 'b1', userId: USER_B, topics: ['Family'] });
+  return db;
+};
+
+const topicsOf = (db, id) => db.entries().find((e) => e.id === id).topics;
+
+test('deleting a custom topic removes it from that user\'s entries and keeps the entries', async () => {
+  const db = setup();
+
+  const res = await call(removeCustomTopic, db, { params: { id: topicIdOf(db, USER_A, 'Family') } });
+
+  assert.equal(res.statusCode, 204);
+  assert.equal(res.ended, true);
+  assert.deepEqual(
+    db.customTopics().map((t) => [t.user_id, t.name]),
+    [
+      [USER_A, 'Gym'],
+      [USER_B, 'Family'],
+    ],
+  );
+  assert.equal(db.entries().filter((e) => e.user_id === USER_A).length, 3);
+  assert.deepEqual(topicsOf(db, 'a1'), ['work']);
+  assert.deepEqual(topicsOf(db, 'a2'), ['Gym', 'reflection']);
+  assert.deepEqual(topicsOf(db, 'a3'), ['Gym']);
+});
+
+test('deleting a custom topic leaves another user\'s topic of the same name and their entries', async () => {
+  const db = setup();
+
+  await call(removeCustomTopic, db, { params: { id: topicIdOf(db, USER_A, 'Family') } });
+
+  assert.ok(db.customTopics().some((t) => t.user_id === USER_B && t.name === 'Family'));
+  assert.deepEqual(topicsOf(db, 'b1'), ['Family']);
+});
+
+test('a user cannot delete another user\'s custom topic', async () => {
+  const db = setup();
+  const before = { topics: db.customTopics(), entries: db.entries() };
+
+  const res = await call(removeCustomTopic, db, { params: { id: topicIdOf(db, USER_B, 'Family') } });
+
+  assert.equal(res.statusCode, 404);
+  assert.deepEqual(db.customTopics(), before.topics);
+  assert.deepEqual(db.entries(), before.entries);
+});
+
+test('deleting an unknown topic id returns 404', async () => {
+  const db = setup();
+
+  for (const id of ['work', 'a0000000-0000-4000-8000-00000000000a']) {
+    const res = await call(removeCustomTopic, db, { params: { id } });
+    assert.equal(res.statusCode, 404, id);
+  }
+
+  assert.equal(db.customTopics().length, 3);
+});
+
+test('a failing entry update rolls back the topic deletion', async () => {
+  const db = setup();
+  db.failOn(/^UPDATE journal_entries/);
+  const id = topicIdOf(db, USER_A, 'Family');
+
+  const res = await silenced(() => call(removeCustomTopic, db, { params: { id } }));
+
+  assert.equal(res.statusCode, 500);
+  assert.ok(db.customTopics().some((t) => t.id === id));
+  assert.deepEqual(topicsOf(db, 'a1'), ['Family', 'work']);
+});
+
+test('listing custom topics reports how many of the user\'s entries carry each one', async () => {
+  const db = setup();
+
+  const res = await call(getCustomTopics, db, {});
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(
+    res.body.topics.map((t) => [t.name, t.entryCount]),
+    [
+      ['Family', 2],
+      ['Gym', 2],
+    ],
+  );
+});
+
+test('a custom topic with no tagged entries reports a count of zero', async () => {
+  const db = memoryJournalDb({ customTopics: { [USER_A]: ['Empty'] } });
+
+  const res = await call(getCustomTopics, db, {});
+
+  assert.deepEqual(res.body.topics.map((t) => [t.name, t.entryCount]), [['Empty', 0]]);
 });

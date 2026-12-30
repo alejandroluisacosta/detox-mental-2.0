@@ -1,5 +1,6 @@
 import { test, mock, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { runHandler } from '../errors/runHandler.testHelper.js';
 import { postFirstReflection } from './journalFirstReflection.controller.js';
 import { memoryRateLimitDb } from '../rateLimit/rateLimit.testDb.js';
 
@@ -51,7 +52,7 @@ const makeHarness = ({ generate } = {}) => {
       removeListener() {},
     };
     const res = makeRes();
-    await postFirstReflection(req, res);
+    await runHandler(postFirstReflection, req, res);
     return res;
   };
 

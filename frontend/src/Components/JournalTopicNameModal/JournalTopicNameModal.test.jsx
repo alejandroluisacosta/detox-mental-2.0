@@ -16,6 +16,7 @@ const renderModal = ({
   onClose = vi.fn(),
   onSave = vi.fn(),
   saving = false,
+  onDelete,
 } = {}) => {
   writeStoredLocale('en');
   return render(
@@ -28,6 +29,7 @@ const renderModal = ({
         onClose={onClose}
         onSave={onSave}
         saving={saving}
+        onDelete={onDelete}
       />
     </LocaleProvider>,
   );
@@ -58,6 +60,23 @@ describe('JournalTopicNameModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'SAVE' }));
 
     expect(screen.getByRole('alert').textContent).toBe('Enter a topic name.');
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  test('shows no delete button unless a delete handler is given', () => {
+    renderModal({ initialName: 'Family' });
+
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+
+  test('delete button calls the delete handler without saving', () => {
+    const onDelete = vi.fn();
+    const onSave = vi.fn();
+    renderModal({ initialName: 'Family', onDelete, onSave });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(onDelete).toHaveBeenCalledTimes(1);
     expect(onSave).not.toHaveBeenCalled();
   });
 

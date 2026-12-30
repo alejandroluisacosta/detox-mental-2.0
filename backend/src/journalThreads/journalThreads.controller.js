@@ -1,6 +1,5 @@
 import pool from '../db/db.js';
-import { journalMessage } from '../i18n/journalMessages.js';
-import { localeFromRequest } from '../i18n/locale.js';
+import { AppError, failsWith } from '../errors/AppError.js';
 import { parseEntryContent, parseTopics } from '../journalEntries/journalEntries.controller.js';
 import {
   addThreadStepForUser,
@@ -12,19 +11,20 @@ import {
 
 export const MAX_THREAD_NAME_CHARS = 80;
 
-const parseThreadName = (raw, locale) => {
+const parseThreadName = (raw) => {
   const name = typeof raw === 'string' ? raw.trim() : '';
-  if (!name) return { ok: false, message: journalMessage(locale, 'threadNameRequired') };
-  if (name.length > MAX_THREAD_NAME_CHARS) {
-    return {
-      ok: false,
-      message: journalMessage(locale, 'threadNameTooLong', { max: MAX_THREAD_NAME_CHARS }),
-    };
+  if (!name) {
+    throw new AppError(400, 'threadNameRequired');
   }
-  return { ok: true, name };
+  if (name.length > MAX_THREAD_NAME_CHARS) {
+    throw new AppError(400, 'threadNameTooLong', { values: { max: MAX_THREAD_NAME_CHARS } });
+  }
+  return name;
 };
 
 const ERROR_STATUS = { entryNotFound: 404, entryInThread: 409, threadNotFound: 404 };
+
+const serviceError = (error) => new AppError(ERROR_STATUS[error], error);
 
 // Postgres rejects a malformed uuid with an error; to the client it is just a missing row.
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -34,122 +34,75 @@ const parseThreadId = (req) => {
   return UUID_PATTERN.test(id) ? id : null;
 };
 
-const sendError = (res, locale, error) =>
-  res.status(ERROR_STATUS[error]).json({ message: journalMessage(locale, error) });
-
-export const postJournalThread = async (req, res) => {
-  const locale = localeFromRequest(req);
+export const postJournalThread = failsWith('threadStartFailed', async (req, res) => {
   const rawEntryId = req.body?.entryId;
   const entryId = typeof rawEntryId === 'string' ? rawEntryId.trim() : '';
   if (!entryId) {
-    return res.status(400).json({ message: journalMessage(locale, 'invalidEntryId') });
+    throw new AppError(400, 'invalidEntryId');
   }
+  const name = parseThreadName(req.body?.name);
+  if (!UUID_PATTERN.test(entryId)) throw serviceError('entryNotFound');
 
-  const parsedName = parseThreadName(req.body?.name, locale);
-  if (!parsedName.ok) {
-    return res.status(400).json({ message: parsedName.message });
-  }
-  if (!UUID_PATTERN.test(entryId)) return sendError(res, locale, 'entryNotFound');
+  const { thread, error } = await startJournalThreadForUser(
+    req.user.id,
+    entryId,
+    name,
+    req.db ?? pool,
+  );
+  if (error) throw serviceError(error);
+  return res.status(201).json({ thread });
+});
 
-  try {
-    const result = await startJournalThreadForUser(
-      req.user.id,
-      entryId,
-      parsedName.name,
-      req.db ?? pool,
-    );
-    if (result.error) return sendError(res, locale, result.error);
-    return res.status(201).json({ thread: result.thread });
-  } catch (err) {
-    console.error('[journal-threads POST]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'threadStartFailed') });
-  }
-};
+export const getJournalThreads = failsWith('threadsLoadFailed', async (req, res) => {
+  const search = typeof req.query?.q === 'string' ? req.query.q : '';
+  const threads = await listJournalThreadsForUser(req.user.id, search, req.db ?? pool);
+  return res.status(200).json({ threads });
+});
 
-export const getJournalThreads = async (req, res) => {
-  const locale = localeFromRequest(req);
-  try {
-    const search = typeof req.query?.q === 'string' ? req.query.q : '';
-    const threads = await listJournalThreadsForUser(req.user.id, search, req.db ?? pool);
-    return res.status(200).json({ threads });
-  } catch (err) {
-    console.error('[journal-threads GET]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'threadsLoadFailed') });
-  }
-};
-
-export const postJournalThreadStep = async (req, res) => {
-  const locale = localeFromRequest(req);
+export const postJournalThreadStep = failsWith('saveFailed', async (req, res) => {
   const threadId = parseThreadId(req);
+  const content = parseEntryContent(req.body?.content);
+  if (!threadId) throw serviceError('threadNotFound');
 
-  const parsedContent = parseEntryContent(req.body?.content, locale);
-  if (!parsedContent.ok) {
-    return res.status(400).json({ message: parsedContent.message });
-  }
-  if (!threadId) return sendError(res, locale, 'threadNotFound');
+  const { entry, error } = await addThreadStepForUser(
+    req.user.id,
+    threadId,
+    content,
+    req.db ?? pool,
+  );
+  if (error) throw serviceError(error);
+  return res.status(201).json({ entry });
+});
 
-  try {
-    const result = await addThreadStepForUser(
-      req.user.id,
-      threadId,
-      parsedContent.content,
-      req.db ?? pool,
-    );
-    if (result.error) return sendError(res, locale, result.error);
-    return res.status(201).json({ entry: result.entry });
-  } catch (err) {
-    console.error('[journal-threads steps POST]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'saveFailed') });
-  }
-};
-
-export const patchJournalThread = async (req, res) => {
-  const locale = localeFromRequest(req);
+export const patchJournalThread = failsWith('threadUpdateFailed', async (req, res) => {
   const threadId = parseThreadId(req);
   const body = req.body ?? {};
   const renaming = Object.hasOwn(body, 'name');
   const retagging = Object.hasOwn(body, 'topics');
 
   if (!renaming && !retagging) {
-    return res.status(400).json({ message: journalMessage(locale, 'threadChangesRequired') });
+    throw new AppError(400, 'threadChangesRequired');
   }
-  const parsedName = renaming ? parseThreadName(body.name, locale) : null;
-  if (parsedName && !parsedName.ok) {
-    return res.status(400).json({ message: parsedName.message });
-  }
-  if (!threadId) return sendError(res, locale, 'threadNotFound');
+  const name = renaming ? parseThreadName(body.name) : undefined;
+  if (!threadId) throw serviceError('threadNotFound');
 
-  try {
-    const db = req.db ?? pool;
-    const changes = { name: parsedName?.name };
-    if (retagging) {
-      const parsedTopics = await parseTopics(body.topics, locale, req.user.id, db);
-      if (!parsedTopics.ok) {
-        return res.status(400).json({ message: parsedTopics.message });
-      }
-      changes.topics = parsedTopics.topics;
-    }
+  const db = req.db ?? pool;
+  const topics = retagging ? await parseTopics(body.topics, req.user.id, db) : undefined;
+  const { thread, error } = await updateJournalThreadForUser(
+    req.user.id,
+    threadId,
+    { name, topics },
+    db,
+  );
+  if (error) throw serviceError(error);
+  return res.status(200).json({ thread });
+});
 
-    const result = await updateJournalThreadForUser(req.user.id, threadId, changes, db);
-    if (result.error) return sendError(res, locale, result.error);
-    return res.status(200).json({ thread: result.thread });
-  } catch (err) {
-    console.error('[journal-threads PATCH]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'threadUpdateFailed') });
-  }
-};
-
-export const deleteJournalThread = async (req, res) => {
-  const locale = localeFromRequest(req);
+export const deleteJournalThread = failsWith('threadDeleteFailed', async (req, res) => {
   const threadId = parseThreadId(req);
-  if (!threadId) return sendError(res, locale, 'threadNotFound');
+  if (!threadId) throw serviceError('threadNotFound');
 
-  try {
-    const deleted = await deleteJournalThreadForUser(req.user.id, threadId, req.db ?? pool);
-    if (!deleted) return sendError(res, locale, 'threadNotFound');
-    return res.status(204).send();
-  } catch (err) {
-    console.error('[journal-threads DELETE]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'threadDeleteFailed') });
-  }
-};
+  const deleted = await deleteJournalThreadForUser(req.user.id, threadId, req.db ?? pool);
+  if (!deleted) throw serviceError('threadNotFound');
+  return res.status(204).send();
+});
