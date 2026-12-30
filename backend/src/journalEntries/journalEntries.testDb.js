@@ -8,7 +8,13 @@ export const memoryJournalDb = ({
   customTopics = {},
   clock = () => new Date('2026-12-01T10:00:00.000Z'),
 } = {}) => {
-  let state = { entries: [], sources: [] };
+  let state = {
+    entries: [],
+    sources: [],
+    topics: Object.entries(customTopics).flatMap(([userId, names]) =>
+      names.map((name) => ({ id: `topic-${userId}-${name}`, user_id: userId, name })),
+    ),
+  };
   let snapshot = null;
   let failOn = null;
   const statements = [];
@@ -48,8 +54,54 @@ export const memoryJournalDb = ({
     }
 
     if (/^SELECT id, name, created_at FROM journal_custom_topics WHERE user_id = \$1/.test(text)) {
-      const names = customTopics[params[0]] ?? [];
-      return { rows: names.map((name) => ({ id: `topic-${name}`, name, created_at: clock() })) };
+      return {
+        rows: state.topics
+          .filter((t) => t.user_id === params[0])
+          .map((t) => ({ id: t.id, name: t.name, created_at: clock() })),
+      };
+    }
+
+    if (
+      /^SELECT t\.id, t\.name, t\.created_at, \(SELECT COUNT\(\*\)::int FROM journal_entries e WHERE e\.user_id = t\.user_id AND t\.name = ANY\(e\.topics\)\) AS entry_count FROM journal_custom_topics t WHERE t\.user_id = \$1 ORDER BY t\.created_at ASC$/.test(
+        text,
+      )
+    ) {
+      return {
+        rows: state.topics
+          .filter((t) => t.user_id === params[0])
+          .map((t) => ({
+            id: t.id,
+            name: t.name,
+            created_at: clock(),
+            entry_count: state.entries.filter(
+              (e) => e.user_id === t.user_id && e.topics.includes(t.name),
+            ).length,
+          })),
+      };
+    }
+
+    if (
+      /^DELETE FROM journal_custom_topics WHERE id = \$2 AND user_id = \$1 RETURNING name$/.test(text)
+    ) {
+      const [userId, topicId] = params;
+      const index = state.topics.findIndex((t) => t.id === topicId && t.user_id === userId);
+      if (index === -1) return { rows: [] };
+      const [removed] = state.topics.splice(index, 1);
+      return { rows: [{ name: removed.name }] };
+    }
+
+    if (
+      /^UPDATE journal_entries SET topics = array_remove\(topics, \$2\) WHERE user_id = \$1 AND topics @> ARRAY\[\$2\]::text\[\]$/.test(
+        text,
+      )
+    ) {
+      const [userId, name] = params;
+      for (const entry of state.entries) {
+        if (entry.user_id === userId && entry.topics.includes(name)) {
+          entry.topics = entry.topics.filter((topic) => topic !== name);
+        }
+      }
+      return { rows: [] };
     }
 
     if (
@@ -182,6 +234,7 @@ export const memoryJournalDb = ({
       failOn = pattern;
     },
     entries: () => clone(state.entries),
+    topics: () => clone(state.topics),
     sources: () => clone(state.sources),
     seedEntry({ id, userId, content = 'seeded', topics = [], source = null, createdAt }) {
       const entry = {

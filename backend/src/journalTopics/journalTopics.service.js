@@ -1,4 +1,5 @@
 import pool from '../db/db.js';
+import { withTransaction } from '../db/withTransaction.js';
 
 const mapRow = (row) => ({
   id: row.id,
@@ -15,6 +16,19 @@ export const listCustomTopicsForUser = async (userId, db = pool) => {
     [userId],
   );
   return rows.map(mapRow);
+};
+
+export const listCustomTopicsWithEntryCounts = async (userId, db = pool) => {
+  const { rows } = await db.query(
+    `SELECT t.id, t.name, t.created_at,
+       (SELECT COUNT(*)::int FROM journal_entries e
+        WHERE e.user_id = t.user_id AND t.name = ANY(e.topics)) AS entry_count
+     FROM journal_custom_topics t
+     WHERE t.user_id = $1
+     ORDER BY t.created_at ASC`,
+    [userId],
+  );
+  return rows.map((row) => ({ ...mapRow(row), entryCount: row.entry_count }));
 };
 
 export const countCustomTopicsForUser = async (userId) => {
@@ -82,4 +96,25 @@ export const renameCustomTopic = async (userId, topicId, newName) => {
   } finally {
     client.release();
   }
+};
+
+export const deleteCustomTopic = async (userId, topicId, db = pool) => {
+  const result = await withTransaction(db, async (client) => {
+    const { rows } = await client.query(
+      `DELETE FROM journal_custom_topics
+       WHERE id = $2 AND user_id = $1
+       RETURNING name`,
+      [userId, topicId],
+    );
+    if (!rows[0]) return { rollback: true, deleted: false };
+
+    await client.query(
+      `UPDATE journal_entries
+       SET topics = array_remove(topics, $2)
+       WHERE user_id = $1 AND topics @> ARRAY[$2]::text[]`,
+      [userId, rows[0].name],
+    );
+    return { deleted: true };
+  });
+  return result.deleted;
 };

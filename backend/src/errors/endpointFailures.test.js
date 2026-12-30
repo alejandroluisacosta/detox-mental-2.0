@@ -74,6 +74,7 @@ const cases = [
   [topics.getCustomTopics, {}, 500, 'Could not load your topics.'],
   [topics.postCustomTopic, { body: { name: 'Family' } }, 500, 'Could not create the topic.'],
   [topics.patchCustomTopic, { body: { name: 'Family' } }, 500, 'Could not rename the topic.'],
+  [topics.removeCustomTopic, {}, 500, 'Could not delete the topic.'],
   [summaries.getCurrentJournalSummary, {}, 500, 'Error loading the summary.'],
   [summaries.postCurrentJournalSummary, {}, 500, 'Error creating the summary.'],
   [summaries.postCurrentJournalSummaryRevision, {}, 500, 'Could not revise the summary.'],

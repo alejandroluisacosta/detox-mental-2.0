@@ -1,7 +1,9 @@
+import pool from '../db/db.js';
 import {
   countCustomTopicsForUser,
   createCustomTopic,
-  listCustomTopicsForUser,
+  deleteCustomTopic,
+  listCustomTopicsWithEntryCounts,
   renameCustomTopic,
 } from './journalTopics.service.js';
 import {
@@ -27,8 +29,17 @@ const rejectDuplicateName = (err) => {
     : err;
 };
 
+const INVALID_TEXT_REPRESENTATION = '22P02';
+
+// The id is not a valid UUID, so no topic can match it.
+const rejectInvalidId = (err) => {
+  throw err.code === INVALID_TEXT_REPRESENTATION
+    ? new AppError(404, 'customTopicNotFound', { cause: err })
+    : err;
+};
+
 export const getCustomTopics = failsWith('topicsLoadFailed', async (req, res) => {
-  const topics = await listCustomTopicsForUser(req.user.id);
+  const topics = await listCustomTopicsWithEntryCounts(req.user.id, req.db ?? pool);
   return res.status(200).json({ topics });
 });
 
@@ -59,4 +70,19 @@ export const patchCustomTopic = failsWith('topicRenameFailed', async (req, res) 
     throw new AppError(404, 'customTopicNotFound');
   }
   return res.status(200).json({ topic });
+});
+
+export const removeCustomTopic = failsWith('topicDeleteFailed', async (req, res) => {
+  const topicId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+  if (!topicId) {
+    throw new AppError(404, 'customTopicNotFound');
+  }
+
+  const deleted = await deleteCustomTopic(req.user.id, topicId, req.db ?? pool).catch(
+    rejectInvalidId,
+  );
+  if (!deleted) {
+    throw new AppError(404, 'customTopicNotFound');
+  }
+  return res.status(204).end();
 });
