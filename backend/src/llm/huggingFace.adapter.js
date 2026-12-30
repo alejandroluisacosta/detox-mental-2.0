@@ -18,7 +18,8 @@ export const huggingFaceAdapter = {
       throw err;
     }
 
-    const content = response.choices?.[0]?.message?.content;
+    if (!response.choices[0]) throw new Error('no choices in the response');
+    const content = response.choices[0].message?.content;
     const { usage } = response;
     return {
       text: typeof content === 'string' ? content : '',

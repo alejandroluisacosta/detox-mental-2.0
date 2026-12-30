@@ -7,7 +7,10 @@ const LLM_TIMEOUT_MS = 45_000;
 
 const rejectOnAbort = (signal) =>
   new Promise((_, reject) => {
-    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    const fail = () => reject(signal.reason);
+    // An abort that came while the adapter was starting has already fired.
+    if (signal.aborted) fail();
+    else signal.addEventListener('abort', fail, { once: true });
   });
 
 /**
@@ -29,7 +32,12 @@ export const createLlm = ({ adapter, timeoutMs = LLM_TIMEOUT_MS }) => {
     } catch (err) {
       if (abortSignal.aborted) throw new LlmError('llm_timeout');
       const { upstreamStatus, stack } = withoutMessage(err);
-      throw new LlmError('llm_unavailable', { upstreamStatus, stack });
+      throw new LlmError('llm_unavailable', {
+        upstreamStatus,
+        stack,
+        // A failed fetch keeps the network code (ENOTFOUND) in its cause.
+        origin: { name: err?.name, code: err?.code ?? err?.cause?.code, upstreamStatus },
+      });
     }
   };
 
@@ -53,7 +61,7 @@ export const createLlm = ({ adapter, timeoutMs = LLM_TIMEOUT_MS }) => {
         logCall({ outcome: 'ok', usage });
         return { text, usage };
       } catch (err) {
-        logCall({ outcome: call.signal?.aborted ? 'aborted' : err.code });
+        logCall({ outcome: call.signal?.aborted ? 'aborted' : err.code, error: err.origin });
         throw err;
       }
     },

@@ -73,6 +73,21 @@ test('a provider failure is llm_unavailable, keeps the upstream status and drops
   assert.doesNotMatch(lines()[0], /dear diary/);
 });
 
+test('the log tells a network failure from a provider rejection', async (t) => {
+  const { llm, lines } = setup(t, {
+    complete: async () => {
+      throw new TypeError('fetch failed', {
+        cause: Object.assign(new Error('getaddrinfo dear diary'), { code: 'ENOTFOUND' }),
+      });
+    },
+  });
+
+  await assert.rejects(llm.complete(CALL), { code: 'llm_unavailable' });
+
+  assert.deepEqual(JSON.parse(lines()[0]).error, { name: 'TypeError', code: 'ENOTFOUND' });
+  assert.doesNotMatch(lines()[0], /dear diary/);
+});
+
 test('a provider that never answers is llm_timeout, and its request is aborted', async (t) => {
   let sentSignal;
   const { llm, lines } = setup(t, {

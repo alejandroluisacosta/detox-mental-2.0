@@ -6,7 +6,7 @@ date: 2026-12-30
 # One LLM port, with the provider behind an adapter
 
 **Decision:**  
-Every language model call goes through one port, `backend/src/llm/llm.js`. Feature code may not import a model provider's SDK; only an adapter may, and ESLint enforces it. Hugging Face is the first adapter (`huggingFace.adapter.js`).
+Every language model call goes through one port, `backend/src/llm/llm.js`. Feature code may not import a model provider's SDK; only an adapter may. ESLint enforces it for `@huggingface/*`; a new provider's package must be added to that rule. Hugging Face is the first adapter (`huggingFace.adapter.js`).
 
 The contract is `complete({ feature, model, messages, maxTokens, temperature, signal })`, which resolves to `{ text, usage? }` or throws an `LlmError` whose `code` is `llm_misconfigured`, `llm_timeout` or `llm_unavailable`. The port owns what is the same for every call: the credentials check, the 45-second timeout and abort, the error codes, dropping the provider's message (it can quote the user's text), and one log line per call with feature, model, latency, outcome and token usage. Each feature keeps its prompts, its model id, its rate limit and what the user sees when a call fails.
 

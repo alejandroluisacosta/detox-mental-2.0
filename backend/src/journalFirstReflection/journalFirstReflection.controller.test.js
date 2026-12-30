@@ -2,6 +2,7 @@ import { test, mock, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { runHandler } from '../errors/runHandler.testHelper.js';
 import { postFirstReflection } from './journalFirstReflection.controller.js';
+import { buildFirstReflectionMessages } from '../journalSummaries/prompts.js';
 import { failingLlm, fakeLlm } from '../llm/llm.testHelper.js';
 import { memoryRateLimitDb } from '../rateLimit/rateLimit.testDb.js';
 
@@ -171,9 +172,13 @@ test('the kill switch refuses every request before any model call', async () => 
 
 test('the locale of the request picks the prompt', async () => {
   const { calls, send } = makeHarness();
+  const promptIn = (locale) => buildFirstReflectionMessages({ content: ENTRY.trim(), locale });
+  assert.notDeepEqual(promptIn('en'), promptIn('es'));
+
   await send({ ip: '1.1.1.1', locale: 'en' });
   await send({ ip: '2.2.2.2', locale: 'es' });
-  assert.notDeepEqual(calls[0].messages, calls[1].messages);
+
+  assert.deepEqual(calls.map((call) => call.messages), [promptIn('en'), promptIn('es')]);
 });
 
 for (const [code, status, message] of [

@@ -52,7 +52,7 @@ const seedWeek = (db) => {
   db.seedEntry({ userId: USER_A, content: 'Work felt heavy again.', createdAt: new Date(now - 120_000) });
 };
 
-const send = async (handler, { db, model, body, locale = 'en' }) => {
+const send = async (handler, { db, model, body, locale = 'en', onListening }) => {
   const res = mockRes();
   const listeners = {};
   await runHandler(
@@ -65,6 +65,7 @@ const send = async (handler, { db, model, body, locale = 'en' }) => {
       headers: { 'accept-language': locale },
       on: (event, fn) => {
         listeners[event] = fn;
+        onListening?.(listeners);
       },
       removeListener: () => {},
     },
@@ -355,4 +356,43 @@ test('a provider failure is logged with its upstream status and where it was thr
   const { error } = JSON.parse(errorLog.mock.calls[0].arguments[0]);
   assert.equal(error.upstreamStatus, 422);
   assert.match(error.stack, /llm\.testHelper\.js/);
+});
+
+for (const [name, handler, body] of [
+  ['generation', postCurrentJournalSummary],
+  ['revision', postCurrentJournalSummaryRevision, REVISION],
+]) {
+  test(`${name}: when the user leaves, the model call is stopped`, async () => {
+    mock.method(console, 'error', () => {});
+    const db = memoryCompassDb();
+    seedWeek(db);
+    if (body) await send(postCurrentJournalSummary, { db, model: fakeModel(summaryJson([])) });
+
+    let leave;
+    const model = fakeLlm(({ signal }) => {
+      leave();
+      return signal.aborted ? new Promise(() => {}) : summaryJson([]);
+    });
+    const res = await send(handler, {
+      db,
+      model,
+      body,
+      onListening: (listeners) => {
+        leave = listeners.close;
+      },
+    });
+
+    assert.equal(model.calls[0].signal.aborted, true);
+    assert.equal(res.statusCode, 504);
+  });
+}
+
+test('HF_JOURNAL_SUMMARY_MODEL replaces the model that writes the summary', async (t) => {
+  t.after(() => delete process.env.HF_JOURNAL_SUMMARY_MODEL);
+  process.env.HF_JOURNAL_SUMMARY_MODEL = 'other/writer';
+  const db = memoryCompassDb();
+  seedWeek(db);
+  const model = fakeModel(summaryJson([]));
+  await send(postCurrentJournalSummary, { db, model });
+  assert.equal(model.calls[0].model, 'other/writer');
 });

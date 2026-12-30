@@ -65,6 +65,11 @@ test('a reply without text content comes back as empty text', async () => {
   assert.equal((await defaultLlm.complete(CALL)).text, '');
 });
 
+test('a response with no choices is a provider failure, not an empty answer', async () => {
+  providerAnswers(200, { ...completion('unused', null), choices: [] });
+  await assert.rejects(defaultLlm.complete(CALL), { code: 'llm_unavailable' });
+});
+
 test('an HTTP error from Hugging Face is llm_unavailable with its status', async () => {
   providerAnswers(422, { error: 'rejected input: dear diary' });
   await assert.rejects(defaultLlm.complete(CALL), {

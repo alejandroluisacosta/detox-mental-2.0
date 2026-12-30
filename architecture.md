@@ -230,8 +230,8 @@ resolves to `{ text, usage? }`.
 - The port checks the credentials, stops a call after 45 s or when the caller's
   `signal` aborts, and raises only `LlmError`, with `code` `llm_misconfigured`,
   `llm_timeout` or `llm_unavailable` and never the provider's message.
-- It writes one `llm_call` JSON line per call: feature, model, latency, outcome
-  and token usage. Never the prompt or the reply.
+- It writes one `llm_call` JSON line per call: feature, model, latency, outcome,
+  token usage, and for a failure the original error's name and codes. Never the prompt or the reply.
 - `src/llm/huggingFace.adapter.js` is the only module that imports the provider's
   SDK; ESLint enforces it. Changing provider means writing another adapter.
 - Prompts, model ids, rate limits, and what the user sees when a call fails

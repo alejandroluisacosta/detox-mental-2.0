@@ -148,6 +148,14 @@ test('the model receives the uploaded image', async () => {
   );
 });
 
+test('HF_JOURNAL_VISION_MODEL replaces the model that reads the image', async (t) => {
+  t.after(() => delete process.env.HF_JOURNAL_VISION_MODEL);
+  process.env.HF_JOURNAL_VISION_MODEL = 'other/vision';
+  const { calls, send } = makeHarness();
+  await send({ userId: 'user-a' });
+  assert.equal(calls[0].model, 'other/vision');
+});
+
 test('an image the model reads no text in is a 422', async () => {
   const { send } = makeHarness({ llm: fakeLlm(() => '') });
   const res = await send({ userId: 'user-a' });
