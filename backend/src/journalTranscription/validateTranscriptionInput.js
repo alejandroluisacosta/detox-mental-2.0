@@ -1,5 +1,3 @@
-import { journalMessage } from '../i18n/journalMessages.js';
-
 export const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 export const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 
@@ -38,25 +36,24 @@ const detectImageType = (buffer) => {
 
 /**
  * Validates an uploaded image before it is sent to the vision model.
- * Returns a discriminated result with a localized message on failure and the
+ * Returns a discriminated result with a message key on failure and the
  * signature-detected MIME type on success.
  * @param { { buffer?: Buffer, mimetype?: string } | undefined } file
- * @param { string } [locale]
- * @returns { { valid: true, mimeType: string } | { valid: false, message: string } }
+ * @returns { { valid: true, mimeType: string } | { valid: false, messageKey: string } }
  */
-export const validateTranscriptionInput = (file, locale = 'en') => {
+export const validateTranscriptionInput = (file) => {
   if (!file || !file.buffer || file.buffer.length === 0) {
-    return { valid: false, message: journalMessage(locale, 'missingImage') };
+    return { valid: false, messageKey: 'missingImage' };
   }
   if (file.buffer.length > MAX_IMAGE_BYTES) {
-    return { valid: false, message: journalMessage(locale, 'imageTooLarge') };
+    return { valid: false, messageKey: 'imageTooLarge' };
   }
   if (!ALLOWED_MIME_TYPES.includes(file.mimetype)) {
-    return { valid: false, message: journalMessage(locale, 'unsupportedImageFormat') };
+    return { valid: false, messageKey: 'unsupportedImageFormat' };
   }
   const mimeType = detectImageType(file.buffer);
   if (!mimeType) {
-    return { valid: false, message: journalMessage(locale, 'invalidImage') };
+    return { valid: false, messageKey: 'invalidImage' };
   }
   return { valid: true, mimeType };
 };

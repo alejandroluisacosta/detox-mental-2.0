@@ -29,7 +29,10 @@
   color: var(--accent);
 }
 
-.article h1, h2, h3, h4 {
+.article h1,
+.article h2,
+.article h3,
+.article h4 {
   margin: 20px 0 15px;
 }
 
@@ -48,8 +51,8 @@
 .intro-section p,
 .recommendations-section p,
 .article p,
-blockquote,
-li {
+.article blockquote,
+.article li {
   font-size: 1.15rem;
   line-height: 1.7;
   margin-bottom: 1.2rem;
@@ -63,7 +66,7 @@ li {
   font-size: 14px !important;
 }
 
-blockquote {
+.article blockquote {
   font-style: italic;
   color: var(--accent);
   border-left: 4px solid var(--accent);
@@ -72,15 +75,15 @@ blockquote {
   font-weight: 600;
 }
 
-ol ul {
+.article ol ul {
   padding: 0 5%;
 }
 
-ul li {
+.article ul li {
   list-style: none;
 }
 
-ol li {
+.article ol li {
   margin-left: 1.5rem;
 }
 
@@ -157,7 +160,7 @@ p.article__note {
   font-size: 15px;
 }
 
-.article__internal-dialogue {
+.article .article__internal-dialogue {
   font-weight: 400;
 }
 
@@ -203,7 +206,7 @@ p.article__note {
   font-size: 60px;
 }
 
-.article__want-more-title {
+.article .article__want-more-title {
   margin-top: 200px;
   margin-bottom: 50px;
   text-align: center;

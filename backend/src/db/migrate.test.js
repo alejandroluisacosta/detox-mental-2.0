@@ -313,7 +313,24 @@ test('refuses two migration files with the same number', async () => {
   assert.equal(state.executedStatements.length, 0);
 });
 
-test('refuses to run when an applied migration is missing from disk (renamed file)', async () => {
+test('outside production, warns about another branch\'s applied migration and still applies pending files', async () => {
+  const { db, state } = createFakeDb();
+  const otherBranch = writeMigrations({ '001_a.sql': 'CREATE TABLE a;', '002_other_branch.sql': 'CREATE TABLE b;' });
+  await runMigrations({ db, dir: otherBranch, log: silent });
+  const thisBranch = writeMigrations({ '001_a.sql': 'CREATE TABLE a;', '003_c.sql': 'CREATE TABLE c;' });
+  const messages = [];
+
+  const applied = await runMigrations({ db, dir: thisBranch, env: {}, log: (message) => messages.push(message) });
+
+  assert.deepEqual(applied, ['003_c.sql']);
+  assert.ok(state.applied.has('002_other_branch.sql'), 'the other branch\'s record must survive');
+  assert.ok(
+    messages.some((message) => /warning/i.test(message) && message.includes('002_other_branch.sql')),
+    `expected a missing-file warning, got: ${messages.join(' | ')}`,
+  );
+});
+
+test('the production build refuses to run when an applied migration is missing from disk (renamed file)', async () => {
   const dir = writeMigrations({
     '001_a.sql': 'CREATE TABLE a;',
     '002_b.sql': 'CREATE TABLE b;',
@@ -322,7 +339,7 @@ test('refuses to run when an applied migration is missing from disk (renamed fil
   await runMigrations({ db, dir, log: silent });
   fs.renameSync(path.join(dir, '002_b.sql'), path.join(dir, '002_b_renamed.sql'));
 
-  await assert.rejects(runMigrations({ db, dir, log: silent }), /002_b\.sql/);
+  await assert.rejects(runMigrations({ db, dir, env: { VERCEL_ENV: 'production' }, log: silent }), /002_b\.sql/);
   assert.equal(state.executedStatements.length, 2);
 });
 

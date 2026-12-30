@@ -4,6 +4,8 @@ import { sendMagicLinkEmail } from './email.service.js';
 import pool from '../db/db.js';
 import { allowLoginEmail } from '../rateLimit/limits.js';
 import { clientIp } from '../rateLimit/clientIp.js';
+import { AppError } from '../errors/AppError.js';
+import { logError } from '../errors/logError.js';
 import {
   storeLoginToken,
   findValidToken,
@@ -20,7 +22,7 @@ export async function login(req, res) {
   const rawEmail = req.body?.email;
 
   if (!rawEmail || typeof rawEmail !== 'string') {
-    return res.status(400).json({ message: 'Un email es requerido.' });
+    throw new AppError(400, 'loginEmailRequired');
   }
 
   const email = rawEmail.trim().toLowerCase();
@@ -36,10 +38,7 @@ export async function login(req, res) {
       db,
     });
     if (!allowed) {
-      return res.status(429).json({
-        code: 'login_rate_limited',
-        message: 'Too many login links requested. Try again later.',
-      });
+      throw new AppError(429, 'loginRateLimited');
     }
 
     const rawToken = generateLoginToken(email);
@@ -50,7 +49,8 @@ export async function login(req, res) {
 
     await sendEmail(email, rawToken);
   } catch (err) {
-    console.error('[auth/login]', err);
+    if (err instanceof AppError) throw err;
+    logError(req, 'login_email_failed', err);
     // Intentional fall-through: always return generic response to prevent email enumeration
   }
 
@@ -92,7 +92,7 @@ export async function verify(req, res) {
 
     return res.redirect(`${FRONTEND_ORIGIN}/?auth=success`);
   } catch (err) {
-    console.error('[auth/verify]', err);
+    logError(req, 'login_verify_failed', err);
     return res.redirect(`${FRONTEND_ORIGIN}/auth/error?reason=server_error`);
   }
 }

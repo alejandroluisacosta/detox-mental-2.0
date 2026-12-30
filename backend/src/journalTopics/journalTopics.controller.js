@@ -11,93 +11,78 @@ import {
   MAX_TOPIC_NAME_LENGTH,
   parseTopicName,
 } from './parseTopicName.js';
-import { journalMessage } from '../i18n/journalMessages.js';
-import { localeFromRequest } from '../i18n/locale.js';
+import { AppError, failsWith } from '../errors/AppError.js';
 
-const nameError = (locale, messageKey) =>
-  journalMessage(locale, messageKey, { max: MAX_TOPIC_NAME_LENGTH });
-
-export const getCustomTopics = async (req, res) => {
-  const locale = localeFromRequest(req);
-  try {
-    const topics = await listCustomTopicsWithEntryCounts(req.user.id, req.db ?? pool);
-    return res.status(200).json({ topics });
-  } catch (err) {
-    console.error('[journal-topics GET]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'topicsLoadFailed') });
-  }
-};
-
-export const postCustomTopic = async (req, res) => {
-  const locale = localeFromRequest(req);
+const nameFrom = (req) => {
   const parsed = parseTopicName(req.body?.name);
   if (!parsed.ok) {
-    return res.status(400).json({ message: nameError(locale, parsed.messageKey) });
+    throw new AppError(400, parsed.messageKey, { values: { max: MAX_TOPIC_NAME_LENGTH } });
   }
-
-  try {
-    const count = await countCustomTopicsForUser(req.user.id);
-    if (count >= MAX_CUSTOM_JOURNAL_TOPICS) {
-      return res.status(400).json({
-        message: journalMessage(locale, 'tooManyCustomTopics', {
-          max: MAX_CUSTOM_JOURNAL_TOPICS,
-        }),
-      });
-    }
-
-    const topic = await createCustomTopic(req.user.id, parsed.name);
-    return res.status(201).json({ topic });
-  } catch (err) {
-    if (err.code === '23505') {
-      return res.status(409).json({ message: journalMessage(locale, 'topicNameDuplicate') });
-    }
-    console.error('[journal-topics POST]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'topicCreateFailed') });
-  }
+  return parsed.name;
 };
 
-export const patchCustomTopic = async (req, res) => {
-  const locale = localeFromRequest(req);
+const UNIQUE_VIOLATION = '23505';
+
+const rejectDuplicateName = (err) => {
+  throw err.code === UNIQUE_VIOLATION
+    ? new AppError(409, 'topicNameDuplicate', { cause: err })
+    : err;
+};
+
+const INVALID_TEXT_REPRESENTATION = '22P02';
+
+// The id is not a valid UUID, so no topic can match it.
+const rejectInvalidId = (err) => {
+  throw err.code === INVALID_TEXT_REPRESENTATION
+    ? new AppError(404, 'customTopicNotFound', { cause: err })
+    : err;
+};
+
+export const getCustomTopics = failsWith('topicsLoadFailed', async (req, res) => {
+  const topics = await listCustomTopicsWithEntryCounts(req.user.id, req.db ?? pool);
+  return res.status(200).json({ topics });
+});
+
+export const postCustomTopic = failsWith('topicCreateFailed', async (req, res) => {
+  const name = nameFrom(req);
+
+  const count = await countCustomTopicsForUser(req.user.id);
+  if (count >= MAX_CUSTOM_JOURNAL_TOPICS) {
+    throw new AppError(400, 'tooManyCustomTopics', { values: { max: MAX_CUSTOM_JOURNAL_TOPICS } });
+  }
+
+  const topic = await createCustomTopic(req.user.id, name).catch(rejectDuplicateName);
+  return res.status(201).json({ topic });
+});
+
+export const patchCustomTopic = failsWith('topicRenameFailed', async (req, res) => {
   const topicId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
   if (!topicId) {
-    return res.status(400).json({ message: journalMessage(locale, 'customTopicNotFound') });
+    throw new AppError(400, 'customTopicNotFound');
   }
 
-  const parsed = parseTopicName(req.body?.name);
-  if (!parsed.ok) {
-    return res.status(400).json({ message: nameError(locale, parsed.messageKey) });
-  }
+  const name = nameFrom(req);
 
-  try {
-    const topic = await renameCustomTopic(req.user.id, topicId, parsed.name);
-    if (!topic) {
-      return res.status(404).json({ message: journalMessage(locale, 'customTopicNotFound') });
-    }
-    return res.status(200).json({ topic });
-  } catch (err) {
-    if (err.code === '23505') {
-      return res.status(409).json({ message: journalMessage(locale, 'topicNameDuplicate') });
-    }
-    console.error('[journal-topics PATCH]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'topicRenameFailed') });
+  const topic = await renameCustomTopic(req.user.id, topicId, name).catch(
+    rejectDuplicateName,
+  );
+  if (!topic) {
+    throw new AppError(404, 'customTopicNotFound');
   }
-};
+  return res.status(200).json({ topic });
+});
 
-export const removeCustomTopic = async (req, res) => {
-  const locale = localeFromRequest(req);
+export const removeCustomTopic = failsWith('topicDeleteFailed', async (req, res) => {
   const topicId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
-  const notFound = () =>
-    res.status(404).json({ message: journalMessage(locale, 'customTopicNotFound') });
-  if (!topicId) return notFound();
-
-  try {
-    const deleted = await deleteCustomTopic(req.user.id, topicId, req.db ?? pool);
-    if (!deleted) return notFound();
-    return res.status(204).end();
-  } catch (err) {
-    // 22P02: the id is not a valid UUID, so no topic can match it.
-    if (err.code === '22P02') return notFound();
-    console.error('[journal-topics DELETE]', err);
-    return res.status(500).json({ message: journalMessage(locale, 'topicDeleteFailed') });
+  if (!topicId) {
+    throw new AppError(404, 'customTopicNotFound');
   }
-};
+
+  const deleted = await deleteCustomTopic(req.user.id, topicId, req.db ?? pool).catch(
+    rejectInvalidId,
+  );
+  if (!deleted) {
+    throw new AppError(404, 'customTopicNotFound');
+  }
+  return res.status(204).end();
+});

@@ -11,6 +11,8 @@
 
 import dotenv from "dotenv";
 import { chatController, buildAllowLlmCall } from "../src/onboarding/onboarding.controller.js";
+import { AppError } from "../src/errors/AppError.js";
+import { errorHandler } from "../src/errors/errorHandler.js";
 
 dotenv.config();
 
@@ -32,19 +34,19 @@ export default async function handler(req, res) {
     return res.status(204).end();
   }
 
-  if (req.method !== "POST") {
-    return res.status(405).json({ error: "Method not allowed" });
-  }
-
   try {
+    if (req.method !== "POST") {
+      throw new AppError(405, "methodNotAllowed");
+    }
+
     const { message, sessionState, chipId } = req.body;
 
     if (message != null && typeof message !== "string") {
-      return res.status(400).json({ error: "Message must be a string" });
+      throw new AppError(400, "chatMessageInvalid");
     }
 
     if (chipId != null && typeof chipId !== "string") {
-      return res.status(400).json({ error: "chipId must be a string when provided" });
+      throw new AppError(400, "chatChipIdInvalid");
     }
 
     const result = await chatController({
@@ -68,10 +70,6 @@ export default async function handler(req, res) {
       }),
     });
   } catch (err) {
-    console.error("CHAT ERROR:", err);
-
-    return res.status(500).json({
-      error: err.message || "Internal server error",
-    });
+    return errorHandler(err, req, res);
   }
 }

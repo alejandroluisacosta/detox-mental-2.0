@@ -1,43 +1,29 @@
 import pool from '../db/db.js';
 import { allowFirstReflection } from '../rateLimit/limits.js';
 import { clientIp } from '../rateLimit/clientIp.js';
-import { generateFirstReflectionContent } from '../journalSummaries/journalSummaries.generation.js';
-import { journalMessage } from '../i18n/journalMessages.js';
+import {
+  generateFirstReflectionContent,
+  generationFailure,
+} from '../journalSummaries/journalSummaries.generation.js';
+import { AppError } from '../errors/AppError.js';
 import { localeFromRequest } from '../i18n/locale.js';
 
 export const FIRST_REFLECTION_MIN_CHARS = 200;
 export const FIRST_REFLECTION_MAX_CHARS = 3000;
 
-const rateLimited = (locale) => ({
-  code: 'first_reflection_rate_limited',
-  message: journalMessage(locale, 'firstReflectionLimited'),
-});
-
-const validateContent = (raw, locale) => {
+const contentFrom = (raw) => {
   const content = typeof raw === 'string' ? raw.trim() : '';
   if (content.length < FIRST_REFLECTION_MIN_CHARS) {
-    return {
-      ok: false,
-      body: {
-        code: 'first_reflection_too_short',
-        message: journalMessage(locale, 'firstReflectionTooShort', {
-          min: FIRST_REFLECTION_MIN_CHARS,
-        }),
-      },
-    };
+    throw new AppError(400, 'firstReflectionTooShort', {
+      values: { min: FIRST_REFLECTION_MIN_CHARS },
+    });
   }
   if (content.length > FIRST_REFLECTION_MAX_CHARS) {
-    return {
-      ok: false,
-      body: {
-        code: 'first_reflection_too_long',
-        message: journalMessage(locale, 'firstReflectionTooLong', {
-          max: FIRST_REFLECTION_MAX_CHARS,
-        }),
-      },
-    };
+    throw new AppError(400, 'firstReflectionTooLong', {
+      values: { max: FIRST_REFLECTION_MAX_CHARS },
+    });
   }
-  return { ok: true, content };
+  return content;
 };
 
 /**
@@ -50,19 +36,16 @@ export const postFirstReflection = async (req, res) => {
   const locale = localeFromRequest(req);
 
   if (process.env.FIRST_REFLECTION_DISABLED === 'true') {
-    return res.status(503).json({
-      message: journalMessage(locale, 'firstReflectionUnavailable'),
-    });
+    throw new AppError(503, 'firstReflectionUnavailable');
   }
 
-  const validation = validateContent(req.body?.content, locale);
-  if (!validation.ok) {
-    return res.status(400).json(validation.body);
-  }
+  const content = contentFrom(req.body?.content);
 
-  const allowed = await allowFirstReflection({ ip: clientIp(req), db: req.db ?? pool });
+  const allowed = await allowFirstReflection({ req, ip: clientIp(req), db: req.db ?? pool });
   if (!allowed) {
-    return res.status(429).json(rateLimited(locale));
+    throw new AppError(429, 'firstReflectionLimited', {
+      code: 'first_reflection_rate_limited',
+    });
   }
 
   const generate = req.generateFirstReflection ?? generateFirstReflectionContent;
@@ -72,7 +55,7 @@ export const postFirstReflection = async (req, res) => {
 
   try {
     const generated = await generate({
-      content: validation.content,
+      content,
       locale,
       signal: abort.signal,
     });
@@ -86,20 +69,9 @@ export const postFirstReflection = async (req, res) => {
       },
     });
   } catch (err) {
-    console.error('[first-reflection POST]', err?.code || err?.name || 'error');
-    if (err?.code === 'missing_hf_token') {
-      return res.status(503).json({
-        message: journalMessage(locale, 'firstReflectionUnavailable'),
-      });
-    }
-    if (err?.code === 'summary_timeout') {
-      return res.status(504).json({
-        code: 'summary_timeout',
-        message: journalMessage(locale, 'summaryTimeout'),
-      });
-    }
-    return res.status(502).json({
-      message: journalMessage(locale, 'firstReflectionFailed'),
+    throw generationFailure(err, {
+      unconfiguredKey: 'firstReflectionUnavailable',
+      failedKey: 'firstReflectionFailed',
     });
   } finally {
     req.removeListener('close', onClose);
