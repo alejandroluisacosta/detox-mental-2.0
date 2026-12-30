@@ -112,7 +112,7 @@ test('the 21st idea is refused with a localised message carrying the cap, and wo
 
   const [newest] = await list(db);
   const deleted = await call(deleteWritingIdea, { db, params: { id: newest.id } });
-  assert.equal(deleted.statusCode, 204);
+  assert.equal(deleted.statusCode, 200);
 
   assert.equal((await create(db, 'room again')).statusCode, 201);
 });
@@ -131,7 +131,7 @@ test('deleting an idea removes it from the list; deleting it again is 404', asyn
   const drop = await create(db, 'drop me');
 
   const res = await call(deleteWritingIdea, { db, params: { id: drop.body.idea.id } });
-  assert.equal(res.statusCode, 204);
+  assert.equal(res.statusCode, 200);
   assert.deepEqual((await list(db)).map((idea) => idea.id), [keep.body.idea.id]);
 
   const again = await call(deleteWritingIdea, { db, params: { id: drop.body.idea.id } });
@@ -200,116 +200,103 @@ test('a database failure answers 500 without leaking the error', async () => {
 const remove = (db, idea, options = {}) =>
   call(deleteWritingIdea, { db, params: { id: idea.id }, ...options });
 
-const restore = (db, id, options = {}) =>
-  call(restoreWritingIdea, { db, params: { id }, ...options });
+/** Undo as the client does it: sends back the idea that the delete answered with. */
+const restore = (db, idea, options = {}) =>
+  call(restoreWritingIdea, {
+    db,
+    params: { id: idea.id },
+    body: { content: idea.content, createdAt: idea.createdAt },
+    ...options,
+  });
 
-/** A clock the test moves by hand, so the undo window can be crossed. */
-const manualClock = () => {
-  let ms = Date.parse('2026-12-01T09:00:00.000Z');
-  return {
-    now: () => new Date(ms),
-    advance: (seconds) => {
-      ms += seconds * 1000;
-    },
-  };
-};
+const identity = ({ id, content, createdAt }) => ({ id, content, createdAt });
 
-test('a deleted idea is restored as it was, back in its old position', async () => {
+test('once deleted, no copy of the text stays stored, with no further request from the user', async () => {
+  const db = memoryWritingIdeasDb();
+  const kept = (await create(db, 'a thought I keep')).body.idea;
+  const idea = (await create(db, 'a thought I regret')).body.idea;
+
+  await remove(db, idea);
+
+  assert.ok(!db.dump().includes('a thought I regret'));
+  assert.ok(!db.dump().includes(idea.id));
+  assert.deepEqual(await list(db), [kept]);
+});
+
+test('a delete answers with the idea as stored, so Undo brings back wording saved on another device', async () => {
+  const db = memoryWritingIdeasDb();
+  const stale = (await create(db, 'old wording')).body.idea;
+  await reword(db, stale.id, 'wording from my phone');
+
+  const res = await remove(db, stale);
+
+  assert.deepEqual(identity(res.body.idea), { ...identity(stale), content: 'wording from my phone' });
+});
+
+test('an undone delete brings the idea back with its id, text and old position', async () => {
   const db = memoryWritingIdeasDb();
   await create(db, 'oldest');
   const middle = (await create(db, 'middle')).body.idea;
   await create(db, 'newest');
 
-  assert.equal((await remove(db, middle)).statusCode, 204);
+  const deleted = (await remove(db, middle)).body.idea;
   assert.deepEqual((await list(db)).map((idea) => idea.content), ['newest', 'oldest']);
 
-  const res = await restore(db, middle.id);
+  const res = await restore(db, deleted);
 
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.body.idea, middle);
+  assert.deepEqual(identity(res.body.idea), identity(middle));
   assert.deepEqual(
     (await list(db)).map((idea) => idea.content),
     ['newest', 'middle', 'oldest'],
   );
 });
 
-test('a restore ignores any body: it cannot change the content or backdate the idea', async () => {
+test('a restore validates its body like any other user input', async () => {
   const db = memoryWritingIdeasDb();
-  const idea = (await create(db, 'what I wrote')).body.idea;
-  await remove(db, idea);
+  const idea = { id: MISSING_ID, content: 'fine', createdAt: '2026-12-01T09:00:00.000Z' };
 
-  const res = await restore(db, idea.id, {
-    body: { content: 'forged', createdAt: '2020-01-01T00:00:00.000Z' },
-  });
-
-  assert.equal(res.statusCode, 200);
-  assert.deepEqual(await list(db), [idea]);
+  assert.equal((await restore(db, idea, { body: undefined })).statusCode, 400);
+  for (const content of ['', '   ', undefined, 42, 'x'.repeat(281)]) {
+    const res = await restore(db, { ...idea, content });
+    assert.equal(res.statusCode, 400, `content ${JSON.stringify(content)}`);
+    assert.ok(res.body.message);
+  }
+  for (const createdAt of [undefined, null, 0, '', 'yesterday', '2026-13-01T00:00:00.000Z', '+275760-01-01T00:00:00.000Z']) {
+    const res = await restore(db, { ...idea, createdAt });
+    assert.equal(res.statusCode, 400, `createdAt ${JSON.stringify(createdAt)}`);
+    assert.ok(res.body.message);
+  }
+  assert.deepEqual(await list(db), []);
 });
 
-test('an unknown, a live, a malformed and an already restored id all answer the same 404', async () => {
+test('a restore cannot date an idea in the future to pin it above newer ones', async () => {
+  const db = memoryWritingIdeasDb();
+  await restore(db, { id: MISSING_ID, content: 'pinned?', createdAt: '2999-01-01T00:00:00.000Z' });
+  await create(db, 'saved later');
+
+  assert.deepEqual((await list(db)).map((idea) => idea.content), ['saved later', 'pinned?']);
+});
+
+test('restoring a live or malformed id is 404 and changes nothing', async () => {
   const db = memoryWritingIdeasDb();
   const live = (await create(db, 'still here')).body.idea;
-  const deleted = (await create(db, 'brought back')).body.idea;
-  await remove(db, deleted);
-  await restore(db, deleted.id);
-  const before = await list(db);
 
-  const answers = [];
-  for (const id of [MISSING_ID, live.id, 'not-a-uuid', deleted.id]) {
-    const res = await restore(db, id);
+  for (const id of [live.id, 'not-a-uuid']) {
+    const res = await restore(db, { ...live, id, content: 'overwritten' });
     assert.equal(res.statusCode, 404, id);
-    answers.push(res.body);
   }
-  assert.ok(answers.every((body) => JSON.stringify(body) === JSON.stringify(answers[0])));
-  assert.deepEqual(await list(db), before);
+  assert.deepEqual(await list(db), [live]);
 });
 
-test('a deleted idea can be restored within a minute, but not after', async () => {
-  const clock = manualClock();
-  const db = memoryWritingIdeasDb({ clock: clock.now });
-  const quick = (await create(db, 'undone quickly')).body.idea;
-  const late = (await create(db, 'undone too late')).body.idea;
-
-  await remove(db, quick);
-  await remove(db, late);
-  clock.advance(50);
-  assert.equal((await restore(db, quick.id)).statusCode, 200);
-
-  clock.advance(20);
-  assert.equal((await restore(db, late.id)).statusCode, 404);
-  assert.deepEqual((await list(db)).map((idea) => idea.id), [quick.id]);
-});
-
-test('a deleted idea is purged once the undo window has passed and the user saves or deletes again', async () => {
-  const clock = manualClock();
-  const db = memoryWritingIdeasDb({ clock: clock.now });
-  const viaCreate = (await create(db, 'purged on create')).body.idea;
-  const viaDelete = (await create(db, 'purged on delete')).body.idea;
-  const other = (await create(db, 'another one')).body.idea;
-  const theirs = (await create(db, "B's deleted idea", { userId: USER_B })).body.idea;
-  await remove(db, viaCreate);
-  await remove(db, theirs, { userId: USER_B });
-
-  clock.advance(120);
-  await create(db, 'a new idea');
-  assert.ok(!db.storedIds().includes(viaCreate.id));
-  // Only the acting user's rows are purged.
-  assert.ok(db.storedIds().includes(theirs.id));
-
-  await remove(db, viaDelete);
-  clock.advance(120);
-  await remove(db, other);
-  assert.ok(!db.storedIds().includes(viaDelete.id));
-});
-
-test('a restore that would make a 21st idea is refused with the cap message and the idea stays deleted', async () => {
+test('a restore that would make a 21st idea is refused with the cap message, and works once there is room', async () => {
   const db = memoryWritingIdeasDb();
   for (let i = 1; i <= 20; i += 1) await create(db, `idea ${i}`);
   const [newest] = await list(db);
   await remove(db, newest);
   await create(db, 'saved in the meantime');
 
-  const res = await restore(db, newest.id, { locale: 'es' });
+  const res = await restore(db, newest, { locale: 'es' });
 
   assert.equal(res.statusCode, 400);
   assert.equal(res.body.code, 'writing_ideas_full');
@@ -318,7 +305,7 @@ test('a restore that would make a 21st idea is refused with the cap message and 
   assert.ok(!(await list(db)).some((idea) => idea.id === newest.id));
 
   await remove(db, (await list(db))[0]);
-  assert.equal((await restore(db, newest.id)).statusCode, 200);
+  assert.equal((await restore(db, newest)).statusCode, 200);
 });
 
 test('a deleted idea cannot be reworded', async () => {
@@ -326,30 +313,35 @@ test('a deleted idea cannot be reworded', async () => {
   const idea = (await create(db, 'gone')).body.idea;
   await remove(db, idea);
 
-  const res = await call(patchWritingIdea, {
-    db,
-    params: { id: idea.id },
-    body: { content: 'new words' },
-  });
+  const res = await reword(db, idea.id, 'new words');
 
   assert.equal(res.statusCode, 404);
-  await restore(db, idea.id);
-  assert.deepEqual(await list(db), [idea]);
+  assert.deepEqual(await list(db), []);
 });
 
-test("user A gets the same 404 restoring user B's deleted idea, and B can still restore it", async () => {
+test("user A gets 404 restoring over user B's idea, and B's idea is unchanged", async () => {
+  const db = memoryWritingIdeasDb();
+  const theirs = (await create(db, "B's private thought", { userId: USER_B })).body.idea;
+
+  const res = await restore(db, { ...theirs, content: 'taken by A' }, { userId: USER_A });
+
+  assert.equal(res.statusCode, 404);
+  assert.deepEqual(await list(db, USER_A), []);
+  assert.deepEqual(await list(db, USER_B), [theirs]);
+});
+
+test("user A cannot get user B's deleted idea back: nothing of B's is stored to return", async () => {
   const db = memoryWritingIdeasDb();
   const theirs = (await create(db, "B's private thought", { userId: USER_B })).body.idea;
   await remove(db, theirs, { userId: USER_B });
 
-  const res = await restore(db, theirs.id, { userId: USER_A });
-  const unknown = await restore(db, MISSING_ID, { userId: USER_A });
+  const res = await call(restoreWritingIdea, { db, userId: USER_A, params: { id: theirs.id } });
 
-  assert.equal(res.statusCode, 404);
-  assert.deepEqual(res.body, unknown.body);
+  assert.equal(res.statusCode, 400);
+  assert.doesNotMatch(JSON.stringify(res.body), /private thought/);
   assert.deepEqual(await list(db, USER_A), []);
-  assert.equal((await restore(db, theirs.id, { userId: USER_B })).statusCode, 200);
-  assert.deepEqual(await list(db, USER_B), [theirs]);
+  assert.equal((await restore(db, theirs, { userId: USER_B })).statusCode, 200);
+  assert.deepEqual((await list(db, USER_B)).map(identity), [identity(theirs)]);
 });
 
 test('a database failure during restore answers 500 without leaking the error', async () => {
@@ -357,7 +349,11 @@ test('a database failure during restore answers 500 without leaking the error', 
   const originalError = console.error;
   console.error = () => {};
   try {
-    const res = await restore(db, MISSING_ID);
+    const res = await restore(db, {
+      id: MISSING_ID,
+      content: 'an idea',
+      createdAt: '2026-12-01T09:00:00.000Z',
+    });
     assert.equal(res.statusCode, 500);
     assert.doesNotMatch(res.body.message, /secret-host/);
   } finally {

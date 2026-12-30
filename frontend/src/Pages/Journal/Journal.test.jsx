@@ -789,7 +789,7 @@ describe('Journal writing ideas', () => {
   test('saving sends the trimmed text, clears the field and offers Undo, which brings the text back', async () => {
     stubApi({
       create: () => json(201, { idea: SAVED_IDEA }),
-      remove: () => Promise.resolve({ ok: true, status: 204, json: async () => ({}) }),
+      remove: () => json(200, { idea: SAVED_IDEA }),
     });
     await renderSignedIn();
     type('  The talk with Marta about moving\n');
@@ -827,7 +827,7 @@ describe('Journal writing ideas', () => {
   test('Undo keeps anything typed since saving', async () => {
     stubApi({
       create: () => json(201, { idea: SAVED_IDEA }),
-      remove: () => Promise.resolve({ ok: true, status: 204, json: async () => ({}) }),
+      remove: () => json(200, { idea: SAVED_IDEA }),
     });
     await renderSignedIn();
     type('first thought');
@@ -1301,10 +1301,11 @@ describe('Journal writing ideas', () => {
     const stubIdeas = (ideas = IDEAS, overrides = {}) =>
       stubApi({
         list: () => json(200, { ideas }),
-        remove: () => json(204),
-        // The server takes no body: it answers with the idea as it was stored.
-        restore: (path) =>
-          json(200, { idea: IDEAS.find((idea) => idea.id === path.split('/').at(-2)) }),
+        remove: (path) =>
+          json(200, { idea: ideas.find((idea) => idea.id === path.split('/').at(-1)) }),
+        // The server erased the idea: it can only store what the request carries.
+        restore: (path, { content, createdAt }) =>
+          json(200, { idea: { id: path.split('/').at(-2), content, createdAt } }),
         ...overrides,
       });
 
@@ -1328,7 +1329,7 @@ describe('Journal writing ideas', () => {
       expect(bulb('Ver ideas para escribir (2)')).toBeTruthy();
     });
 
-    test('Undo asks the server to restore the idea, with no body, and puts it back in the same position', async () => {
+    test('Undo sends the erased idea back to the server and puts it back in the same position', async () => {
       stubIdeas();
       await renderSignedIn();
       fireEvent.click(bulb('See writing ideas (3)'));
@@ -1339,10 +1340,35 @@ describe('Journal writing ideas', () => {
       expect(ideaRequests().at(-1)).toEqual({
         method: 'POST',
         path: `${IDEAS_PATH}/idea-2/restore`,
-        body: undefined,
+        body: { content: 'Middle idea', createdAt: IDEAS[1].createdAt },
       });
       expect(rowTexts()).toEqual(['Newest idea', 'Middle idea', 'Oldest idea']);
       expect(bulb('See writing ideas (3)')).toBeTruthy();
+    });
+
+    test('Undo restores the wording the server held, not an older one this tab was showing', async () => {
+      stubIdeas(IDEAS, {
+        remove: () => json(200, { idea: { ...IDEAS[1], content: 'Reworded on my phone' } }),
+      });
+      await renderSignedIn();
+      fireEvent.click(bulb('See writing ideas (3)'));
+      await deleteFromSheet('Middle idea');
+
+      await undo();
+
+      expect(rowTexts()).toEqual(['Newest idea', 'Reworded on my phone', 'Oldest idea']);
+    });
+
+    test('Undo still works when the server says the idea was already gone', async () => {
+      stubIdeas(IDEAS, { remove: () => json(404, { message: 'That idea is no longer saved.' }) });
+      await renderSignedIn();
+      fireEvent.click(bulb('See writing ideas (3)'));
+      await deleteFromSheet('Middle idea');
+      expect(rowTexts()).toEqual(['Newest idea', 'Oldest idea']);
+
+      await undo();
+
+      expect(rowTexts()).toEqual(['Newest idea', 'Middle idea', 'Oldest idea']);
     });
 
     test('deleting the last idea closes the sheet; Undo brings the idea and the list bulb back', async () => {

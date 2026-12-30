@@ -488,7 +488,7 @@ const Journal = () => {
   const undoDeleteIdea = async (idea) => {
     let restored;
     try {
-      restored = await restoreWritingIdea(idea.id);
+      restored = await restoreWritingIdea(idea);
     } catch (err) {
       emitToast(err.serverMessage || t('writingIdeas.restoreFailed'));
       return;
@@ -501,8 +501,10 @@ const Journal = () => {
   };
 
   const deleteIdea = async (idea) => {
+    let erased;
     try {
-      await deleteWritingIdea(idea.id);
+      // The server's copy may be newer than the one shown here (reworded on another device).
+      erased = (await deleteWritingIdea(idea.id)) ?? idea;
     } catch (err) {
       emitToast(err.serverMessage || t('writingIdeas.deleteFailed'));
       return;
@@ -511,7 +513,7 @@ const Journal = () => {
     if (openedIdeaId === idea.id) setOpenedIdea(null);
     emitToast(t('writingIdeas.deleted'), {
       durationMs: WRITING_IDEA_TOAST_MS,
-      action: { label: t('writingIdeas.undo'), onAction: () => undoDeleteIdea(idea) },
+      action: { label: t('writingIdeas.undo'), onAction: () => undoDeleteIdea(erased) },
     });
   };
 

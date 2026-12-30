@@ -42,19 +42,23 @@ export const updateWritingIdea = async (id, content) => {
   return data.idea;
 };
 
-/** Resolves when the idea is gone, including when it was already gone (404). */
+/** Resolves with the erased idea, or null when it was already gone (404). */
 export const deleteWritingIdea = async (id) => {
   const res = await apiFetch(`${IDEAS_PATH}/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  if (!res.ok && res.status !== 404) throw await failure(res);
+  if (res.status === 404) return null;
+  if (!res.ok) throw await failure(res);
+  const data = await res.json();
+  return data.idea;
 };
 
 /**
- * Undo of a delete. The server brings the idea back as it was stored, in its
- * old position, if it was deleted moments ago. Resolves with the restored idea.
+ * Undo of a delete. The server keeps no copy of a deleted idea, so this sends
+ * it back whole. Resolves with the restored idea, in its old position.
  */
-export const restoreWritingIdea = async (id) => {
+export const restoreWritingIdea = async ({ id, content, createdAt }) => {
   const res = await apiFetch(`${IDEAS_PATH}/${encodeURIComponent(id)}/restore`, {
     method: 'POST',
+    body: { content, createdAt },
   });
   if (!res.ok) throw await failure(res);
   const data = await res.json();

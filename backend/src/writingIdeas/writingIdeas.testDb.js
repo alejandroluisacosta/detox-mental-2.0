@@ -4,10 +4,9 @@ import crypto from 'node:crypto';
  * In-memory stand-in for the writing_ideas table. It answers only the exact
  * query shapes the service sends and enforces what Postgres enforces for them:
  * user_id scoping, newest-first ordering, the per-user cap inside the
- * conditional INSERT, the content CHECK constraint and UUID syntax. Soft-deleted
- * rows (deleted_at set) are hidden from every query that filters on
- * deleted_at IS NULL, and the undo window is measured against `clock`. Any other
- * SQL throws, so dropping a filter or changing a query fails the tests.
+ * conditional INSERT, the primary key across all users, the content CHECK
+ * constraint and UUID syntax. Any other SQL throws, so dropping a filter or
+ * changing a query fails the tests.
  */
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -32,53 +31,31 @@ const squash = (sql) => sql.replace(/\s+/g, ' ').trim();
 
 const COLUMNS = 'id, content, created_at, updated_at';
 
-const LIVE = 'deleted_at IS NULL';
-
 export const LIST_SQL = squash(`
   SELECT ${COLUMNS} FROM writing_ideas
-  WHERE user_id = $1 AND ${LIVE}
+  WHERE user_id = $1
   ORDER BY created_at DESC, id DESC
 `);
 
 export const CREATE_SQL = squash(`
   INSERT INTO writing_ideas (user_id, content)
   SELECT $1, $2
-  WHERE (SELECT COUNT(*) FROM writing_ideas WHERE user_id = $1 AND ${LIVE}) < $3
+  WHERE (SELECT COUNT(*) FROM writing_ideas WHERE user_id = $1) < $3
   RETURNING ${COLUMNS}
 `);
 
-// Hard delete of a live idea (written up as a Journal Entry).
 export const DELETE_SQL = squash(`
   DELETE FROM writing_ideas
-  WHERE id = $2 AND user_id = $1 AND ${LIVE}
-  RETURNING id
-`);
-
-export const SOFT_DELETE_SQL = squash(`
-  UPDATE writing_ideas
-  SET deleted_at = NOW()
-  WHERE id = $2 AND user_id = $1 AND ${LIVE}
-  RETURNING id
-`);
-
-export const PURGE_SQL = squash(`
-  DELETE FROM writing_ideas
-  WHERE user_id = $1 AND deleted_at < NOW() - make_interval(secs => $2)
-`);
-
-export const RESTORE_SQL = squash(`
-  UPDATE writing_ideas
-  SET deleted_at = NULL
   WHERE id = $2 AND user_id = $1
-    AND deleted_at >= NOW() - make_interval(secs => $3)
-    AND (SELECT COUNT(*) FROM writing_ideas WHERE user_id = $1 AND ${LIVE}) < $4
   RETURNING ${COLUMNS}
 `);
 
-export const RESTORABLE_SQL = squash(`
-  SELECT id FROM writing_ideas
-  WHERE id = $2 AND user_id = $1
-    AND deleted_at >= NOW() - make_interval(secs => $3)
+// Undo of a delete.
+export const RESTORE_SQL = squash(`
+  INSERT INTO writing_ideas (id, user_id, content, created_at)
+  SELECT $2, $1, $3, LEAST($4, NOW())
+  WHERE (SELECT COUNT(*) FROM writing_ideas WHERE user_id = $1) < $5
+  RETURNING ${COLUMNS}
 `);
 
 // Serialises capped writes per user for the rest of the transaction.
@@ -89,7 +66,7 @@ export const LOCK_SQL = squash(`
 export const UPDATE_SQL = squash(`
   UPDATE writing_ideas
   SET content = $3, updated_at = NOW()
-  WHERE id = $2 AND user_id = $1 AND ${LIVE}
+  WHERE id = $2 AND user_id = $1
   RETURNING ${COLUMNS}
 `);
 
@@ -101,16 +78,15 @@ export const ENTRY_INSERT_SQL = squash(`
 `);
 
 /**
- * @param {{ clock?: () => Date, fail?: boolean, failEntryInsert?: boolean }} [options]
- *   `clock` stamps created_at/updated_at (defaults to a clock that moves one
- *   second per insert, so ordering is deterministic). `fail` makes every query
- *   throw, like a lost connection. `failEntryInsert` makes the journal entry
+ * NOW() moves one second per write, so ordering is deterministic.
+ * @param {{ fail?: boolean, failEntryInsert?: boolean }} [options]
+ *   `fail` makes every query throw, like a lost connection. `failEntryInsert` makes the journal entry
  *   insert throw, like a constraint violation. BEGIN/COMMIT/ROLLBACK snapshot
  *   and restore both tables, so work done before a failure is undone.
  */
-export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = false } = {}) => {
+export const memoryWritingIdeasDb = ({ fail = false, failEntryInsert = false } = {}) => {
   let tick = Date.parse('2026-12-01T09:00:00.000Z');
-  const now = clock ?? (() => new Date((tick += 1000)));
+  const now = () => new Date((tick += 1000));
   let rows = [];
   let entries = [];
   let snapshot = null;
@@ -126,12 +102,9 @@ export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = fa
   const clone = (row) => structuredClone(row);
   const columns = ({ id, content, created_at, updated_at }) =>
     clone({ id, content, created_at, updated_at });
-  const isLive = (row) => row.deleted_at === null;
-  const owns = (userId) => (row) => row.user_id === userId;
-  const liveCount = (userId) => rows.filter((row) => row.user_id === userId && isLive(row)).length;
-  // deleted_at >= NOW() - make_interval(secs => $n); a NULL deleted_at never matches.
-  const deletedSince = (row, seconds, at) =>
-    row.deleted_at !== null && row.deleted_at.getTime() >= at.getTime() - seconds * 1000;
+  const ownedBy = (userId, ideaId) =>
+    rows.find((row) => row.id === ideaId && row.user_id === userId);
+  const countFor = (userId) => rows.filter((row) => row.user_id === userId).length;
 
   const query = async (sql, params = []) => {
     if (fail) throw new Error('connection refused: secret-host:5432');
@@ -178,7 +151,7 @@ export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = fa
       const [userId] = params;
       return {
         rows: rows
-          .filter((row) => row.user_id === userId && isLive(row))
+          .filter((row) => row.user_id === userId)
           .sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? 1 : -1))
           .map(columns),
       };
@@ -187,7 +160,7 @@ export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = fa
     if (text === CREATE_SQL) {
       const [userId, content, limit] = params;
       requireLock(userId);
-      if (liveCount(userId) >= limit) return { rows: [] };
+      if (countFor(userId) >= limit) return { rows: [] };
       checkContent(content);
       const stamp = now();
       const row = {
@@ -196,7 +169,6 @@ export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = fa
         content,
         created_at: stamp,
         updated_at: stamp,
-        deleted_at: null,
       };
       rows.push(row);
       return { rows: [columns(row)] };
@@ -205,53 +177,37 @@ export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = fa
     if (text === DELETE_SQL) {
       const [userId, ideaId] = params;
       assertUuid(ideaId);
-      const row = rows.find((r) => r.id === ideaId && owns(userId)(r) && isLive(r));
+      const row = ownedBy(userId, ideaId);
       if (!row) return { rows: [] };
       rows = rows.filter((r) => r !== row);
-      return { rows: [{ id: row.id }] };
-    }
-
-    if (text === SOFT_DELETE_SQL) {
-      const [userId, ideaId] = params;
-      assertUuid(ideaId);
-      const row = rows.find((r) => r.id === ideaId && owns(userId)(r) && isLive(r));
-      if (!row) return { rows: [] };
-      row.deleted_at = now();
-      return { rows: [{ id: row.id }] };
-    }
-
-    if (text === PURGE_SQL) {
-      const [userId, seconds] = params;
-      const at = now();
-      const expired = (r) => owns(userId)(r) && !isLive(r) && !deletedSince(r, seconds, at);
-      const before = rows.length;
-      rows = rows.filter((r) => !expired(r));
-      return { rows: [], rowCount: before - rows.length };
-    }
-
-    if (text === RESTORE_SQL) {
-      const [userId, ideaId, seconds, limit] = params;
-      requireLock(userId);
-      assertUuid(ideaId);
-      const at = now();
-      const row = rows.find((r) => r.id === ideaId && owns(userId)(r) && deletedSince(r, seconds, at));
-      if (!row || liveCount(userId) >= limit) return { rows: [] };
-      row.deleted_at = null;
       return { rows: [columns(row)] };
     }
 
-    if (text === RESTORABLE_SQL) {
-      const [userId, ideaId, seconds] = params;
+    if (text === RESTORE_SQL) {
+      const [userId, ideaId, content, createdAt, limit] = params;
+      requireLock(userId);
       assertUuid(ideaId);
-      const at = now();
-      const row = rows.find((r) => r.id === ideaId && owns(userId)(r) && deletedSince(r, seconds, at));
-      return { rows: row ? [{ id: row.id }] : [] };
+      if (countFor(userId) >= limit) return { rows: [] };
+      checkContent(content);
+      if (rows.some((row) => row.id === ideaId)) {
+        throw pgError('23505', 'duplicate key value violates unique constraint "writing_ideas_pkey"');
+      }
+      const stamp = now();
+      const row = {
+        id: ideaId,
+        user_id: userId,
+        content,
+        created_at: new Date(Math.min(createdAt.getTime(), stamp.getTime())),
+        updated_at: stamp,
+      };
+      rows.push(row);
+      return { rows: [columns(row)] };
     }
 
     if (text === UPDATE_SQL) {
       const [userId, ideaId, content] = params;
       assertUuid(ideaId);
-      const row = rows.find((r) => r.id === ideaId && owns(userId)(r) && isLive(r));
+      const row = ownedBy(userId, ideaId);
       if (!row) return { rows: [] };
       checkContent(content);
       row.content = content;
@@ -262,9 +218,8 @@ export const memoryWritingIdeasDb = ({ clock, fail = false, failEntryInsert = fa
     throw new Error(`memoryWritingIdeasDb: unexpected query: ${text}`);
   };
 
-  // Every stored row id, deleted or not: lets tests check that a purge really
-  // removed the content, which no endpoint can show.
-  const storedIds = () => rows.map((row) => row.id);
+  // Everything stored, whoever owns it and whether or not an endpoint shows it.
+  const dump = () => JSON.stringify({ rows, entries });
 
-  return { query, storedIds };
+  return { query, dump };
 };

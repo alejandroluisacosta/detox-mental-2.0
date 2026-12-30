@@ -1,8 +1,6 @@
 export const WRITING_IDEA_LIMITS = Object.freeze({
   chars: 280,
   ideas: 20,
-  // How long a deleted idea can be restored (undo); after that it is purged.
-  undoSeconds: 60,
 });
 
 /** Characters as Postgres LENGTH() counts them (code points, not UTF-16 units). */
@@ -19,4 +17,13 @@ export const parseWritingIdeaContent = (raw) => {
     return { ok: false, messageKey: 'writingIdeaContentTooLong' };
   }
   return { ok: true, content };
+};
+
+const ISO_INSTANT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/** An idea's `createdAt` as the API returns it, or null for anything else. */
+export const parseWritingIdeaCreatedAt = (raw) => {
+  if (typeof raw !== 'string' || !ISO_INSTANT_RE.test(raw)) return null;
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime()) ? null : date;
 };

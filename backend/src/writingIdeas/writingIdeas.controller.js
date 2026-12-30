@@ -3,12 +3,16 @@ import { journalMessage } from '../i18n/journalMessages.js';
 import { localeFromRequest } from '../i18n/locale.js';
 import {
   createWritingIdea,
+  deleteWritingIdeaForUser,
   listWritingIdeas,
   restoreWritingIdeaForUser,
-  softDeleteWritingIdeaForUser,
   updateWritingIdeaForUser,
 } from './writingIdeas.service.js';
-import { WRITING_IDEA_LIMITS, parseWritingIdeaContent } from './parseWritingIdea.js';
+import {
+  WRITING_IDEA_LIMITS,
+  parseWritingIdeaContent,
+  parseWritingIdeaCreatedAt,
+} from './parseWritingIdea.js';
 
 const dbFor = (req) => req.db ?? pool;
 
@@ -69,12 +73,9 @@ export const deleteWritingIdea = async (req, res) => {
   if (!ideaId) return ideaNotFound(res, locale);
 
   try {
-    const deletedId = await softDeleteWritingIdeaForUser(
-      { userId: req.user.id, ideaId },
-      dbFor(req),
-    );
-    if (!deletedId) return ideaNotFound(res, locale);
-    return res.status(204).send();
+    const idea = await deleteWritingIdeaForUser({ userId: req.user.id, ideaId }, dbFor(req));
+    if (!idea) return ideaNotFound(res, locale);
+    return res.status(200).json({ idea });
   } catch (err) {
     console.error('[writing-ideas DELETE]', err);
     return res.status(500).json({ message: journalMessage(locale, 'writingIdeaDeleteFailed') });
@@ -103,20 +104,34 @@ export const patchWritingIdea = async (req, res) => {
 };
 
 /**
- * Undo of a delete. Takes no body: only an idea this user deleted within the
- * undo window comes back, as it was. Any other id answers the same 404.
+ * Undo of a delete. The server keeps nothing of a deleted idea, so the client
+ * sends back what the delete answered with, checked like any other input.
  */
 export const restoreWritingIdea = async (req, res) => {
   const locale = localeFromRequest(req);
   const ideaId = idParam(req);
   if (!ideaId) return ideaNotFound(res, locale);
 
+  const parsed = parseWritingIdeaContent(req.body?.content);
+  if (!parsed.ok) return invalidContent(res, locale, parsed);
+
+  const createdAt = parseWritingIdeaCreatedAt(req.body?.createdAt);
+  if (!createdAt) {
+    return res.status(400).json({ message: journalMessage(locale, 'writingIdeaRestoreFailed') });
+  }
+
   try {
     const result = await restoreWritingIdeaForUser(
-      { userId: req.user.id, ideaId, limit: WRITING_IDEA_LIMITS.ideas },
+      {
+        userId: req.user.id,
+        ideaId,
+        content: parsed.content,
+        createdAt,
+        limit: WRITING_IDEA_LIMITS.ideas,
+      },
       dbFor(req),
     );
-    if (result.status === 'not_restorable') return ideaNotFound(res, locale);
+    if (result.status === 'id_taken') return ideaNotFound(res, locale);
     if (result.status === 'cap_reached') return ideasFull(res, locale);
     return res.status(200).json({ idea: result.idea });
   } catch (err) {
