@@ -107,9 +107,9 @@ The PR body has an `## Owner attention` section. Write `None` or, for each
 flag: the file, what could go wrong in plain language, how to undo it, and the
 decision needed. Never remove a flag because the author disagrees with it.
 
-The `Owner read` check waits for the owner to approve the files it lists. Only the
-owner approves it: agents never approve, reject or bypass it, and never change the
-`owner-read` environment.
+The `Owner review` check lists the files the owner must read, and `Owner read` waits
+for the owner's approval. Agents never approve, reject or bypass it, and never change
+the `owner-read` environment.
 
 ## Preferences
 
