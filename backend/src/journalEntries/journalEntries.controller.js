@@ -39,7 +39,7 @@ const MAX_TOPICS = 3;
 // Bounds storage and the text each weekly summary sends to the model.
 export const MAX_ENTRY_CHARS = 10000;
 
-const parseTopics = async (raw, userId, db) => {
+export const parseTopics = async (raw, userId, db) => {
   if (raw === undefined || raw === null) {
     return [];
   }
@@ -129,17 +129,19 @@ export const getJournalEntries = failsWith('entriesLoadFailed', async (req, res)
   return res.status(200).json({ entries });
 });
 
-export const postJournalEntry = failsWith('saveFailed', async (req, res) => {
-  const raw = req.body?.content;
+export const parseEntryContent = (raw) => {
   const content = typeof raw === 'string' ? raw.trim() : '';
-
   if (!content) {
     throw new AppError(400, 'emptyContent');
   }
-
   if (content.length > MAX_ENTRY_CHARS) {
     throw new AppError(400, 'contentTooLong', { values: { max: MAX_ENTRY_CHARS } });
   }
+  return content;
+};
+
+export const postJournalEntry = failsWith('saveFailed', async (req, res) => {
+  const content = parseEntryContent(req.body?.content);
 
   const db = req.db ?? pool;
   const topics = await parseTopics(req.body?.topics, req.user.id, db);
@@ -175,9 +177,9 @@ export const patchJournalEntryTopics = failsWith('topicsUpdateFailed', async (re
 
   const db = req.db ?? pool;
   const topics = await parseTopics(req.body.topics, req.user.id, db);
-  const entry = await updateJournalEntryTopicsForUser(req.user.id, entryId, topics, db);
-  if (!entry) {
-    throw new AppError(404, 'entryNotFound');
+  const { entry, error } = await updateJournalEntryTopicsForUser(req.user.id, entryId, topics, db);
+  if (error) {
+    throw new AppError(error === 'stepTopicsLocked' ? 409 : 404, error);
   }
   return res.status(200).json({ entry });
 });

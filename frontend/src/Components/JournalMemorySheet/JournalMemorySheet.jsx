@@ -3,6 +3,9 @@ import { useLocale } from '../../Context/LocaleContext.jsx';
 import { formatLocaleDate } from '../../utils/locale.js';
 import { shouldDismissMemorySheet, snapMemoryIndex } from '../../utils/journalMemory.js';
 import { lockBodyScroll } from '../../utils/bodyScrollLock.js';
+import JournalStartThreadModal from '../JournalStartThreadModal/JournalStartThreadModal.jsx';
+import JournalThreadLink from '../JournalThreadLink/JournalThreadLink.jsx';
+import JournalThreadPill from '../JournalThreadPill/JournalThreadPill.jsx';
 import './JournalMemorySheet.css';
 
 const TITLE_ID = 'journal-memory-sheet-title';
@@ -21,7 +24,7 @@ const FLICK_MAX_PAUSE_MS = 100;
 const capitalize = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : '');
 
 // Bottom sheet with a swipeable stack of the entries written on one past day.
-const JournalMemorySheet = ({ memory, onClose }) => {
+const JournalMemorySheet = ({ memory, onClose, onEntryChange }) => {
   const { t, locale } = useLocale();
   const closeRef = useRef(null);
   const startXRef = useRef(0);
@@ -32,6 +35,7 @@ const JournalMemorySheet = ({ memory, onClose }) => {
   const sheetDragRef = useRef(null);
   const [sheetDrag, setSheetDrag] = useState(0);
   const [sheetDragging, setSheetDragging] = useState(false);
+  const [entryStartingThread, setEntryStartingThread] = useState(null);
 
   const entries = memory.entries;
   const count = entries.length;
@@ -48,11 +52,17 @@ const JournalMemorySheet = ({ memory, onClose }) => {
 
   useEffect(() => {
     const onKeyDown = (event) => {
-      if (event.key === 'Escape') onClose();
+      // While the name dialog is open, Escape belongs to it.
+      if (event.key === 'Escape' && !entryStartingThread) onClose();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [onClose, entryStartingThread]);
+
+  const closeStartThread = () => {
+    setEntryStartingThread(null);
+    closeRef.current?.focus();
+  };
 
   const setDragOffset = (value) => {
     dragRef.current = value;
@@ -61,6 +71,8 @@ const JournalMemorySheet = ({ memory, onClose }) => {
 
   const handlePointerDown = (event) => {
     if (count < 2 || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    // Pointer capture would swallow the click on the thread button.
+    if (event.target instanceof Element && event.target.closest('button, a')) return;
     startXRef.current = event.clientX;
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -206,7 +218,20 @@ const JournalMemorySheet = ({ memory, onClose }) => {
                 aria-hidden={i !== index}
                 inert={i !== index}
               >
+                {entry.thread && (
+                  <div className="journal-memory-sheet__step-row">
+                    <p className="journal-memory-sheet__step-label">
+                      {t('threads.stepLabel', { step: entry.thread.step, name: entry.thread.name })}
+                    </p>
+                    <JournalThreadLink thread={entry.thread} onClick={onClose} />
+                  </div>
+                )}
                 <p className="journal-memory-sheet__text">{entry.content}</p>
+                <JournalThreadPill
+                  thread={entry.thread}
+                  onStart={() => setEntryStartingThread(entry)}
+                  onContinue={onClose}
+                />
               </article>
             ))}
           </div>
@@ -238,6 +263,15 @@ const JournalMemorySheet = ({ memory, onClose }) => {
           </div>
         )}
       </div>
+
+      {/* Inside the sheet's stacking context, so the dialog sits above the panel. */}
+      {entryStartingThread && (
+        <JournalStartThreadModal
+          entry={entryStartingThread}
+          onStarted={onEntryChange}
+          onClose={closeStartThread}
+        />
+      )}
     </div>
   );
 };

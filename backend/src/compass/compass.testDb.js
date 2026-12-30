@@ -221,7 +221,7 @@ export const memoryCompassDb = ({ clock = () => new Date() } = {}) => {
     }
 
     // ---- journal summary tables (summary controller) ----
-    if (/^SELECT e\.id, e\.content, e\.topics, e\.created_at, .* FROM journal_entries e LEFT JOIN journal_entry_sources s ON s\.entry_id = e\.id WHERE e\.user_id = \$1 AND e\.created_at >= \$2 AND e\.created_at < \$3/.test(text)) {
+    if (/^SELECT e\.id, e\.content, e\.topics, e\.created_at, .* FROM journal_entries e LEFT JOIN journal_entry_sources s ON s\.entry_id = e\.id LEFT JOIN journal_threads t ON t\.id = e\.thread_id WHERE e\.user_id = \$1 AND e\.created_at >= \$2 AND e\.created_at < \$3/.test(text)) {
       const [userId, start, end] = params;
       return {
         rows: state.entries

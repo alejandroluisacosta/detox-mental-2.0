@@ -63,7 +63,7 @@ export const patchCustomTopic = failsWith('topicRenameFailed', async (req, res) 
 
   const name = nameFrom(req);
 
-  const topic = await renameCustomTopic(req.user.id, topicId, name).catch(
+  const topic = await renameCustomTopic(req.user.id, topicId, name, req.db ?? pool).catch(
     rejectDuplicateName,
   );
   if (!topic) {

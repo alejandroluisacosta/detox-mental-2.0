@@ -1,0 +1,99 @@
+.journal-thread-line {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The connector above every item but the first. */
+.journal-thread-line__item + .journal-thread-line__item::before {
+  content: '';
+  display: block;
+  align-self: center;
+  width: 2px;
+  height: 22px;
+  margin: 0 auto;
+  background: #b8957b;
+}
+
+.journal-thread-line__item {
+  display: flex;
+  flex-direction: column;
+  /* Article.css styles bare `li`s globally. */
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  line-height: normal;
+}
+
+.journal-thread-line__card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+
+.journal-thread-line__meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.journal-thread-line__date {
+  font-weight: 500;
+  color: #5f6672;
+}
+
+.journal-thread-line__text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.journal-thread-line__end {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  align-self: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 8px 4px;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: var(--accent);
+}
+
+button.journal-thread-line__end {
+  cursor: pointer;
+}
+
+button.journal-thread-line__end:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.journal-thread-line__dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.journal-thread-line__end-label {
+  font-size: 12px;
+  font-weight: 600;
+}

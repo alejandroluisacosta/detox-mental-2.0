@@ -7,6 +7,7 @@ const { default: pool } = await import('../db/db.js');
 const { runHandler } = await import('./runHandler.testHelper.js');
 const entries = await import('../journalEntries/journalEntries.controller.js');
 const topics = await import('../journalTopics/journalTopics.controller.js');
+const threads = await import('../journalThreads/journalThreads.controller.js');
 const summaries = await import('../journalSummaries/journalSummaries.controller.js');
 const compass = await import('../compass/compass.controller.js');
 const frontMatter = await import('../journalFrontMatter/journalFrontMatter.controller.js');
@@ -75,6 +76,11 @@ const cases = [
   [topics.postCustomTopic, { body: { name: 'Family' } }, 500, 'Could not create the topic.'],
   [topics.patchCustomTopic, { body: { name: 'Family' } }, 500, 'Could not rename the topic.'],
   [topics.removeCustomTopic, {}, 500, 'Could not delete the topic.'],
+  [threads.getJournalThreads, {}, 500, 'Could not load your threads.'],
+  [threads.postJournalThread, { body: { entryId: ID, name: 'x' } }, 500, 'Could not start the thread.'],
+  [threads.postJournalThreadStep, { body: { content: 'x' } }, 500, 'Could not save the entry.'],
+  [threads.patchJournalThread, { body: { name: 'x' } }, 500, 'Could not update the thread.'],
+  [threads.deleteJournalThread, {}, 500, 'Could not delete the thread.'],
   [summaries.getCurrentJournalSummary, {}, 500, 'Error loading the summary.'],
   [summaries.postCurrentJournalSummary, {}, 500, 'Error creating the summary.'],
   [summaries.postCurrentJournalSummaryRevision, {}, 500, 'Could not revise the summary.'],

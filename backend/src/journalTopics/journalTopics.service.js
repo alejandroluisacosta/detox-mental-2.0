@@ -51,10 +51,8 @@ export const createCustomTopic = async (userId, name) => {
   return mapRow(rows[0]);
 };
 
-export const renameCustomTopic = async (userId, topicId, newName) => {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
+export const renameCustomTopic = async (userId, topicId, newName, db = pool) => {
+  const { topic } = await withTransaction(db, async (client) => {
     const { rows: existing } = await client.query(
       `SELECT id, name, created_at
        FROM journal_custom_topics
@@ -63,15 +61,8 @@ export const renameCustomTopic = async (userId, topicId, newName) => {
       [userId, topicId],
     );
     const current = existing[0];
-    if (!current) {
-      await client.query('ROLLBACK');
-      return null;
-    }
-
-    if (current.name === newName) {
-      await client.query('COMMIT');
-      return mapRow(current);
-    }
+    if (!current) return { topic: null, rollback: true };
+    if (current.name === newName) return { topic: mapRow(current) };
 
     const { rows } = await client.query(
       `UPDATE journal_custom_topics
@@ -81,6 +72,14 @@ export const renameCustomTopic = async (userId, topicId, newName) => {
       [userId, topicId, newName],
     );
 
+    // Threads before entries, the order retagging a thread locks them in. It also
+    // makes a Step being added either finish first or copy the new name.
+    await client.query(
+      `UPDATE journal_threads
+       SET topics = array_replace(topics, $2, $3)
+       WHERE user_id = $1 AND topics @> ARRAY[$2]::text[]`,
+      [userId, current.name, newName],
+    );
     await client.query(
       `UPDATE journal_entries
        SET topics = array_replace(topics, $2, $3)
@@ -88,14 +87,9 @@ export const renameCustomTopic = async (userId, topicId, newName) => {
       [userId, current.name, newName],
     );
 
-    await client.query('COMMIT');
-    return mapRow(rows[0]);
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
+    return { topic: mapRow(rows[0]) };
+  });
+  return topic;
 };
 
 export const deleteCustomTopic = async (userId, topicId, db = pool) => {
@@ -108,6 +102,13 @@ export const deleteCustomTopic = async (userId, topicId, db = pool) => {
     );
     if (!rows[0]) return { rollback: true, deleted: false };
 
+    // Threads before entries, the lock order renameCustomTopic uses.
+    await client.query(
+      `UPDATE journal_threads
+       SET topics = array_remove(topics, $2)
+       WHERE user_id = $1 AND topics @> ARRAY[$2]::text[]`,
+      [userId, rows[0].name],
+    );
     await client.query(
       `UPDATE journal_entries
        SET topics = array_remove(topics, $2)
