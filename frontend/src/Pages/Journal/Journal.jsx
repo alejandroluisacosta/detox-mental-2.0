@@ -274,11 +274,16 @@ const Journal = () => {
   const handleRequestDeleteTopic = async () => {
     if (!topicModal || topicModal.mode !== 'rename' || topicNameSaving) return;
     const { id, name } = topicModal;
-    let topics = customTopics;
+    let topics;
     try {
-      topics = (await refreshTopics()) ?? customTopics;
+      topics = await refreshTopics();
     } catch (err) {
       console.error('[journal-topics refresh]', err);
+    }
+    // A cached count could understate how many entries lose the tag for good.
+    if (!topics) {
+      emitToast(t('journal.topicDeleteFailed'));
+      return;
     }
     const current = topics.find((item) => item.id === id);
     if (!current) {
@@ -287,7 +292,7 @@ const Journal = () => {
       return;
     }
     setTopicModal(null);
-    setDeleteConfirm({ id, name, entryCount: current.entryCount ?? 0 });
+    setDeleteConfirm({ id, name, entryCount: current.entryCount });
   };
 
   const handleConfirmDeleteTopic = async () => {

@@ -299,7 +299,7 @@ describe('Journal delete custom topic', () => {
     customTopics: [{ id: 't1', name: 'Family', entryCount }],
     allTopics: [...JOURNAL_TOPIC_IDS, 'Family'],
     deleteTopic: vi.fn().mockResolvedValue(undefined),
-    refreshTopics: vi.fn().mockResolvedValue(undefined),
+    refreshTopics: vi.fn().mockResolvedValue([{ id: 't1', name: 'Family', entryCount }]),
     ...overrides,
   });
 
@@ -428,6 +428,125 @@ describe('Journal delete custom topic', () => {
 
     expect(emitToast).toHaveBeenCalledWith('Could not delete the topic.');
     expect(screen.getByRole('dialog', { name: 'Delete topic?' })).toBeTruthy();
+  });
+});
+
+describe('Journal delete custom topic when the entry count cannot be refreshed', () => {
+  let topicsResponse;
+  let requests;
+
+  const jsonResponse = (status, body = {}) => ({
+    ok: status < 400,
+    status,
+    json: async () => body,
+  });
+  const familyWith = (entryCount) =>
+    jsonResponse(200, { topics: [{ id: 't1', name: 'Family', entryCount }] });
+  const serverError = () => jsonResponse(500, { message: 'Could not load your topics.' });
+  const networkError = () => {
+    throw new TypeError('Failed to fetch');
+  };
+
+  const renderWithRealTopics = async () => {
+    const { JournalTopicsProvider, useJournalTopics } = await vi.importActual(
+      '../../Context/JournalTopicsContext.jsx',
+    );
+    mockUseJournalTopics.mockImplementation(useJournalTopics);
+    writeStoredLocale('en');
+    window.localStorage.setItem(JOURNAL_ONBOARDING_SEEN_KEY, 'true');
+    await act(async () => {
+      render(
+        <LocaleProvider>
+          <JournalTopicsProvider>
+            <Journal />
+          </JournalTopicsProvider>
+        </LocaleProvider>,
+      );
+    });
+  };
+
+  const openRename = () => {
+    act(() => {
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Family' }));
+      vi.advanceTimersByTime(500);
+    });
+  };
+
+  const click = async (name) => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name }));
+    });
+  };
+
+  const deleteRequests = () => requests.filter((r) => r.method === 'DELETE');
+
+  beforeEach(() => {
+    mockUseAuth.mockReset();
+    mockUseDemoMode.mockReset();
+    mockUseJournalTopics.mockReset();
+    emitToast.mockReset();
+    mockUseDemoMode.mockReturnValue({ demoMode: false, toggleDemoMode: vi.fn() });
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' }, status: 'ready' });
+    global.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    };
+    requests = [];
+    apiFetch.mockImplementation(async (path, { method = 'GET' } = {}) => {
+      requests.push({ path, method });
+      if (method === 'DELETE') return jsonResponse(204);
+      if (path === '/auth/me/journal-topics') return topicsResponse();
+      return jsonResponse(200);
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    console.error.mockRestore();
+    apiFetch.mockReset();
+  });
+
+  test.each([
+    ['no cached count, server error', undefined, serverError],
+    ['no cached count, network error', undefined, networkError],
+    ['a stale cached count, server error', 1, serverError],
+    ['a stale cached count, network error', 1, networkError],
+  ])('shows an error instead of the confirmation: %s', async (_case, cachedCount, failure) => {
+    topicsResponse = () => familyWith(cachedCount);
+    await renderWithRealTopics();
+    openRename();
+    topicsResponse = failure;
+
+    await click('Delete');
+
+    expect(screen.queryByRole('dialog', { name: 'Delete topic?' })).toBeNull();
+    expect(emitToast.mock.calls).toEqual([['Could not delete the topic.']]);
+    expect(deleteRequests()).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Family' })).toBeTruthy();
+  });
+
+  test('retrying after a failed refresh confirms with the fresh count and deletes', async () => {
+    topicsResponse = () => familyWith(1);
+    await renderWithRealTopics();
+    openRename();
+    topicsResponse = serverError;
+    await click('Delete');
+    topicsResponse = () => familyWith(4);
+
+    await click('Delete');
+
+    expect(screen.getByRole('dialog', { name: 'Delete topic?' }).textContent).toContain(
+      '4 entries will lose this topic.',
+    );
+
+    await click('Delete topic');
+
+    expect(deleteRequests()).toEqual([{ path: '/auth/me/journal-topics/t1', method: 'DELETE' }]);
+    expect(screen.queryByRole('button', { name: 'Family' })).toBeNull();
   });
 });
 
