@@ -102,6 +102,13 @@ export const deleteCustomTopic = async (userId, topicId, db = pool) => {
     );
     if (!rows[0]) return { rollback: true, deleted: false };
 
+    // Threads before entries, the lock order renameCustomTopic uses.
+    await client.query(
+      `UPDATE journal_threads
+       SET topics = array_remove(topics, $2)
+       WHERE user_id = $1 AND topics @> ARRAY[$2]::text[]`,
+      [userId, rows[0].name],
+    );
     await client.query(
       `UPDATE journal_entries
        SET topics = array_remove(topics, $2)

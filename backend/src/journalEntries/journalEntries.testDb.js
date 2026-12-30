@@ -168,18 +168,17 @@ export const memoryJournalDb = ({
       return { rows: [{ name: removed.name }] };
     }
 
-    if (
-      /^UPDATE journal_entries SET topics = array_remove\(topics, \$2\) WHERE user_id = \$1 AND topics @> ARRAY\[\$2\]::text\[\]$/.test(
+    const removeTopic =
+      /^UPDATE journal_(entries|threads) SET topics = array_remove\(topics, \$2\) WHERE user_id = \$1 AND topics @> ARRAY\[\$2\]::text\[\]$/.exec(
         text,
-      )
-    ) {
+      );
+    if (removeTopic) {
       const [userId, name] = params;
-      for (const entry of state.entries) {
-        if (entry.user_id === userId && entry.topics.includes(name)) {
-          entry.topics = entry.topics.filter((topic) => topic !== name);
-        }
-      }
-      return { rows: [] };
+      const rows = state[removeTopic[1]].filter(
+        (row) => row.user_id === userId && row.topics.includes(name),
+      );
+      for (const row of rows) row.topics = row.topics.filter((topic) => topic !== name);
+      return { rows: [], rowCount: rows.length };
     }
 
     if (

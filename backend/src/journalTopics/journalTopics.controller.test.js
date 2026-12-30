@@ -196,6 +196,72 @@ test('deleting an unknown topic id returns 404', async () => {
   assert.equal(db.customTopics().length, 3);
 });
 
+test('deleting a custom topic removes it from threads, their Steps and later Steps', async () => {
+  const db = memoryJournalDb({ customTopics: { [USER_A]: ['Family', 'Gym'] } });
+  const threadId = await startThread(db, USER_A, ['work', 'Family']);
+  const onlyFamilyId = await startThread(db, USER_A, ['Family']);
+  const unrelatedId = await startThread(db, USER_A, ['Gym']);
+
+  const res = await call(removeCustomTopic, db, { params: { id: topicIdOf(db, USER_A, 'Family') } });
+
+  assert.equal(res.statusCode, 204);
+  const threads = await listThreads(db);
+  const topicsById = Object.fromEntries(threads.map((thread) => [thread.id, thread.topics]));
+  assert.deepEqual(topicsById, {
+    [threadId]: ['work'],
+    [onlyFamilyId]: [],
+    [unrelatedId]: ['Gym'],
+  });
+  for (const thread of threads) assert.deepEqual(thread.steps[0].topics, thread.topics);
+
+  const step = await call(postJournalThreadStep, db, {
+    params: { id: onlyFamilyId },
+    body: { content: 'Next' },
+  });
+  assert.equal(step.statusCode, 201);
+  assert.deepEqual(step.body.entry.topics, []);
+
+  const retagged = await call(patchJournalThread, db, {
+    params: { id: threadId },
+    body: { topics: [...topicsById[threadId], 'wisdom'] },
+  });
+  assert.equal(retagged.statusCode, 200);
+});
+
+test("deleting a custom topic leaves another user's threads of the same topic name alone", async () => {
+  const db = memoryJournalDb({ customTopics: { [USER_A]: ['Family'], [USER_B]: ['Family'] } });
+  await startThread(db, USER_A, ['Family']);
+  await startThread(db, USER_B, ['Family']);
+
+  const refused = await call(removeCustomTopic, db, {
+    params: { id: topicIdOf(db, USER_B, 'Family') },
+  });
+  assert.equal(refused.statusCode, 404);
+  await call(removeCustomTopic, db, { params: { id: topicIdOf(db, USER_A, 'Family') } });
+
+  const [mine] = await listThreads(db);
+  assert.deepEqual(mine.topics, []);
+  const [theirs] = await listThreads(db, USER_B);
+  assert.deepEqual(theirs.topics, ['Family']);
+  assert.deepEqual(theirs.steps[0].topics, ['Family']);
+});
+
+test('when any write fails, a deleted topic stays, along with its threads and entries', async () => {
+  for (const write of [/^UPDATE journal_threads SET topics/, /^UPDATE journal_entries SET topics/]) {
+    const db = memoryJournalDb({ customTopics: { [USER_A]: ['Family'] } });
+    await startThread(db, USER_A, ['Family', 'work']);
+    const id = topicIdOf(db, USER_A, 'Family');
+    db.failOn(write);
+
+    const res = await silenced(() => call(removeCustomTopic, db, { params: { id } }));
+
+    assert.equal(res.statusCode, 500, String(write));
+    assert.ok(db.customTopics().some((topic) => topic.id === id));
+    assert.deepEqual(db.threads()[0].topics, ['Family', 'work']);
+    assert.deepEqual(db.entries()[0].topics, ['Family', 'work']);
+  }
+});
+
 test('a failing entry update rolls back the topic deletion', async () => {
   const db = setup();
   db.failOn(/^UPDATE journal_entries/);
