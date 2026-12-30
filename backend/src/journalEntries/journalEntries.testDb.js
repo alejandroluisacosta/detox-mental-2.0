@@ -35,6 +35,9 @@ export const memoryJournalDb = ({
     ),
   };
   let snapshot = null;
+  // Statements run on the pool while a client's transaction is open. Postgres
+  // commits them on their own, so a ROLLBACK must not undo them.
+  let outsideTransaction = [];
   let failOn = null;
   const statements = [];
   const clone = (value) => structuredClone(value);
@@ -74,6 +77,7 @@ export const memoryJournalDb = ({
 
     if (text === 'BEGIN') {
       snapshot = clone(state);
+      outsideTransaction = [];
       return { rows: [] };
     }
     if (text === 'COMMIT') {
@@ -83,6 +87,8 @@ export const memoryJournalDb = ({
     if (text === 'ROLLBACK') {
       if (snapshot) state = snapshot;
       snapshot = null;
+      for (const statement of outsideTransaction) await query(...statement);
+      outsideTransaction = [];
       return { rows: [] };
     }
 
@@ -549,6 +555,12 @@ export const memoryJournalDb = ({
     throw new Error(`unexpected SQL: ${text}`);
   };
 
+  const poolQuery = async (sql, params) => {
+    const result = await query(sql, params);
+    if (snapshot) outsideTransaction.push([sql, params]);
+    return result;
+  };
+
   // Like pg: a client that is already checked out refuses to connect again.
   const connect = async () => ({
     query,
@@ -559,7 +571,7 @@ export const memoryJournalDb = ({
   });
 
   return {
-    query,
+    query: poolQuery,
     connect,
     statements,
     failOn(pattern) {

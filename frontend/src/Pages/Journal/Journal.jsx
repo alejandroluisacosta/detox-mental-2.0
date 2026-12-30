@@ -30,6 +30,15 @@ import {
   FIRST_REFLECTION_MIN_CHARS,
   saveFirstReflection,
 } from '../../utils/firstReflection.js';
+import {
+  EMPTY_COMPOSER,
+  appendText,
+  openIdeaIn,
+  putBack,
+  releaseIdea,
+  takeOutSaved,
+  typeText,
+} from '../../utils/journalComposer.js';
 import { createLongPressHandlers } from '../../utils/longPress.js';
 import {
   journalMemoryPath,
@@ -71,6 +80,17 @@ const ONBOARDING_DELAY_MS = 500;
 // Must match MAX_ENTRY_CHARS in the backend journal entries controller.
 const MAX_ENTRY_CHARS = 10000;
 
+// An idea toast outlives the page that showed it. Its Undo acts on the journal now on screen, if any.
+let mountedJournal = null;
+// The save the composer is running, if any. An Undo tapped meanwhile waits for it, so the two do
+// not race on the server. Resolves with the id of the idea it reworded, if it did.
+let runningSave = null;
+const trackSave = async (save) => {
+  runningSave = save;
+  await save;
+  if (runningSave === save) runningSave = null;
+};
+
 const Journal = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -91,10 +111,13 @@ const Journal = () => {
   const bulbRef = useRef(null);
   // Set when a programmatic text change should leave the caret at the end and focus the field.
   const caretToEndRef = useRef(false);
-  const mountedRef = useRef(false);
   const handedUndoRef = useRef(null);
   const threadPillRef = useRef(null);
-  const [text, setText] = useState('');
+  // `idea` is the Writing Idea whose text was put in the field. Its content is what an update's
+  // Undo puts back; its id is sent with the entry.
+  const [composer, setComposer] = useState(EMPTY_COMPOSER);
+  const { text, idea: openedIdea } = composer;
+  const openedIdeaId = openedIdea?.id ?? null;
   const [selectedTopics, setSelectedTopics] = useState([]);
   const [sourceFields, setSourceFields] = useState(EMPTY_SOURCE_FIELDS);
   const [savedSources, setSavedSources] = useState({ kind: null, sources: [] });
@@ -119,10 +142,6 @@ const Journal = () => {
   // Kept in sync on load, save, undo and write-up; the bulb's 'list' state and the ideas sheet read it.
   const [writingIdeas, setWritingIdeas] = useState([]);
   const [showIdeas, setShowIdeas] = useState(false);
-  // The idea whose text was put in the composer, as it was when opened ({ id, content }); its
-  // content is what an update's Undo puts back. Sent with the entry; released when the field empties.
-  const [openedIdea, setOpenedIdea] = useState(null);
-  const openedIdeaId = openedIdea?.id ?? null;
   const [savingIdea, setSavingIdea] = useState(false);
   const [loadedThread, setLoadedThread] = useState(null);
   const [showThread, setShowThread] = useState(false);
@@ -169,7 +188,7 @@ const Journal = () => {
       el.focus();
       el.setSelectionRange(el.value.length, el.value.length);
     }
-  }, [text]);
+  }, [composer]);
 
   // Let first-time visitors see the page before the slideshow fades in over it.
   useEffect(() => {
@@ -290,15 +309,7 @@ const Journal = () => {
 
   const handleTextChange = (e) => {
     const next = e.target.value;
-    setText(next);
-    if (!next.trim()) setOpenedIdea(null);
-  };
-
-  const clearComposer = () => {
-    setText('');
-    setSelectedTopics([]);
-    setOpenedIdea(null);
-    setSourceFields(EMPTY_SOURCE_FIELDS);
+    setComposer((prev) => typeText(prev, next));
   };
 
   const toggleTopic = (topic) => {
@@ -467,7 +478,7 @@ const Journal = () => {
       }
 
       const transcribed = typeof data.text === 'string' ? data.text : '';
-      setText((prev) => (prev.trim() ? `${prev.trimEnd()}\n\n${transcribed}` : transcribed));
+      setComposer((prev) => appendText(prev, transcribed));
       clearImage();
       emitToast(t('journal.transcribeSuccess'));
     } catch (err) {
@@ -496,8 +507,7 @@ const Journal = () => {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || t('journal.saveFailed'));
       dropIdea(writingIdeaId);
-      setOpenedIdea(null);
-      setText('');
+      setComposer((prev) => takeOutSaved(prev, text, writingIdeaId));
       setShowThread(false);
       emitToast(
         t('threads.stepSaved', { step: data.entry?.thread?.step ?? '', name: thread.name }),
@@ -534,7 +544,9 @@ const Journal = () => {
       }
       // The server deleted the idea with the entry.
       dropIdea(writingIdeaId);
-      clearComposer();
+      setComposer((prev) => takeOutSaved(prev, text, writingIdeaId));
+      setSelectedTopics([]);
+      setSourceFields(EMPTY_SOURCE_FIELDS);
       emitToast(t('journal.saveSuccess'));
     } catch (err) {
       console.error('[journal POST]', err);
@@ -544,32 +556,43 @@ const Journal = () => {
     }
   };
 
-  // An Undo puts `typed` back in the field, above anything typed since, so nothing is dropped.
-  const putTypedBack = (typed) =>
-    setText((prev) => (prev.trim() ? `${typed.trimEnd()}\n${prev}` : typed));
-
   // `reworded` is the idea with its old wording back, or null when a save was undone.
-  const applyUndo = ({ typed, deletedId = null, reworded = null }) => {
-    dropIdea(deletedId);
+  const applyUndo = ({ typed, ideaId, reworded = null }) => {
     if (reworded) {
       replaceIdea(reworded);
-      setOpenedIdea({ id: reworded.id, content: reworded.content });
       caretToEndRef.current = true;
+    } else {
+      dropIdea(ideaId);
     }
-    putTypedBack(typed);
+    setComposer((prev) => {
+      const next = putBack(prev, typed, ideaId);
+      return reworded
+        ? { ...next, idea: { id: reworded.id, content: reworded.content } }
+        : releaseIdea(next, ideaId);
+    });
   };
 
-  // The toast outlives this page: with the composer gone, go back and hand the text to the new one.
+  // With no journal on screen, go back to it and hand it the text.
   const finishUndo = (undoneIdea) => {
-    if (mountedRef.current) applyUndo(undoneIdea);
+    if (mountedJournal) mountedJournal.applyUndo(undoneIdea);
     else navigate('/journal', { state: { undoneIdea } });
   };
 
+  // Newest first, as the server lists them; a restored idea lands where it was.
+  const listRestoredIdea = (restored) =>
+    setWritingIdeas((prev) =>
+      [...prev.filter((item) => item.id !== restored.id), restored].sort(
+        (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+      ),
+    );
+
   useEffect(() => {
-    mountedRef.current = true;
+    mountedJournal = { applyUndo, listRestoredIdea };
     return () => {
-      mountedRef.current = false;
+      mountedJournal = null;
     };
+    // The callbacks only set state, so the first render's are as good as any.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -584,13 +607,15 @@ const Journal = () => {
   }, [location.state]);
 
   const undoSaveIdea = async (idea, typed) => {
+    // Reworded since: erasing it now would lose the new wording, which has its own Undo.
+    if ((await runningSave) === idea.id) return;
     try {
       await deleteWritingIdea(idea.id);
     } catch (err) {
       emitToast(err.serverMessage || t('writingIdeas.deleteFailed'));
       return;
     }
-    finishUndo({ typed, deletedId: idea.id });
+    finishUndo({ typed, ideaId: idea.id });
   };
 
   const replaceIdea = (updated) =>
@@ -599,6 +624,7 @@ const Journal = () => {
     );
 
   const undoUpdateIdea = async (id, oldContent, typed) => {
+    if ((await runningSave) === id) return;
     let reworded;
     try {
       reworded = await updateWritingIdea(id, oldContent);
@@ -607,41 +633,36 @@ const Journal = () => {
       return;
     }
     // The edited text goes back in the field with the idea opened again.
-    finishUndo({ typed, reworded });
+    finishUndo({ typed, ideaId: id, reworded });
   };
 
-  // With an idea opened, the bulb rewords it instead of creating a new one.
+  // With an idea opened, the bulb rewords it instead of creating a new one. Returns its id once done.
   const updateIdea = async ({ id, content: oldContent }, typed) => {
     setSavingIdea(true);
     try {
       replaceIdea(await updateWritingIdea(id, typed.trim()));
-      // Clearing the field releases the idea; keep anything typed while the request was in flight.
-      if (textareaRef.current?.value === typed) {
-        setText('');
-        setOpenedIdea(null);
-      }
+      setComposer((prev) => takeOutSaved(prev, typed, id));
       emitToast(t('writingIdeas.updated'), {
         durationMs: WRITING_IDEA_TOAST_MS,
         action: { label: t('writingIdeas.undo'), onAction: () => undoUpdateIdea(id, oldContent, typed) },
       });
+      return id;
     } catch (err) {
       // The text stays in the composer and the idea stays opened whatever went wrong.
       emitToast(err.serverMessage || t('writingIdeas.updateFailed'));
+      return null;
     } finally {
       setSavingIdea(false);
     }
   };
 
   const saveIdea = async () => {
-    if (bulbMode !== 'save' || savingIdea || busy) return;
     const typed = text;
-    if (openedIdea) return updateIdea(openedIdea, typed);
     setSavingIdea(true);
     try {
       const idea = await createWritingIdea(typed.trim());
       setWritingIdeas((prev) => [idea, ...prev]);
-      // Only clear what was saved; keep anything typed while the request was in flight.
-      setText((prev) => (prev === typed ? '' : prev));
+      setComposer((prev) => takeOutSaved(prev, typed));
       emitToast(t('writingIdeas.saved'), {
         durationMs: WRITING_IDEA_TOAST_MS,
         action: {
@@ -658,8 +679,9 @@ const Journal = () => {
   };
 
   const handleBulb = () => {
-    if (bulbMode === 'save') saveIdea();
-    else if (bulbMode === 'list') setShowIdeas(true);
+    if (bulbMode === 'list') setShowIdeas(true);
+    if (bulbMode !== 'save' || savingIdea || busy) return;
+    trackSave(openedIdea ? updateIdea(openedIdea, text) : saveIdea());
   };
 
   const closeIdeas = useCallback(() => {
@@ -676,12 +698,10 @@ const Journal = () => {
 
   const openIdea = (idea) => {
     setShowIdeas(false);
-    setOpenedIdea({ id: idea.id, content: idea.content });
     caretToEndRef.current = true;
-    setText(`${idea.content}\n`);
+    setComposer((prev) => openIdeaIn(prev, idea));
   };
 
-  // Newest first, as the server lists them; a restored idea lands where it was.
   const undoDeleteIdea = async (idea) => {
     let restored;
     try {
@@ -690,11 +710,8 @@ const Journal = () => {
       emitToast(err.serverMessage || t('writingIdeas.restoreFailed'));
       return;
     }
-    setWritingIdeas((prev) =>
-      [...prev.filter((item) => item.id !== restored.id), restored].sort(
-        (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
-      ),
-    );
+    // On another page there is no list to update; the journal loads it again when opened.
+    mountedJournal?.listRestoredIdea(restored);
   };
 
   const deleteIdea = async (idea) => {
@@ -707,7 +724,7 @@ const Journal = () => {
       return;
     }
     dropIdea(idea.id);
-    if (openedIdeaId === idea.id) setOpenedIdea(null);
+    setComposer((prev) => releaseIdea(prev, idea.id));
     emitToast(t('writingIdeas.deleted'), {
       durationMs: WRITING_IDEA_TOAST_MS,
       action: { label: t('writingIdeas.undo'), onAction: () => undoDeleteIdea(erased) },
@@ -729,8 +746,7 @@ const Journal = () => {
       return;
     }
 
-    if (threadMode) saveStep();
-    else saveEntry();
+    trackSave(threadMode ? saveStep() : saveEntry());
   };
 
   const closeOnboarding = () => {
@@ -804,7 +820,7 @@ const Journal = () => {
   };
 
   const finishFirstReflection = useCallback(() => {
-    setText('');
+    setComposer(EMPTY_COMPOSER);
     setSelectedTopics([]);
     setSourceFields(EMPTY_SOURCE_FIELDS);
     navigate('/journal/first-reflection');

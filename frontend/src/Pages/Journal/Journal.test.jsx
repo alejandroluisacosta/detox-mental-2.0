@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { LocaleProvider } from '../../Context/LocaleContext.jsx';
 import { writeStoredLocale } from '../../utils/locale.js';
 import { JOURNAL_TOPIC_IDS } from '../../data/journalTopics.js';
@@ -1939,59 +1939,119 @@ describe('Journal writing ideas', () => {
     expect(lastToast()[0]).toBe('Idea saved');
   });
 
-  describe('Undo after leaving the journal', () => {
-    // The app keeps the toast on every page, so it outlives the composer that showed it.
-    const renderApp = async (path = '/journal') => {
-      const { emitToast: showToast } = await vi.importActual('../../lib/toastBus.js');
-      emitToast.mockImplementation(showToast);
-      writeStoredLocale('en');
-      window.localStorage.setItem(JOURNAL_ONBOARDING_SEEN_KEY, 'true');
-      render(
-        <StrictMode>
-          <LocaleProvider>
-            <MemoryRouter initialEntries={[path]}>
-              <AuthSessionToast />
-              <Routes>
-                <Route path="/journal" element={<Journal />} />
-                <Route path="/journal/history" element={<Link to="/journal">Back</Link>} />
-              </Routes>
-            </MemoryRouter>
-          </LocaleProvider>
-        </StrictMode>,
-      );
-      await act(async () => {});
+  // The app keeps the toast on every page, so it outlives the composer that showed it.
+  const renderApp = async ({ Router = MemoryRouter, ...routerProps } = { initialEntries: ['/journal'] }) => {
+    const { emitToast: showToast } = await vi.importActual('../../lib/toastBus.js');
+    emitToast.mockImplementation(showToast);
+    writeStoredLocale('en');
+    window.localStorage.setItem(JOURNAL_ONBOARDING_SEEN_KEY, 'true');
+    const view = render(
+      <StrictMode>
+        <LocaleProvider>
+          <Router {...routerProps}>
+            <AuthSessionToast />
+            <Routes>
+              <Route path="/journal" element={<Journal />} />
+              <Route path="/journal/history" element={
+                  <>
+                    <Link to="/journal">Back</Link>
+                    <Link to={threadComposerPath('t1')}>Continue thread</Link>
+                  </>
+                } />
+            </Routes>
+          </Router>
+        </LocaleProvider>
+      </StrictMode>,
+    );
+    await act(async () => {});
+    return view;
+  };
+  const click = (el) =>
+    act(async () => {
+      fireEvent.click(el);
+    });
+  const leave = () => click(screen.getByRole('link', { name: /history/i }));
+  const tapUndo = () => click(screen.getByRole('button', { name: 'Undo' }));
+
+  /** A server that remembers its ideas and entries; a write to an unknown idea is a 404. */
+  const stubServer = (ideas = [], overrides = {}) => {
+    let stored = ideas;
+    let created = 0;
+    const gone = () => json(404, { message: 'That idea is no longer saved.' });
+    const find = (path) => stored.find(({ id }) => path.split('/').includes(id));
+    const erase = (idea) => {
+      stored = stored.filter((item) => item !== idea);
     };
-    const click = (el) =>
+    const entries = [];
+    const write = (body) => {
+      entries.push(body.content);
+      erase(stored.find(({ id }) => id === body.writingIdeaId));
+      return json(201, { entry: { id: `entry-${entries.length}` } });
+    };
+    stubApi({
+      list: () => json(200, { ideas: stored }),
+      create: (body) => {
+        created += 1;
+        const idea = { ...SAVED_IDEA, id: `created-${created}`, ...body };
+        stored = [idea, ...stored];
+        return json(201, { idea });
+      },
+      remove: (path) => {
+        const idea = find(path);
+        if (!idea) return gone();
+        erase(idea);
+        return json(200, { idea });
+      },
+      update: (path, body) => {
+        const idea = find(path);
+        if (!idea) return gone();
+        stored = stored.map((item) => (item === idea ? { ...idea, ...body } : item));
+        return json(200, { idea: find(path) });
+      },
+      restore: (path, body) => {
+        const idea = { ...SAVED_IDEA, id: path.split('/').at(-2), ...body };
+        stored = [idea, ...stored];
+        return json(200, { idea });
+      },
+      saveEntry: write,
+      ...overrides,
+    });
+    const answer = apiFetch.getMockImplementation();
+    apiFetch.mockImplementation((path, options) => {
+      if (path === '/auth/me/journal-threads') return json(200, { threads: [THREAD] });
+      if (path.endsWith('/steps')) return write(options.body);
+      return answer(path, options);
+    });
+    return { ideas: () => stored.map(({ content }) => content), entries: () => entries };
+  };
+
+  /** The server handles the next `method` request to `part` at once; its answer waits for release(). */
+  const holdAnswer = (method, part) => {
+    const answer = apiFetch.getMockImplementation();
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    let held = false;
+    apiFetch.mockImplementation((path, options = {}) => {
+      const result = answer(path, options);
+      if (held || (options.method ?? 'GET') !== method || !path.includes(part)) return result;
+      held = true;
+      return gate.then(() => result);
+    });
+    return () =>
       act(async () => {
-        fireEvent.click(el);
+        release();
       });
-    const leave = () => click(screen.getByRole('link', { name: /history/i }));
-    const undo = () => click(screen.getByRole('button', { name: 'Undo' }));
+  };
 
-    /** A server that remembers its ideas, so the list seen after a remount is the real one. */
-    const stubServer = (ideas = [], overrides = {}) => {
-      let stored = ideas;
-      stubApi({
-        list: () => json(200, { ideas: stored }),
-        create: (body) => {
-          const idea = { ...SAVED_IDEA, ...body };
-          stored = [idea, ...stored];
-          return json(201, { idea });
-        },
-        remove: (path) => {
-          const idea = stored.find(({ id }) => path.endsWith(id));
-          stored = stored.filter((item) => item !== idea);
-          return json(200, { idea });
-        },
-        update: (path, body) => {
-          stored = stored.map((idea) => (path.endsWith(idea.id) ? { ...idea, ...body } : idea));
-          return json(200, { idea: stored.find(({ id }) => path.endsWith(id)) });
-        },
-        ...overrides,
-      });
-      return () => stored.map(({ content }) => content);
-    };
+  const openFromSheet = async (content) => {
+    await click(screen.getByRole('button', { name: /See writing ideas/ }));
+    await click(screen.getByRole('button', { name: content }));
+  };
+  const completeButton = () => screen.getByRole('button', { name: 'COMPLETE' });
 
+  describe('Undo after leaving the journal', () => {
     test('undoing a save brings the user back to the composer with the text', async () => {
       const stored = stubServer();
       await renderApp();
@@ -2000,10 +2060,10 @@ describe('Journal writing ideas', () => {
       await leave();
       expect(screen.queryByRole('textbox')).toBeNull();
 
-      await undo();
+      await tapUndo();
 
       expect(textbox().value).toBe('A thought for later');
-      expect(stored()).toEqual([]);
+      expect(stored.ideas()).toEqual([]);
     });
 
     test('undoing a reword restores the old wording and brings back the edited text, idea opened', async () => {
@@ -2015,11 +2075,11 @@ describe('Journal writing ideas', () => {
       await click(bulb('Update writing idea'));
       await leave();
 
-      await undo();
+      await tapUndo();
 
       expect(textbox().value).toBe('Marta, reworded');
       expect(bulb('Update writing idea')).toBeEnabled();
-      expect(stored()).toEqual([SAVED_IDEA.content]);
+      expect(stored.ideas()).toEqual([SAVED_IDEA.content]);
     });
 
     test('back in the journal, the text joins what was typed there and the idea leaves the list', async () => {
@@ -2031,7 +2091,7 @@ describe('Journal writing ideas', () => {
       await click(screen.getByRole('link', { name: 'Back' }));
       type('Second thought');
 
-      await undo();
+      await tapUndo();
 
       expect(textbox().value).toBe('First thought\nSecond thought');
       type('');
@@ -2044,7 +2104,7 @@ describe('Journal writing ideas', () => {
       type('First thought');
       await click(bulb());
       await leave();
-      await undo();
+      await tapUndo();
       type('');
 
       await leave();
@@ -2062,11 +2122,209 @@ describe('Journal writing ideas', () => {
       await click(bulb());
       await leave();
 
-      await undo();
+      await tapUndo();
 
       expect(screen.getByRole('status')).toHaveTextContent('Could not delete the idea.');
-      expect(stored()).toEqual(['A thought for later']);
+      expect(stored.ideas()).toEqual(['A thought for later']);
     });
+
+    test('an undo already used is not applied again by Back, Forward or a reload', async () => {
+      stubServer();
+      window.history.replaceState(null, '', '/journal');
+      const view = await renderApp({ Router: BrowserRouter });
+      type('First thought');
+      await click(bulb());
+      await leave();
+      await tapUndo();
+      expect(textbox().value).toBe('First thought');
+
+      view.unmount();
+      const reloaded = await renderApp({ Router: BrowserRouter });
+      expect(textbox().value).toBe('');
+
+      window.history.back();
+      await screen.findByRole('link', { name: 'Back' });
+      window.history.forward();
+      expect((await screen.findByRole('textbox')).value).toBe('');
+      reloaded.unmount();
+      window.history.replaceState(null, '', '/');
+    });
+
+    test('an idea restored after leaving and coming back is listed at once', async () => {
+      stubServer([SAVED_IDEA]);
+      await renderApp();
+      await click(bulb('See writing ideas (1)'));
+      await click(screen.getByRole('button', { name: 'Delete idea' }));
+      await leave();
+      await click(screen.getByRole('link', { name: 'Back' }));
+
+      await tapUndo();
+
+      expect(bulb('See writing ideas (1)')).toBeEnabled();
+    });
+
+    test('back in the journal in thread mode, the undone text joins the Step being written', async () => {
+      stubServer();
+      await renderApp();
+      type('First thought');
+      await click(bulb());
+      await leave();
+      await click(screen.getByRole('link', { name: 'Continue thread' }));
+      type('My step');
+
+      await tapUndo();
+
+      expect(textbox().value).toBe('First thought\nMy step');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent("What's the next step?");
+    });
+  });
+
+  describe('Undo mixed with opening, saving and completing', () => {
+    const OTHER = 'Seneca on time';
+
+    test('undone text stays when another idea is opened from the sheet behind it', async () => {
+      const server = stubServer([{ ...SAVED_IDEA, content: OTHER }]);
+      await renderApp();
+      type('First thought');
+      await click(bulb());
+      await click(bulb('See writing ideas (2)'));
+      await tapUndo();
+
+      await click(screen.getByRole('button', { name: new RegExp(`^${OTHER}`) }));
+      expect(textbox().value).toBe(`First thought\n${OTHER}\n`);
+      await click(completeButton());
+
+      expect(server.entries()).toEqual([`First thought\n${OTHER}`]);
+      expect(server.ideas()).toEqual([]);
+    });
+
+    test.each([
+      ['an entry', '/journal', '/journal-entries'],
+      ['a Step', threadComposerPath('t1'), '/steps'],
+    ])('text undone while %s is being saved is still there afterwards', async (_, path, endpoint) => {
+      const server = stubServer();
+      await renderApp({ initialEntries: [path] });
+      type('First thought');
+      await click(bulb());
+      type('Second thought');
+      const release = holdAnswer('POST', endpoint);
+      await click(completeButton());
+      await tapUndo();
+
+      await release();
+
+      expect(textbox().value).toBe('First thought');
+      expect(server.entries()).toEqual(['Second thought']);
+      expect(server.ideas()).toEqual([]);
+    });
+
+    test.each([
+      ['an entry', '/journal', '/journal-entries'],
+      ['a Step', threadComposerPath('t1'), '/steps'],
+    ])('text whose undo was still running when %s was sent is kept', async (_, path, endpoint) => {
+      const server = stubServer();
+      await renderApp({ initialEntries: [path] });
+      type('First thought');
+      await click(bulb());
+      type('Second thought');
+      const releaseUndo = holdAnswer('DELETE', IDEAS_PATH);
+      const releaseSave = holdAnswer('POST', endpoint);
+      await tapUndo();
+      await click(completeButton());
+
+      await releaseUndo();
+      await releaseSave();
+
+      expect(textbox().value).toBe('First thought');
+      expect(server.entries()).toEqual(['Second thought']);
+    });
+
+    test('a reword undone while an entry is being saved keeps the text and its opened idea', async () => {
+      const server = stubServer([SAVED_IDEA]);
+      await renderApp();
+      await openFromSheet(/^The talk with Marta/);
+      type('Marta, reworded');
+      await click(bulb('Update writing idea'));
+      type('Another entry');
+      const releaseUndo = holdAnswer('PATCH', IDEAS_PATH);
+      const releaseSave = holdAnswer('POST', '/journal-entries');
+      await tapUndo();
+      await click(completeButton());
+
+      await releaseUndo();
+      await releaseSave();
+
+      expect(textbox().value).toBe('Marta, reworded');
+      expect(bulb('Update writing idea')).toBeEnabled();
+      expect(server.ideas()).toEqual([SAVED_IDEA.content]);
+    });
+
+    test('undoing a save after opening that idea keeps one copy of the text, free to save again', async () => {
+      const server = stubServer();
+      await renderApp();
+      type('First thought');
+      await click(bulb());
+      await openFromSheet(/^First thought/);
+      type('First thought\nand more');
+
+      await tapUndo();
+      expect(textbox().value).toBe('First thought\nand more');
+      await click(bulb('Save as a writing idea'));
+
+      expect(server.ideas()).toEqual(['First thought\nand more']);
+    });
+
+    test('undoing a save brings the text back when the opened idea was rewritten in the field', async () => {
+      stubServer();
+      await renderApp();
+      type('First thought');
+      await click(bulb());
+      await openFromSheet(/^First thought/);
+      type('Something else');
+
+      await tapUndo();
+
+      expect(textbox().value).toBe('First thought\nSomething else');
+    });
+
+    test('undoing a reword after opening the idea again keeps one copy of the text', async () => {
+      const server = stubServer([SAVED_IDEA]);
+      await renderApp();
+      await openFromSheet(/^The talk with Marta/);
+      type('Marta, reworded');
+      await click(bulb('Update writing idea'));
+      await openFromSheet(/^Marta, reworded/);
+
+      await tapUndo();
+
+      expect(textbox().value).toBe('Marta, reworded\n');
+      expect(bulb('Update writing idea')).toBeEnabled();
+      expect(server.ideas()).toEqual([SAVED_IDEA.content]);
+    });
+
+    test.each(['save', 'reword'])(
+      'an older %s undone while the same idea is being reworded does not erase the new wording',
+      async (older) => {
+        const server = stubServer(older === 'reword' ? [SAVED_IDEA] : []);
+        await renderApp();
+        if (older === 'reword') await openFromSheet(/^The talk with Marta/);
+        type('First thought');
+        await click(bulb(older === 'reword' ? 'Update writing idea' : undefined));
+        await openFromSheet(/^First thought/);
+        type('Newest wording');
+        const release = holdAnswer('PATCH', IDEAS_PATH);
+        await click(bulb('Update writing idea'));
+        await tapUndo();
+
+        await release();
+
+        expect(server.ideas()).toEqual(['Newest wording']);
+        expect(screen.getByRole('status')).toHaveTextContent('Idea updated');
+        await tapUndo();
+        expect(textbox().value).toBe('Newest wording');
+        expect(server.ideas()).toEqual(['First thought']);
+      },
+    );
   });
 
   describe('opening a saved idea', () => {

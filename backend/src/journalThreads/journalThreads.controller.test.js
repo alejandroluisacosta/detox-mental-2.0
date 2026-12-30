@@ -309,11 +309,17 @@ test('when a Step is not saved, its Writing Idea is kept', async () => {
   assert.equal(missing.statusCode, 404);
   assert.equal(db.ideas().length, 1);
 
-  db.failOn(/^DELETE FROM writing_ideas/);
-  const failed = await silenced(() => addStep(db, id, { content: 'x', writingIdeaId }));
-  assert.equal(failed.statusCode, 500);
-  assert.equal(db.entries().length, 1);
-  assert.equal(db.ideas().length, 1);
+  for (const failure of [
+    /^INSERT INTO journal_entries/,
+    /^DELETE FROM writing_ideas/,
+    /^UPDATE journal_threads SET latest_activity_at/,
+  ]) {
+    db.failOn(failure);
+    const failed = await silenced(() => addStep(db, id, { content: 'x', writingIdeaId }));
+    assert.equal(failed.statusCode, 500, String(failure));
+    assert.equal(db.entries().length, 1, String(failure));
+    assert.equal(db.ideas().length, 1, String(failure));
+  }
 });
 
 test('a Step follows the entry content rules and nothing is saved when it fails them', async () => {
