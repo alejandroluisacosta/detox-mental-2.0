@@ -10,6 +10,7 @@ import {
 import pool from '../db/db.js';
 import { listCustomTopicsForUser } from '../journalTopics/journalTopics.service.js';
 import { AppError, failsWith } from '../errors/AppError.js';
+import { parseWritingIdeaId } from '../writingIdeas/parseWritingIdea.js';
 import {
   memoryLookupDates,
   parseIsoDate,
@@ -146,7 +147,10 @@ export const postJournalEntry = failsWith('saveFailed', async (req, res) => {
   const db = req.db ?? pool;
   const topics = await parseTopics(req.body?.topics, req.user.id, db);
   const source = parseSource(req.body?.source, topics);
-  const entry = await createJournalEntry(req.user.id, content, topics, db, source);
+  const entry = await createJournalEntry(req.user.id, content, topics, db, {
+    source,
+    writingIdeaId: parseWritingIdeaId(req.body?.writingIdeaId),
+  });
   return res.status(201).json({ entry });
 });
 

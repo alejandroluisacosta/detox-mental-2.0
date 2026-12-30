@@ -8,6 +8,7 @@ const { runHandler } = await import('./runHandler.testHelper.js');
 const entries = await import('../journalEntries/journalEntries.controller.js');
 const topics = await import('../journalTopics/journalTopics.controller.js');
 const threads = await import('../journalThreads/journalThreads.controller.js');
+const ideas = await import('../writingIdeas/writingIdeas.controller.js');
 const summaries = await import('../journalSummaries/journalSummaries.controller.js');
 const compass = await import('../compass/compass.controller.js');
 const frontMatter = await import('../journalFrontMatter/journalFrontMatter.controller.js');
@@ -81,6 +82,16 @@ const cases = [
   [threads.postJournalThreadStep, { body: { content: 'x' } }, 500, 'Could not save the entry.'],
   [threads.patchJournalThread, { body: { name: 'x' } }, 500, 'Could not update the thread.'],
   [threads.deleteJournalThread, {}, 500, 'Could not delete the thread.'],
+  [ideas.getWritingIdeas, {}, 500, 'Could not load your writing ideas.'],
+  [ideas.postWritingIdea, { body: { content: 'x' } }, 500, 'Could not save the idea.'],
+  [ideas.patchWritingIdea, { body: { content: 'x' } }, 500, 'Could not update the idea.'],
+  [ideas.deleteWritingIdea, {}, 500, 'Could not delete the idea.'],
+  [
+    ideas.restoreWritingIdea,
+    { body: { content: 'x', createdAt: '2026-12-01T09:00:00.000Z' } },
+    500,
+    'Could not bring the idea back.',
+  ],
   [summaries.getCurrentJournalSummary, {}, 500, 'Error loading the summary.'],
   [summaries.postCurrentJournalSummary, {}, 500, 'Error creating the summary.'],
   [summaries.postCurrentJournalSummaryRevision, {}, 500, 'Could not revise the summary.'],

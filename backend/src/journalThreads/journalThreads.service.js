@@ -1,5 +1,6 @@
 import pool from '../db/db.js';
 import { withTransaction } from '../db/withTransaction.js';
+import { deleteWritingIdeaForUser } from '../writingIdeas/writingIdeas.service.js';
 import {
   foldText,
   JOINED_SELECT,
@@ -62,10 +63,16 @@ export const startJournalThreadForUser = async (userId, entryId, name, db = pool
   });
 
 /**
- * Adds a new entry as the thread's newest Step, tagged with the thread's Topics.
+ * Adds a new entry as the thread's newest Step, tagged with the thread's Topics,
+ * and deletes the Writing Idea it was written from, if the user owns it.
  * Returns `{ entry }` or `{ error: 'threadNotFound' }`.
  */
-export const addThreadStepForUser = async (userId, threadId, content, db = pool) =>
+export const addThreadStepForUser = async (
+  userId,
+  threadId,
+  { content, writingIdeaId = null },
+  db = pool,
+) =>
   withTransaction(db, async (client) => {
     const { rows: threads } = await client.query(
       `SELECT topics FROM journal_threads
@@ -82,6 +89,7 @@ export const addThreadStepForUser = async (userId, threadId, content, db = pool)
        RETURNING id, created_at`,
       [userId, content, thread.topics, threadId],
     );
+    if (writingIdeaId) await deleteWritingIdeaForUser({ userId, ideaId: writingIdeaId }, client);
     await client.query(
       `UPDATE journal_threads SET latest_activity_at = $2
        WHERE id = $1`,

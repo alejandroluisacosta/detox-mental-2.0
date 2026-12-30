@@ -285,6 +285,43 @@ test("a new Step is the newest, with the thread's Topics and no Source, whatever
   assert.equal(db.sources().length, 0);
 });
 
+test('a Step written from an owned Writing Idea deletes that idea', async () => {
+  const db = memoryJournalDb({ clock: tickingClock() });
+  const { id } = await startFrom(db);
+  const writingIdeaId = db.seedIdea({ userId: USER_A, content: 'Call Ana' });
+  const foreign = db.seedIdea({ userId: USER_B, content: 'B private thought' });
+
+  const res = await addStep(db, id, { content: 'Call Ana\nDone.', writingIdeaId });
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.entry.thread.step, 2);
+  assert.deepEqual(db.ideas().map((idea) => idea.id), [foreign]);
+
+  assert.equal((await addStep(db, id, { content: 'x', writingIdeaId: foreign })).statusCode, 201);
+  assert.deepEqual(db.ideas().map((idea) => idea.id), [foreign]);
+});
+
+test('when a Step is not saved, its Writing Idea is kept', async () => {
+  const db = memoryJournalDb({ clock: tickingClock() });
+  const { id } = await startFrom(db);
+  const writingIdeaId = db.seedIdea({ userId: USER_A, content: 'Call Ana' });
+
+  const missing = await addStep(db, crypto.randomUUID(), { content: 'x', writingIdeaId });
+  assert.equal(missing.statusCode, 404);
+  assert.equal(db.ideas().length, 1);
+
+  for (const failure of [
+    /^INSERT INTO journal_entries/,
+    /^DELETE FROM writing_ideas/,
+    /^UPDATE journal_threads SET latest_activity_at/,
+  ]) {
+    db.failOn(failure);
+    const failed = await silenced(() => addStep(db, id, { content: 'x', writingIdeaId }));
+    assert.equal(failed.statusCode, 500, String(failure));
+    assert.equal(db.entries().length, 1, String(failure));
+    assert.equal(db.ideas().length, 1, String(failure));
+  }
+});
+
 test('a Step follows the entry content rules and nothing is saved when it fails them', async () => {
   const db = memoryJournalDb({ clock: tickingClock() });
   const thread = await startFrom(db);
