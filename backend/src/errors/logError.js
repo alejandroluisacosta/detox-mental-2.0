@@ -14,7 +14,7 @@ const describe = (err) => ({
 export const withoutMessage = (err) => ({
   name: err?.name,
   code: err?.code,
-  upstreamStatus: err?.httpResponse?.status,
+  upstreamStatus: err?.upstreamStatus,
   stack: err?.stack
     ?.split('\n')
     .filter((line) => /^\s+at .+:\d+:\d+\)?$/.test(line))

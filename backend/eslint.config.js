@@ -30,6 +30,23 @@ export default [
     },
   },
   {
+    files: ['**/*.js'],
+    ignores: ['src/llm/huggingFace.adapter.js'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@huggingface/*'],
+              message: 'Call a model through src/llm/llm.js. See backend/AGENTS.md, section 7.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['src/errors/logError.js'],
     rules: { 'no-console': 'off' },
   },

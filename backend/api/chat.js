@@ -53,7 +53,7 @@ export default async function handler(req, res) {
       message,
       sessionState,
       chipId,
-      client: req.llmClient,
+      llm: req.llm,
       allowLlmCall: buildAllowLlmCall(req),
     });
 

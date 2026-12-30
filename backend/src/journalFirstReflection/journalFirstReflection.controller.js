@@ -48,16 +48,16 @@ export const postFirstReflection = async (req, res) => {
     });
   }
 
-  const generate = req.generateFirstReflection ?? generateFirstReflectionContent;
   const abort = new AbortController();
   const onClose = () => abort.abort();
   req.on('close', onClose);
 
   try {
-    const generated = await generate({
+    const generated = await generateFirstReflectionContent({
       content,
       locale,
       signal: abort.signal,
+      llm: req.llm,
     });
     return res.status(200).json({
       reflection: {

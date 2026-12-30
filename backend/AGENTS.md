@@ -36,6 +36,12 @@ log with `logError`. What it cannot check:
 - A model call's error can quote the prompt: pass it through `withoutMessage`
   before logging it or using it as `cause`.
 
+## 7. Call a model through the LLM port
+Only `src/llm/huggingFace.adapter.js` may import a model provider's SDK; ESLint
+rejects `@huggingface/*` anywhere else. A service takes `llm = defaultLlm`, a
+controller passes `llm: req.llm`, and each call names its `feature`. Tests pass
+`fakeLlm` or `failingLlm` from `src/llm/llm.testHelper.js`.
+
 ## Additional constraints
 
 - Onboarding chat stays stateless; do not add server-held chat session state

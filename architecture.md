@@ -221,6 +221,22 @@ code, `message` is localized from `Accept-Language` and may be shown to the user
 `GET /auth/verify` is the exception: it is a browser navigation, so it redirects
 to `/auth/error` instead of answering with JSON.
 
+### Language models
+
+Every model call goes through the port in `src/llm/llm.js` (ADR 0020):
+`llm.complete({ feature, model, messages, maxTokens, temperature, signal })`
+resolves to `{ text, usage? }`.
+
+- The port checks the credentials, stops a call after 45 s or when the caller's
+  `signal` aborts, and raises only `LlmError`, with `code` `llm_misconfigured`,
+  `llm_timeout` or `llm_unavailable` and never the provider's message.
+- It writes one `llm_call` JSON line per call: feature, model, latency, outcome
+  and token usage. Never the prompt or the reply.
+- `src/llm/huggingFace.adapter.js` is the only module that imports the provider's
+  SDK; ESLint enforces it. Changing provider means writing another adapter.
+- Prompts, model ids, rate limits, and what the user sees when a call fails
+  belong to each feature. Services take `llm = defaultLlm`, like `db = pool`.
+
 ### Authentication
 
 Authentication uses passwordless magic links:
@@ -266,7 +282,8 @@ deployed code. See `backend/src/db/README.md`.
 - PostgreSQL stores users, auth tokens, progress, journal data, and summaries.
 - Resend sends magic-link emails.
 - Stripe provides Checkout and webhook-driven payment updates.
-- Hugging Face powers onboarding, journal transcription, and weekly summaries.
+- Hugging Face powers onboarding, journal transcription, weekly summaries, and
+  first reflections, only through the LLM port (`backend/src/llm/`).
 - Frontend and backend deploy as separate Vercel projects.
 
 Configuration belongs in environment variables described by `ENV_SETUP.md`.

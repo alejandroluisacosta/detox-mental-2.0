@@ -163,7 +163,7 @@ export const postCurrentJournalSummary = failsWith('summaryCreateFailed', async 
       locale,
       signal: abort.signal,
       compass,
-      complete: req.summaryCompletion,
+      llm: req.llm,
     });
   } catch (genErr) {
     throw generationFailure(genErr, FAILURE_KEYS);
@@ -264,7 +264,7 @@ export const postCurrentJournalSummaryRevision = failsWith('summaryReviseFailed'
       comments: parsedComments.value,
       signal: abort.signal,
       compass,
-      complete: req.summaryCompletion,
+      llm: req.llm,
     });
   } catch (genErr) {
     throw generationFailure(genErr, FAILURE_KEYS);

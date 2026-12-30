@@ -1,4 +1,3 @@
-import { InferenceClient } from "@huggingface/inference";
 import { STATES } from "./conversationFlow.js";
 import { faqHubHandler } from "./handlers/faqHubHandler.js";
 import { timeSelectionHandler } from "./handlers/timeSelectionHandler.js";
@@ -8,6 +7,7 @@ import { pqaChallengeHandler } from "./handlers/pqaChallengeHandler.js";
 import { pqaEvaluationHandler } from "./handlers/pqaEvaluationHandler.js";
 import { recommendationHandler } from "./handlers/recommendationHandler.js";
 import pool from "../db/db.js";
+import { defaultLlm } from "../llm/llm.js";
 import { allowChatLlmCall } from "../rateLimit/limits.js";
 import { clientIp } from "../rateLimit/clientIp.js";
 import { AppError } from "../errors/AppError.js";
@@ -41,7 +41,7 @@ export const chatController = async ({
   message,
   sessionState,
   chipId,
-  client = new InferenceClient(process.env.HF_TOKEN),
+  llm = defaultLlm,
   // Denies by default so an entrypoint that forgets to wire a limit can't spend money.
   allowLlmCall = async () => false,
 }) => {
@@ -59,7 +59,7 @@ export const chatController = async ({
     if (!handler) throw new Error("No handler for the session state");
 
     lastResult = await handler({
-      client,
+      llm,
       session,
       message,
       chipId,
@@ -120,7 +120,7 @@ export const chatControllerExpressMiddleware = async (req, res) => {
     message,
     sessionState,
     chipId,
-    client: req.llmClient,
+    llm: req.llm,
     allowLlmCall: buildAllowLlmCall(req),
   });
 
