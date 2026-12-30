@@ -133,6 +133,15 @@ export const listJournalEntriesInWindowForUser = async (userId, start, end, db =
 
 export const deleteJournalEntryForUser = async (userId, entryId, db = pool) =>
   withTransaction(db, async (client) => {
+    // Lock the thread before its entry, as retagging and topic changes do; the
+    // reverse order can deadlock.
+    await client.query(
+      `SELECT t.id FROM journal_threads t
+       JOIN journal_entries e ON e.thread_id = t.id
+       WHERE e.id = $1 AND e.user_id = $2
+       FOR UPDATE OF t`,
+      [entryId, userId],
+    );
     const { rows } = await client.query(
       `DELETE FROM journal_entries
        WHERE id = $1 AND user_id = $2
