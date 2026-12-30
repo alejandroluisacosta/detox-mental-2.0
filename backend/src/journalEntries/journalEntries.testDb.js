@@ -34,8 +34,16 @@ export const memoryJournalDb = ({
   };
   let snapshot = null;
   let failOn = null;
+  let finishTopicChange = null;
+  let threadsContended = false;
+  let lockedThreads = new Set();
   const statements = [];
   const clone = (value) => structuredClone(value);
+
+  const settleTopicChange = () => {
+    finishTopicChange?.(state);
+    finishTopicChange = null;
+  };
 
   // ON DELETE SET NULL: a deleted thread's entries survive as ordinary entries.
   const deleteThreads = (ids) => {
@@ -72,10 +80,12 @@ export const memoryJournalDb = ({
 
     if (text === 'BEGIN') {
       snapshot = clone(state);
+      lockedThreads = new Set();
       return { rows: [] };
     }
     if (text === 'COMMIT') {
       snapshot = null;
+      settleTopicChange();
       return { rows: [] };
     }
     if (text === 'ROLLBACK') {
@@ -267,11 +277,29 @@ export const memoryJournalDb = ({
       )
     ) {
       const [threadId] = params;
+      if (threadsContended && !lockedThreads.has(threadId)) throw pgError('40P01', 'deadlock detected');
       const doomed = state.threads.filter(
         (t) => t.id === threadId && !state.entries.some((e) => e.thread_id === t.id),
       );
       deleteThreads(doomed.map((t) => t.id));
       return { rows: [], rowCount: doomed.length };
+    }
+
+    if (/^SELECT id FROM journal_custom_topics WHERE user_id = \$1 FOR SHARE$/.test(text)) {
+      settleTopicChange();
+      return { rows: state.customTopics.filter((t) => t.user_id === params[0]).map(({ id }) => ({ id })) };
+    }
+
+    if (
+      /^SELECT t\.id FROM journal_threads t JOIN journal_entries e ON e\.thread_id = t\.id WHERE e\.id = \$1 AND e\.user_id = \$2 FOR UPDATE OF t$/.test(
+        text,
+      )
+    ) {
+      const [entryId, userId] = params;
+      const entry = state.entries.find((e) => e.id === entryId && e.user_id === userId);
+      if (!entry?.thread_id) return { rows: [] };
+      lockedThreads.add(entry.thread_id);
+      return { rows: [{ id: entry.thread_id }] };
     }
 
     if (/^SELECT thread_id FROM journal_entries WHERE id = \$1 AND user_id = \$2$/.test(text)) {
@@ -540,6 +568,16 @@ export const memoryJournalDb = ({
     statements,
     failOn(pattern) {
       failOn = pattern;
+    },
+    // Another transaction holds the topic rows and has already updated the threads.
+    // `finish` applies the rest when a statement waits for those rows, else after COMMIT.
+    topicChangeInProgress(finish) {
+      finishTopicChange = finish;
+    },
+    // Another transaction holds the threads and waits for their entries, so a
+    // transaction that takes an entry before its thread deadlocks.
+    contendForThreads() {
+      threadsContended = true;
     },
     entries: () => clone(state.entries),
     sources: () => clone(state.sources),

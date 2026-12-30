@@ -36,6 +36,14 @@ export const listThreadSteps = async (client, userId, threadId) => {
  */
 export const startJournalThreadForUser = async (userId, entryId, name, db = pool) =>
   withTransaction(db, async (client) => {
+    // Waits for a Custom Topic being renamed or deleted, which would otherwise
+    // miss this thread and leave the old name on it.
+    await client.query(
+      `SELECT id FROM journal_custom_topics
+       WHERE user_id = $1
+       FOR SHARE`,
+      [userId],
+    );
     const { rows: entries } = await client.query(
       `SELECT topics, thread_id FROM journal_entries
        WHERE id = $1 AND user_id = $2

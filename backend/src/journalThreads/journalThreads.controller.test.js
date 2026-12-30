@@ -191,6 +191,37 @@ test("user A gets 404, not 409, patching Topics on user B's Step", async () => {
   assert.equal(res.statusCode, 404);
 });
 
+for (const [change, apply, expected] of [
+  ['deleted', (topics) => topics.filter((topic) => topic !== 'Family'), ['work']],
+  ['renamed', (topics) => topics.map((topic) => (topic === 'Family' ? 'Home' : topic)), ['work', 'Home']],
+]) {
+  test(`a thread started while its Custom Topic is being ${change} does not keep the old name`, async () => {
+    const db = memoryJournalDb({ customTopics: { [USER_A]: ['Family'] } });
+    const entryId = db.seedEntry({ userId: USER_A, topics: ['work', 'Family'] });
+    db.topicChangeInProgress((state) => {
+      for (const row of [...state.entries]) row.topics = apply(row.topics);
+    });
+
+    const res = await start(db, { entryId, name: 'An idea' });
+
+    assert.equal(res.statusCode, 201);
+    assert.deepEqual(db.threads()[0].topics, expected);
+    assert.deepEqual(db.entries()[0].topics, expected);
+  });
+}
+
+test("deleting a thread's only Step while another request holds the thread does not deadlock", async () => {
+  const db = memoryJournalDb();
+  const entryId = db.seedEntry({ userId: USER_A });
+  await start(db, { entryId, name: 'Busy' });
+  db.contendForThreads();
+
+  const res = await silenced(() => removeEntry(db, entryId));
+
+  assert.equal(res.statusCode, 204);
+  assert.equal(db.threads().length, 0);
+});
+
 test("deleting a thread's only Step deletes the thread too", async () => {
   const db = memoryJournalDb();
   const entryId = db.seedEntry({ userId: USER_A });
