@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { UUID_PATTERN } from '../journalThreads/journalThreads.controller.js';
+import { DELETE_SQL as DELETE_IDEA_SQL } from '../writingIdeas/writingIdeas.testDb.js';
 
 // Answers only the SQL the service sends; any other query throws.
 
@@ -28,11 +29,15 @@ export const memoryJournalDb = ({
     entries: [],
     sources: [],
     threads: [],
+    ideas: [],
     customTopics: Object.entries(customTopics).flatMap(([userId, names]) =>
       names.map((name) => ({ id: crypto.randomUUID(), user_id: userId, name, created_at: clock() })),
     ),
   };
   let snapshot = null;
+  // Statements run on the pool while a client's transaction is open. Postgres
+  // commits them on their own, so a ROLLBACK must not undo them.
+  let outsideTransaction = [];
   let failOn = null;
   let finishTopicChange = null;
   let threadsContended = false;
@@ -81,6 +86,7 @@ export const memoryJournalDb = ({
     if (text === 'BEGIN') {
       snapshot = clone(state);
       lockedThreads = new Set();
+      outsideTransaction = [];
       return { rows: [] };
     }
     if (text === 'COMMIT') {
@@ -91,6 +97,8 @@ export const memoryJournalDb = ({
     if (text === 'ROLLBACK') {
       if (snapshot) state = snapshot;
       snapshot = null;
+      for (const statement of outsideTransaction) await query(...statement);
+      outsideTransaction = [];
       return { rows: [] };
     }
 
@@ -560,11 +568,39 @@ export const memoryJournalDb = ({
       return { rows: [], rowCount: doomed.length };
     }
 
+    if (text === DELETE_IDEA_SQL) {
+      const [userId, ideaId] = params;
+      assertUuid(ideaId);
+      const doomed = state.ideas.filter((i) => i.id === ideaId && i.user_id === userId);
+      state.ideas = state.ideas.filter((i) => !doomed.includes(i));
+      return {
+        rows: doomed.map(({ id, content, created_at, updated_at }) =>
+          clone({ id, content, created_at, updated_at }),
+        ),
+      };
+    }
+
     throw new Error(`unexpected SQL: ${text}`);
   };
 
-  return {
+  const poolQuery = async (sql, params) => {
+    const result = await query(sql, params);
+    if (snapshot) outsideTransaction.push([sql, params]);
+    return result;
+  };
+
+  // Like pg: a client that is already checked out refuses to connect again.
+  const connect = async () => ({
     query,
+    release() {},
+    async connect() {
+      throw new Error('Client has already been connected. You cannot reuse a client.');
+    },
+  });
+
+  return {
+    query: poolQuery,
+    connect,
     statements,
     failOn(pattern) {
       failOn = pattern;
@@ -583,6 +619,13 @@ export const memoryJournalDb = ({
     sources: () => clone(state.sources),
     threads: () => clone(state.threads),
     customTopics: () => clone(state.customTopics),
+    ideas: () => clone(state.ideas),
+    seedIdea({ userId, content }) {
+      const id = crypto.randomUUID();
+      const now = clock();
+      state.ideas.push({ id, user_id: userId, content, created_at: now, updated_at: now });
+      return id;
+    },
     seedEntry({ id, userId, content = 'seeded', topics = [], source = null, createdAt }) {
       const entry = {
         id: id ?? crypto.randomUUID(),

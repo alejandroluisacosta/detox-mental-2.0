@@ -1,6 +1,7 @@
 import pool from '../db/db.js';
 import { AppError, failsWith } from '../errors/AppError.js';
 import { parseEntryContent, parseTopics } from '../journalEntries/journalEntries.controller.js';
+import { parseWritingIdeaId } from '../writingIdeas/parseWritingIdea.js';
 import {
   addThreadStepForUser,
   deleteJournalThreadForUser,
@@ -67,7 +68,7 @@ export const postJournalThreadStep = failsWith('saveFailed', async (req, res) =>
   const { entry, error } = await addThreadStepForUser(
     req.user.id,
     threadId,
-    content,
+    { content, writingIdeaId: parseWritingIdeaId(req.body?.writingIdeaId) },
     req.db ?? pool,
   );
   if (error) throw serviceError(error);

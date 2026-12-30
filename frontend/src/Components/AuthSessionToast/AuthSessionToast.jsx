@@ -28,7 +28,9 @@ export default function AuthSessionToast() {
     DEBUG_TOAST_PINNED ? DEBUG_PLACEHOLDER : null,
   );
   const [visible, setVisible] = useState(DEBUG_TOAST_PINNED);
+  const [action, setAction] = useState(null);
   const timersRef = useRef([]);
+  const actionUsedRef = useRef(false);
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -39,20 +41,35 @@ export default function AuthSessionToast() {
     timersRef.current = [];
   };
 
-  const showToast = useCallback((next) => {
+  const hideAfter = useCallback((ms) => {
+    clearTimers();
+    const t1 = setTimeout(() => setVisible(false), ms);
+    const t2 = setTimeout(() => {
+      setContent(null);
+      setAction(null);
+    }, ms + FADE_OUT_MS);
+    timersRef.current = [t1, t2];
+  }, []);
+
+  const showToast = useCallback((next, options = {}) => {
     if (next == null || next === "") return;
     clearTimers();
     setContent(next);
+    setAction(options.action ?? null);
+    actionUsedRef.current = false;
     requestAnimationFrame(() => {
       requestAnimationFrame(() => setVisible(true));
     });
     if (DEBUG_TOAST_PINNED) return;
-    const t1 = setTimeout(() => setVisible(false), FADE_IN_MS + HOLD_MS);
-    const t2 = setTimeout(() => {
-      setContent(null);
-    }, FADE_IN_MS + HOLD_MS + FADE_OUT_MS);
-    timersRef.current = [t1, t2];
-  }, []);
+    hideAfter(options.durationMs ?? FADE_IN_MS + HOLD_MS);
+  }, [hideAfter]);
+
+  const runAction = () => {
+    if (!action || actionUsedRef.current) return;
+    actionUsedRef.current = true;
+    hideAfter(0);
+    action.onAction();
+  };
 
   useEffect(() => () => clearTimers(), []);
 
@@ -90,11 +107,18 @@ export default function AuthSessionToast() {
 
   return (
     <div
-      className={`auth-session-toast ${visible ? "auth-session-toast--visible" : ""}`}
+      className={`auth-session-toast${visible ? " auth-session-toast--visible" : ""}${
+        action ? " auth-session-toast--action" : ""
+      }`}
       role="status"
       aria-live="polite"
     >
       {content}
+      {action && (
+        <button type="button" className="auth-session-toast__action" onClick={runAction}>
+          {action.label}
+        </button>
+      )}
     </div>
   );
 }

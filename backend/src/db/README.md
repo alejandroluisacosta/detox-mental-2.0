@@ -335,6 +335,23 @@ Idea Threads (added in `024`): a named, straight line of Journal Entries. Steps 
 
 ---
 
+### 14. `writing_ideas`
+
+Writing Ideas: short lines a user saves from the journal composer to write a Journal Entry about later (added in `025`). Private to the user; no Reflection, Compass, stats or memory query reads this table.
+
+**Columns:**
+- `id` (UUID, PK)
+- `user_id` (UUID, FK → users.id, ON DELETE CASCADE)
+- `content` (TEXT): Trimmed plain text, non-blank, at most 280 characters
+- `created_at`, `updated_at` (TIMESTAMPTZ)
+
+**Rules enforced by the API:** at most 20 ideas per user (the insert is conditional on the count, under a per-user transaction-level advisory lock so concurrent saves and restores cannot pass the cap). A delete erases the row at once, so no copy of the text is kept. Undo inserts it again, with its old `id` and `created_at`, from what the client still holds. Writing an idea up as a Journal Entry also deletes it.
+
+**Indexes:**
+- `idx_writing_ideas_user_created`: Per-user listing, newest first
+
+---
+
 ## Relationships Diagram
 
 ```
@@ -352,6 +369,8 @@ users (1) ──────< (N) magic_link_tokens
   ├──────< (N) journal_weekly_summaries (1) ──────< (N) compass_suggestions
   │
   ├──────< (N) compass_items (1) ──────< (0..N) compass_suggestions (update/remove targets)
+  │
+  ├──────< (N) writing_ideas
   │
   └──────< (N) journal_summary_generate_attempts
 ```

@@ -1,5 +1,6 @@
 import pool from '../db/db.js';
 import { withTransaction } from '../db/withTransaction.js';
+import { deleteWritingIdeaForUser } from '../writingIdeas/writingIdeas.service.js';
 
 const mapRow = (row) => ({
   id: row.id,
@@ -69,20 +70,27 @@ const insertEntry = async (client, userId, content, topics) => {
   return mapRow(rows[0]);
 };
 
+/**
+ * Saves an entry, its Source and the delete of the Writing Idea it was written
+ * from, all or nothing. An idea the user does not own is left alone.
+ */
 export const createJournalEntry = async (
   userId,
   content,
   topics = [],
   db = pool,
-  source = null,
+  { source = null, writingIdeaId = null } = {},
 ) => {
-  if (!source) {
+  if (!source && !writingIdeaId) {
     return { ...(await insertEntry(db, userId, content, topics)), source: null, thread: null };
   }
 
-  const columns = sourceToColumns(source);
   return withTransaction(db, async (client) => {
     const entry = await insertEntry(client, userId, content, topics);
+    if (writingIdeaId) await deleteWritingIdeaForUser({ userId, ideaId: writingIdeaId }, client);
+    if (!source) return { ...entry, source: null, thread: null };
+
+    const columns = sourceToColumns(source);
     await client.query(
       `INSERT INTO journal_entry_sources (entry_id, kind, title, author, episode)
        VALUES ($1, $2, $3, $4, $5)`,
