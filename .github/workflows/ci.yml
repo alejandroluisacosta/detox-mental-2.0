@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A new push replaces the previous run, including one still waiting for approval.
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   ci:
     name: CI
@@ -156,6 +161,8 @@ jobs:
 
   # Waits until the owner approves in the owner-read environment, which must keep
   # its required reviewer: without one, this job passes on its own.
+  # GitHub counts a skipped job as passed, so requiring this check only works if
+  # Owner review is required too.
   owner-read:
     name: Owner read
     needs: owner-review
