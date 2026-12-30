@@ -1,4 +1,5 @@
 import pool from '../db/db.js';
+import { JOINED_SELECT, mapJoinedRow } from '../journalEntries/journalEntries.service.js';
 
 const toDateOnly = (value) => {
   if (value instanceof Date) return value.toISOString().slice(0, 10);
@@ -43,20 +44,14 @@ export const listJournalEntriesInRange = async (
   db = pool,
 ) => {
   const { rows } = await db.query(
-    `SELECT id, content, topics, created_at
-     FROM journal_entries
-     WHERE user_id = $1
-       AND created_at >= $2
-       AND created_at < $3
-     ORDER BY created_at ASC`,
+    `${JOINED_SELECT}
+     WHERE e.user_id = $1
+       AND e.created_at >= $2
+       AND e.created_at < $3
+     ORDER BY e.created_at ASC`,
     [userId, periodStart, periodEnd],
   );
-  return rows.map((row) => ({
-    id: row.id,
-    content: row.content,
-    topics: row.topics ?? [],
-    createdAt: row.created_at,
-  }));
+  return rows.map(mapJoinedRow);
 };
 
 export const countJournalEntriesInRange = async (

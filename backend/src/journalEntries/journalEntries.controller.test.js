@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { runHandler } from '../errors/runHandler.testHelper.js';
 import {
   getJournalEntries,
   getJournalMemory,
   postJournalEntry,
 } from './journalEntries.controller.js';
-import { memoryWritingIdeasDb } from '../writingIdeas/writingIdeas.testDb.js';
-import { createWritingIdea, listWritingIdeas } from '../writingIdeas/writingIdeas.service.js';
+import { memoryJournalDb } from './journalEntries.testDb.js';
 
 const mockRes = () => {
   const res = {
@@ -32,7 +32,7 @@ test('getJournalEntries returns 400 for an unsupported topic filter', async () =
   };
   const res = mockRes();
 
-  await getJournalEntries(req, res);
+  await runHandler(getJournalEntries, req, res);
 
   assert.equal(res.statusCode, 400);
   assert.match(res.body.message, /not valid/i);
@@ -46,7 +46,7 @@ test('postJournalEntry rejects an entry over 10,000 characters before touching t
   };
   const res = mockRes();
 
-  await postJournalEntry(req, res);
+  await runHandler(postJournalEntry, req, res);
 
   assert.equal(res.statusCode, 400);
   assert.match(res.body.message, /10000 characters/);
@@ -57,43 +57,21 @@ test('postJournalEntry rejects an entry over 10,000 characters before touching t
 const USER_A = 'user-a';
 const USER_B = 'user-b';
 
-/**
- * In-memory journal_entries table for the memory lookup. It only answers the
- * exact query shape the service must send: entries owned by $1 whose created_at
- * falls in [$2, $3), oldest first. Any other SQL throws, so dropping the user
- * filter, the day window, or the ordering fails these tests.
- */
-const MEMORY_SQL =
-  'SELECT id, content, topics, created_at FROM journal_entries ' +
-  'WHERE user_id = $1 AND created_at >= $2 AND created_at < $3 ' +
-  'ORDER BY created_at ASC';
-
 const memoryEntriesDb = (seed = [], { fail = false } = {}) => {
-  const rows = seed.map((row, index) => ({
-    id: row.id ?? `entry-${index + 1}`,
-    user_id: row.userId ?? USER_A,
-    content: row.content ?? `entry ${index + 1}`,
-    topics: row.topics ?? [],
-    created_at: new Date(row.createdAt),
-  }));
+  const db = memoryJournalDb();
+  seed.forEach((row, index) =>
+    db.seedEntry({
+      id: row.id ?? `entry-${index + 1}`,
+      userId: row.userId ?? USER_A,
+      content: row.content ?? `entry ${index + 1}`,
+      topics: row.topics ?? [],
+      createdAt: row.createdAt,
+    }),
+  );
   return {
-    async query(sql, params = []) {
+    async query(sql, params) {
       if (fail) throw new Error('connection refused: secret-host:5432');
-      const text = sql.replace(/\s+/g, ' ').trim();
-      if (text !== MEMORY_SQL) throw new Error(`unexpected SQL: ${text}`);
-      const [userId, from, to] = params;
-      const fromTime = new Date(from).getTime();
-      const toTime = new Date(to).getTime();
-      return {
-        rows: rows
-          .filter(
-            (row) =>
-              row.user_id === userId &&
-              row.created_at.getTime() >= fromTime &&
-              row.created_at.getTime() < toTime,
-          )
-          .sort((a, b) => a.created_at - b.created_at),
-      };
+      return db.query(sql, params);
     },
   };
 };
@@ -106,7 +84,8 @@ const getMemory = async ({
   locale = 'en',
 }) => {
   const res = mockRes();
-  await getJournalMemory(
+  await runHandler(
+    getJournalMemory,
     { user: { id: userId }, db, now, query, headers: { 'accept-language': locale } },
     res,
   );
@@ -145,9 +124,12 @@ test('journal memory returns entries from exactly one year ago, oldest first, ov
     'content',
     'createdAt',
     'id',
+    'source',
+    'thread',
     'topics',
   ]);
   assert.equal(res.body.memory.entries[0].content, 'morning');
+  assert.equal(res.body.memory.entries[0].thread, null);
 });
 
 test('journal memory falls back to exactly one month ago when a year ago is empty', async () => {
@@ -294,7 +276,7 @@ test('a database failure is a localized 500 that leaks no internals', async () =
     assert.equal(es.statusCode, 500);
     assert.doesNotMatch(JSON.stringify(en.body), /secret-host|connection/);
     assert.notEqual(en.body.message, es.body.message);
-    assert.deepEqual(Object.keys(en.body), ['message']);
+    assert.deepEqual(Object.keys(en.body).sort(), ['code', 'message']);
   } finally {
     console.error = originalError;
   }
@@ -302,74 +284,102 @@ test('a database failure is a localized 500 that leaks no internals', async () =
 
 // ---- Writing up a Writing Idea ----
 
-const IDEA_USER_A = 'a0000000-0000-4000-8000-00000000000a';
-const IDEA_USER_B = 'b0000000-0000-4000-8000-00000000000b';
+const MISSING_IDEA = 'c0000000-0000-4000-8000-00000000000c';
 
-const saveIdea = async (db, userId, content) => {
-  const idea = await createWritingIdea({ userId, content, limit: 20 }, db);
-  assert.ok(idea);
-  return idea;
-};
-
-const postEntry = async ({ db, userId = IDEA_USER_A, body }) => {
+const postEntry = async ({ db, userId = USER_A, body }) => {
   const res = mockRes();
-  await postJournalEntry(
+  await runHandler(
+    postJournalEntry,
     { user: { id: userId }, db, body, headers: { 'accept-language': 'en' } },
     res,
   );
   return res;
 };
 
-const ideaIds = async (db, userId) =>
-  (await listWritingIdeas(userId, db)).map((idea) => idea.id);
+const ideaIds = (db) => db.ideas().map((idea) => idea.id);
 
 test('an entry written from an owned idea is saved and the idea is deleted', async () => {
-  const db = memoryWritingIdeasDb();
-  const idea = await saveIdea(db, IDEA_USER_A, 'The talk with Marta');
-  const other = await saveIdea(db, IDEA_USER_A, 'Seneca on time');
+  const db = memoryJournalDb();
+  const idea = db.seedIdea({ userId: USER_A, content: 'The talk with Marta' });
+  const other = db.seedIdea({ userId: USER_A, content: 'Seneca on time' });
 
   const res = await postEntry({
     db,
-    body: { content: 'The talk with Marta\nIt went well.', writingIdeaId: idea.id },
+    body: { content: 'The talk with Marta\nIt went well.', writingIdeaId: idea },
   });
 
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.entry.content, 'The talk with Marta\nIt went well.');
-  assert.deepEqual(await ideaIds(db, IDEA_USER_A), [other.id]);
+  assert.deepEqual(ideaIds(db), [other]);
+});
+
+test('an entry can carry a Source and a Writing Idea together', async () => {
+  const db = memoryJournalDb();
+  const writingIdeaId = db.seedIdea({ userId: USER_A, content: 'Seneca on time' });
+
+  const res = await postEntry({
+    db,
+    body: {
+      content: 'Seneca on time',
+      topics: ['books'],
+      source: { title: 'Letters', author: 'Seneca' },
+      writingIdeaId,
+    },
+  });
+
+  assert.equal(res.statusCode, 201);
+  assert.deepEqual(res.body.entry.source, { kind: 'book', title: 'Letters', author: 'Seneca' });
+  assert.equal(res.body.entry.thread, null);
+  assert.equal(db.sources()[0].title, 'Letters');
+  assert.deepEqual(ideaIds(db), []);
 });
 
 test("another user's idea id saves the entry and leaves that idea alone", async () => {
-  const db = memoryWritingIdeasDb();
-  const foreign = await saveIdea(db, IDEA_USER_B, 'B private thought');
+  const db = memoryJournalDb();
+  const foreign = db.seedIdea({ userId: USER_B, content: 'B private thought' });
 
-  const res = await postEntry({ db, body: { content: 'Mine', writingIdeaId: foreign.id } });
+  const res = await postEntry({ db, body: { content: 'Mine', writingIdeaId: foreign } });
 
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.entry.content, 'Mine');
-  assert.deepEqual(await ideaIds(db, IDEA_USER_B), [foreign.id]);
+  assert.deepEqual(ideaIds(db), [foreign]);
 });
 
 test('a missing or malformed idea id does not block the entry', async () => {
-  const db = memoryWritingIdeasDb();
-  const kept = await saveIdea(db, IDEA_USER_A, 'Kept');
+  const db = memoryJournalDb();
+  const kept = db.seedIdea({ userId: USER_A, content: 'Kept' });
 
-  for (const writingIdeaId of ['c0000000-0000-4000-8000-00000000000c', 'not-a-uuid', 42, null]) {
+  for (const writingIdeaId of [MISSING_IDEA, 'not-a-uuid', 42, null]) {
     const res = await postEntry({ db, body: { content: 'Entry', writingIdeaId } });
     assert.equal(res.statusCode, 201, `expected 201 for ${JSON.stringify(writingIdeaId)}`);
   }
-  assert.deepEqual(await ideaIds(db, IDEA_USER_A), [kept.id]);
+  assert.deepEqual(ideaIds(db), [kept]);
 });
 
-test('when the entry fails to save, the idea is kept', async () => {
-  const db = memoryWritingIdeasDb({ failEntryInsert: true });
-  const idea = await saveIdea(db, IDEA_USER_A, 'Still here');
-  const originalError = console.error;
-  console.error = () => {};
-  try {
-    const res = await postEntry({ db, body: { content: 'Entry', writingIdeaId: idea.id } });
-    assert.equal(res.statusCode, 500);
-  } finally {
-    console.error = originalError;
+test('when any write fails, neither the entry nor its Source is saved and the idea is kept', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  for (const failure of [
+    /^INSERT INTO journal_entries/,
+    /^INSERT INTO journal_entry_sources/,
+    /^DELETE FROM writing_ideas/,
+  ]) {
+    const db = memoryJournalDb();
+    const idea = db.seedIdea({ userId: USER_A, content: 'Still here' });
+    db.failOn(failure);
+
+    const res = await postEntry({
+      db,
+      body: {
+        content: 'Entry',
+        topics: ['books'],
+        source: { title: 'Letters' },
+        writingIdeaId: idea,
+      },
+    });
+
+    assert.equal(res.statusCode, 500, String(failure));
+    assert.deepEqual(db.entries(), [], String(failure));
+    assert.deepEqual(db.sources(), [], String(failure));
+    assert.deepEqual(ideaIds(db), [idea], String(failure));
   }
-  assert.deepEqual(await ideaIds(db, IDEA_USER_A), [idea.id]);
 });

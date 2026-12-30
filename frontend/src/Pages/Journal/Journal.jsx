@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import Navigation from '../../Components/Navigation/Navigation.jsx';
 import { useAuth } from '../../Context/AuthContext.jsx';
 import { useJournalTopics } from '../../Context/JournalTopicsContext.jsx';
@@ -11,10 +11,19 @@ import {
   prepareImageForUpload,
   MAX_UPLOAD_BYTES,
 } from '../../utils/journalImage.js';
+import { MAX_CUSTOM_JOURNAL_TOPICS } from '../../data/journalTopics.js';
+import { THREAD_QUERY_PARAM } from '../../data/journalThreads.js';
 import {
-  MAX_CUSTOM_JOURNAL_TOPICS,
-  MAX_JOURNAL_TOPICS,
-} from '../../data/journalTopics.js';
+  canSelectJournalTopic,
+  sourceTopicOf,
+  toggleJournalTopic,
+} from '../../utils/journalTopics.js';
+import {
+  EMPTY_SOURCE_FIELDS,
+  buildSourcePayload,
+  fieldsFromSavedSource,
+  sourceKindOfTopic,
+} from '../../utils/journalSource.js';
 import { getTopicsFadeEdges } from '../../utils/journalTopicsFade.js';
 import {
   FIRST_REFLECTION_MAX_CHARS,
@@ -28,11 +37,14 @@ import {
   writeMemorySeenDate,
 } from '../../utils/journalMemory.js';
 import JournalConfirmModal from '../../Components/JournalConfirmModal/JournalConfirmModal.jsx';
+import JournalSourcePage from '../../Components/JournalSourcePage/JournalSourcePage.jsx';
 import JournalImageSourceSheet from '../../Components/JournalImageSourceSheet/JournalImageSourceSheet.jsx';
 import JournalTopicNameModal from '../../Components/JournalTopicNameModal/JournalTopicNameModal.jsx';
 import OnboardingHelpButton from '../../Components/OnboardingHelpButton/OnboardingHelpButton.jsx';
 import JournalMemoryChip from '../../Components/JournalMemoryChip/JournalMemoryChip.jsx';
 import JournalMemorySheet from '../../Components/JournalMemorySheet/JournalMemorySheet.jsx';
+import JournalThreadSheet from '../../Components/JournalThreadSheet/JournalThreadSheet.jsx';
+import SpoolIcon from '../../Components/SpoolIcon/SpoolIcon.jsx';
 import JournalSummaryLoadingScreen from '../../Components/JournalSummaryLoadingScreen/JournalSummaryLoadingScreen.jsx';
 import WritingIdeaBulb from '../../Components/WritingIdeaBulb/WritingIdeaBulb.jsx';
 import WritingIdeasSheet from '../../Components/WritingIdeasSheet/WritingIdeasSheet.jsx';
@@ -61,8 +73,11 @@ const MAX_ENTRY_CHARS = 10000;
 
 const Journal = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
   const { user, status } = useAuth();
-  const { customTopics, allTopics, createTopic, renameTopic } = useJournalTopics();
+  const { customTopics, allTopics, createTopic, renameTopic, deleteTopic, refreshTopics } =
+    useJournalTopics();
   const { t, topicLabel } = useLocale();
   const textareaRef = useRef(null);
   const cameraInputRef = useRef(null);
@@ -76,8 +91,13 @@ const Journal = () => {
   const bulbRef = useRef(null);
   // Set when a programmatic text change should leave the caret at the end and focus the field.
   const caretToEndRef = useRef(false);
+  const mountedRef = useRef(false);
+  const handedUndoRef = useRef(null);
+  const threadPillRef = useRef(null);
   const [text, setText] = useState('');
   const [selectedTopics, setSelectedTopics] = useState([]);
+  const [sourceFields, setSourceFields] = useState(EMPTY_SOURCE_FIELDS);
+  const [savedSources, setSavedSources] = useState({ kind: null, sources: [] });
   const [saving, setSaving] = useState(false);
   const [showGuestModal, setShowGuestModal] = useState(false);
   const [imageFile, setImageFile] = useState(null);
@@ -86,6 +106,8 @@ const Journal = () => {
   const [fadeEdges, setFadeEdges] = useState({ left: false, right: false });
   const [topicModal, setTopicModal] = useState(null);
   const [topicNameSaving, setTopicNameSaving] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState(null);
+  const [topicDeleting, setTopicDeleting] = useState(false);
   const [showImageSourceSheet, setShowImageSourceSheet] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [pulseHelp, setPulseHelp] = useState(false);
@@ -102,17 +124,26 @@ const Journal = () => {
   const [openedIdea, setOpenedIdea] = useState(null);
   const openedIdeaId = openedIdea?.id ?? null;
   const [savingIdea, setSavingIdea] = useState(false);
+  const [loadedThread, setLoadedThread] = useState(null);
+  const [showThread, setShowThread] = useState(false);
 
+  // Thread mode: the route names a thread, and the composer adds its next Step.
+  const threadId = status === 'ready' && user ? searchParams.get(THREAD_QUERY_PARAM) : null;
+  const threadMode = !!threadId;
+  const thread = loadedThread?.id === threadId ? loadedThread : null;
   const canUseImages = status === 'ready' && !!user;
-  const canManageTopics = status === 'ready' && !!user;
+  const canManageTopics = status === 'ready' && !!user && !threadMode;
   const canShowAddChip =
     canManageTopics && customTopics.length < MAX_CUSTOM_JOURNAL_TOPICS;
   const busy = saving || transcribing || reflecting;
   const guestCharCount = text.trim().length;
   const canRequestReflection = guestCharCount >= FIRST_REFLECTION_MIN_CHARS;
-  const topicLimitReached = selectedTopics.length >= MAX_JOURNAL_TOPICS;
   const signedIn = status === 'ready' && !!user;
   const bulbMode = writingIdeaBulbMode({ signedIn, text, ideaCount: writingIdeas.length });
+  // A Step takes its thread's Topics and never has a Source.
+  const shownTopics = threadMode ? thread?.topics ?? [] : selectedTopics;
+  const sourceTopic = threadMode ? null : sourceTopicOf(selectedTopics);
+  const sourceKind = sourceKindOfTopic(sourceTopic);
 
   const resizeTextarea = () => {
     const el = textareaRef.current;
@@ -187,6 +218,57 @@ const Journal = () => {
   }, [status, userId]);
 
   useEffect(() => {
+    if (!threadId) return undefined;
+    let cancelled = false;
+    const leaveThreadMode = (messageKey) => {
+      if (cancelled) return;
+      emitToast(t(messageKey));
+      navigate('/journal', { replace: true });
+    };
+    const loadThread = async () => {
+      try {
+        const res = await apiFetch('/auth/me/journal-threads');
+        if (!res.ok) throw new Error('threads request failed');
+        const data = await res.json();
+        const found = data?.threads?.find((candidate) => candidate.id === threadId);
+        if (!found) {
+          leaveThreadMode('threads.notFound');
+          return;
+        }
+        if (!cancelled) setLoadedThread(found);
+      } catch (err) {
+        console.error('[journal-threads GET]', err);
+        leaveThreadMode('threads.loadFailed');
+      }
+    };
+    loadThread();
+    return () => {
+      cancelled = true;
+    };
+    // `t` changes with the locale; reloading the thread for that is not wanted.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threadId, navigate]);
+
+  useEffect(() => {
+    if (status !== 'ready' || !userId || !sourceKind) return undefined;
+    let cancelled = false;
+    const loadSavedSources = async () => {
+      try {
+        const res = await apiFetch(`/auth/me/journal-sources?kind=${sourceKind}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled) setSavedSources({ kind: sourceKind, sources: data?.sources ?? [] });
+      } catch {
+        // Without the list the field is still free text.
+      }
+    };
+    loadSavedSources();
+    return () => {
+      cancelled = true;
+    };
+  }, [status, userId, sourceKind]);
+
+  useEffect(() => {
     const el = topicsRef.current;
     if (!el) return undefined;
 
@@ -216,17 +298,21 @@ const Journal = () => {
     setText('');
     setSelectedTopics([]);
     setOpenedIdea(null);
+    setSourceFields(EMPTY_SOURCE_FIELDS);
   };
 
   const toggleTopic = (topic) => {
-    setSelectedTopics((prev) => {
-      if (prev.includes(topic)) {
-        return prev.filter((item) => item !== topic);
-      }
-      if (prev.length >= MAX_JOURNAL_TOPICS) return prev;
-      return [...prev, topic];
-    });
+    const next = toggleJournalTopic(selectedTopics, topic);
+    setSelectedTopics(next);
+    // The title page belongs to its topic: deselecting or switching discards it.
+    if (sourceTopicOf(next) !== sourceTopic) setSourceFields(EMPTY_SOURCE_FIELDS);
   };
+
+  const updateSourceField = (name, value) =>
+    setSourceFields((prev) => ({ ...prev, [name]: value }));
+
+  const pickSavedSource = (source) =>
+    setSourceFields((prev) => ({ ...prev, ...fieldsFromSavedSource(source) }));
 
   const handleTopicHold = (topic) => {
     if (!canManageTopics) return;
@@ -285,6 +371,51 @@ const Journal = () => {
     } finally {
       setTopicNameSaving(false);
     }
+  };
+
+  const handleRequestDeleteTopic = async () => {
+    if (!topicModal || topicModal.mode !== 'rename' || topicNameSaving) return;
+    const { id, name } = topicModal;
+    let topics;
+    try {
+      topics = await refreshTopics();
+    } catch (err) {
+      console.error('[journal-topics refresh]', err);
+    }
+    // A cached count could understate how many entries lose the tag for good.
+    if (!topics) {
+      emitToast(t('journal.topicDeleteFailed'));
+      return;
+    }
+    const current = topics.find((item) => item.id === id);
+    if (!current) {
+      setTopicModal(null);
+      emitToast(t('journal.topicDeleteFailed'));
+      return;
+    }
+    setTopicModal(null);
+    setDeleteConfirm({ id, name, entryCount: current.entryCount });
+  };
+
+  const handleConfirmDeleteTopic = async () => {
+    if (!deleteConfirm || topicDeleting) return;
+    setTopicDeleting(true);
+    try {
+      await deleteTopic(deleteConfirm.id);
+      setSelectedTopics((prev) => prev.filter((item) => item !== deleteConfirm.name));
+      emitToast(t('journal.topicDeleteSuccess'));
+      setDeleteConfirm(null);
+    } catch (err) {
+      emitToast(err.message || t('journal.topicDeleteFailed'));
+    } finally {
+      setTopicDeleting(false);
+    }
+  };
+
+  const deleteConfirmText = (count) => {
+    if (count === 0) return t('journal.deleteTopicTextNone');
+    if (count === 1) return t('journal.deleteTopicTextOne');
+    return t('journal.deleteTopicTextMany', { count });
   };
 
   const clearImage = () => {
@@ -349,6 +480,37 @@ const Journal = () => {
     }
   };
 
+  const dropIdea = (id) => setWritingIdeas((prev) => prev.filter((idea) => idea.id !== id));
+
+  const saveStep = async () => {
+    const content = text.trim();
+    if (!content || busy || !thread) return;
+
+    const writingIdeaId = openedIdeaId;
+    setSaving(true);
+    try {
+      const res = await apiFetch(`/auth/me/journal-threads/${encodeURIComponent(thread.id)}/steps`, {
+        method: 'POST',
+        body: { content, ...(writingIdeaId && { writingIdeaId }) },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || t('journal.saveFailed'));
+      dropIdea(writingIdeaId);
+      setOpenedIdea(null);
+      setText('');
+      setShowThread(false);
+      emitToast(
+        t('threads.stepSaved', { step: data.entry?.thread?.step ?? '', name: thread.name }),
+      );
+      navigate('/journal', { replace: true });
+    } catch (err) {
+      console.error('[journal-threads steps POST]', err);
+      emitToast(err.message || t('journal.saveFailed'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const saveEntry = async () => {
     const content = text.trim();
     if (!content || busy) return;
@@ -356,20 +518,22 @@ const Journal = () => {
     const writingIdeaId = openedIdeaId;
     setSaving(true);
     try {
+      const source = buildSourcePayload(sourceTopic, sourceFields);
       const res = await apiFetch('/auth/me/journal-entries', {
         method: 'POST',
-        body: writingIdeaId
-          ? { content, topics: selectedTopics, writingIdeaId }
-          : { content, topics: selectedTopics },
+        body: {
+          content,
+          topics: selectedTopics,
+          ...(source && { source }),
+          ...(writingIdeaId && { writingIdeaId }),
+        },
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.message || t('journal.saveFailed'));
       }
       // The server deleted the idea with the entry.
-      if (writingIdeaId) {
-        setWritingIdeas((prev) => prev.filter((idea) => idea.id !== writingIdeaId));
-      }
+      dropIdea(writingIdeaId);
       clearComposer();
       emitToast(t('journal.saveSuccess'));
     } catch (err) {
@@ -384,6 +548,41 @@ const Journal = () => {
   const putTypedBack = (typed) =>
     setText((prev) => (prev.trim() ? `${typed.trimEnd()}\n${prev}` : typed));
 
+  // `reworded` is the idea with its old wording back, or null when a save was undone.
+  const applyUndo = ({ typed, deletedId = null, reworded = null }) => {
+    dropIdea(deletedId);
+    if (reworded) {
+      replaceIdea(reworded);
+      setOpenedIdea({ id: reworded.id, content: reworded.content });
+      caretToEndRef.current = true;
+    }
+    putTypedBack(typed);
+  };
+
+  // The toast outlives this page: with the composer gone, go back and hand the text to the new one.
+  const finishUndo = (undoneIdea) => {
+    if (mountedRef.current) applyUndo(undoneIdea);
+    else navigate('/journal', { state: { undoneIdea } });
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const undoneIdea = location.state?.undoneIdea;
+    if (!undoneIdea || handedUndoRef.current === undoneIdea) return;
+    handedUndoRef.current = undoneIdea;
+    applyUndo(undoneIdea);
+    // Taken out of the history entry, so Back or a reload does not bring the text again.
+    navigate('/journal', { replace: true });
+    // Runs once per handed-over undo; the callbacks only set state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state]);
+
   const undoSaveIdea = async (idea, typed) => {
     try {
       await deleteWritingIdea(idea.id);
@@ -391,8 +590,7 @@ const Journal = () => {
       emitToast(err.serverMessage || t('writingIdeas.deleteFailed'));
       return;
     }
-    setWritingIdeas((prev) => prev.filter((item) => item.id !== idea.id));
-    putTypedBack(typed);
+    finishUndo({ typed, deletedId: idea.id });
   };
 
   const replaceIdea = (updated) =>
@@ -401,16 +599,15 @@ const Journal = () => {
     );
 
   const undoUpdateIdea = async (id, oldContent, typed) => {
+    let reworded;
     try {
-      replaceIdea(await updateWritingIdea(id, oldContent));
+      reworded = await updateWritingIdea(id, oldContent);
     } catch (err) {
       emitToast(err.serverMessage || t('writingIdeas.updateFailed'));
       return;
     }
     // The edited text goes back in the field with the idea opened again.
-    putTypedBack(typed);
-    setOpenedIdea({ id, content: oldContent });
-    caretToEndRef.current = true;
+    finishUndo({ typed, reworded });
   };
 
   // With an idea opened, the bulb rewords it instead of creating a new one.
@@ -509,7 +706,7 @@ const Journal = () => {
       emitToast(err.serverMessage || t('writingIdeas.deleteFailed'));
       return;
     }
-    setWritingIdeas((prev) => prev.filter((item) => item.id !== idea.id));
+    dropIdea(idea.id);
     if (openedIdeaId === idea.id) setOpenedIdea(null);
     emitToast(t('writingIdeas.deleted'), {
       durationMs: WRITING_IDEA_TOAST_MS,
@@ -532,7 +729,8 @@ const Journal = () => {
       return;
     }
 
-    saveEntry();
+    if (threadMode) saveStep();
+    else saveEntry();
   };
 
   const closeOnboarding = () => {
@@ -554,10 +752,26 @@ const Journal = () => {
     setShowMemory(true);
   };
 
+  const closeThread = useCallback(() => {
+    setShowThread(false);
+    threadPillRef.current?.focus();
+  }, []);
+
   const closeMemory = useCallback(() => {
     setShowMemory(false);
     memoryChipRef.current?.focus();
   }, []);
+
+  const replaceMemoryEntry = (step) =>
+    setJournalMemory((prev) => ({
+      ...prev,
+      memory: {
+        ...prev.memory,
+        entries: prev.memory.entries.map((entry) =>
+          entry.id === step.id ? { ...entry, ...step } : entry,
+        ),
+      },
+    }));
 
   const handleGuestLogin = () => {
     setShowGuestModal(false);
@@ -592,6 +806,7 @@ const Journal = () => {
   const finishFirstReflection = useCallback(() => {
     setText('');
     setSelectedTopics([]);
+    setSourceFields(EMPTY_SOURCE_FIELDS);
     navigate('/journal/first-reflection');
   }, [navigate]);
 
@@ -606,7 +821,11 @@ const Journal = () => {
         />
       )}
       <main className="journal-page__main" hidden={reflecting}>
-        <div className="journal-page__prompt-row">
+        <div
+          className={`journal-page__prompt-row${
+            threadMode ? ' journal-page__prompt-row--thread' : ''
+          }`}
+        >
           <div className="journal-page__prompt-cluster">
             {journalMemory && (
               <div className="journal-page__memory">
@@ -618,7 +837,9 @@ const Journal = () => {
                 />
               </div>
             )}
-            <h1 className="journal-page__prompt">{t('journal.prompt')}</h1>
+            <h1 className="journal-page__prompt">
+              {t(threadMode ? 'threads.nextStepPrompt' : 'journal.prompt')}
+            </h1>
             <OnboardingHelpButton
               ref={helpButtonRef}
               label={t('journalOnboarding.open')}
@@ -627,6 +848,48 @@ const Journal = () => {
             />
           </div>
         </div>
+
+        {threadMode && (
+          <div className="journal-page__thread-row">
+            {thread && (
+              <button
+                ref={threadPillRef}
+                type="button"
+                className="journal-page__thread-pill"
+                onClick={() => setShowThread(true)}
+                aria-haspopup="dialog"
+                aria-label={t('threads.openThread', { name: thread.name })}
+              >
+                <SpoolIcon size={20} />
+                <span className="journal-page__thread-name">{thread.name}</span>
+                <span className="journal-page__thread-chevron" aria-hidden="true" />
+              </button>
+            )}
+            {thread && (
+              <button
+                type="button"
+                className="journal-page__thread-exit"
+                onClick={() => navigate('/journal', { replace: true })}
+                disabled={busy}
+                aria-label={t('threads.leave')}
+              >
+                <svg
+                  width="12"
+                  height="12"
+                  viewBox="0 0 12 12"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M2 2l8 8M10 2l-8 8" />
+                </svg>
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="journal-page__composer">
           <div className="journal-page__topics-block">
@@ -646,7 +909,9 @@ const Journal = () => {
               onScroll={updateFadeEdges}
               className={`journal-page__topics${
                 fadeEdges.left ? ' journal-page__topics--fade-left' : ''
-              }${fadeEdges.right ? ' journal-page__topics--fade-right' : ''}`}
+              }${fadeEdges.right ? ' journal-page__topics--fade-right' : ''}${
+                threadMode ? ' journal-page__topics--locked' : ''
+              }`}
               role="group"
               aria-label={t('journal.topicsLabel')}
               style={{
@@ -654,8 +919,9 @@ const Journal = () => {
               }}
             >
               {allTopics.map((topic) => {
-                const selected = selectedTopics.includes(topic);
-                const disabled = busy || (!selected && topicLimitReached);
+                const selected = shownTopics.includes(topic);
+                const disabled =
+                  threadMode || busy || !canSelectJournalTopic(selectedTopics, topic);
                 const press = getChipPress(topic);
                 return (
                   <button
@@ -684,6 +950,19 @@ const Journal = () => {
               })}
             </div>
           </div>
+
+          {sourceTopic && (
+            <JournalSourcePage
+              key={sourceTopic}
+              kind={sourceKind}
+              values={sourceFields}
+              onChange={updateSourceField}
+              savedSources={savedSources.kind === sourceKind ? savedSources.sources : []}
+              onPickSaved={pickSavedSource}
+              autoFocus={!text.trim()}
+              disabled={busy}
+            />
+          )}
 
           <textarea
             ref={textareaRef}
@@ -801,7 +1080,9 @@ const Journal = () => {
               type="button"
               className="journal-page__complete-button"
               onClick={handleComplete}
-              disabled={!text.trim() || busy || status === 'loading'}
+              disabled={
+                !text.trim() || busy || status === 'loading' || (threadMode && !thread)
+              }
             >
               {saving ? t('journal.saving') : t('journal.complete')}
             </button>
@@ -841,12 +1122,40 @@ const Journal = () => {
             if (!topicNameSaving) setTopicModal(null);
           }}
           onSave={handleSaveTopicName}
+          onDelete={topicModal.mode === 'rename' ? handleRequestDeleteTopic : undefined}
           saving={topicNameSaving}
         />
       )}
 
+      {showThread && thread && <JournalThreadSheet thread={thread} onClose={closeThread} />}
+
+      {deleteConfirm && (
+        <JournalConfirmModal
+          labelledById="journal-delete-topic-title"
+          title={t('journal.deleteTopicTitle')}
+          text={deleteConfirmText(deleteConfirm.entryCount)}
+          onClose={() => {
+            if (!topicDeleting) setDeleteConfirm(null);
+          }}
+          primary={{
+            label: t('journal.deleteTopicConfirm'),
+            onClick: handleConfirmDeleteTopic,
+            disabled: topicDeleting,
+          }}
+          secondary={{
+            label: t('journal.cancel'),
+            onClick: () => setDeleteConfirm(null),
+            disabled: topicDeleting,
+          }}
+        />
+      )}
+
       {showMemory && journalMemory && (
-        <JournalMemorySheet memory={journalMemory.memory} onClose={closeMemory} />
+        <JournalMemorySheet
+          memory={journalMemory.memory}
+          onClose={closeMemory}
+          onEntryChange={replaceMemoryEntry}
+        />
       )}
 
       {showIdeas && (

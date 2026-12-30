@@ -1,5 +1,6 @@
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { runHandler } from '../errors/runHandler.testHelper.js';
 import {
   getCurrentJournalSummary,
   postCurrentJournalSummary,
@@ -56,7 +57,8 @@ const seedWeek = (db) => {
 const send = async (handler, { db, model, body }) => {
   const res = mockRes();
   const listeners = {};
-  await handler(
+  await runHandler(
+    handler,
     {
       user: { id: USER_A },
       body,
@@ -294,4 +296,26 @@ test('a new generation removes the user\'s unreviewed suggestions from older wee
     'A old dismissed.',
     'B old pending.',
   ]);
+});
+
+test('a provider error that quotes the prompt is a 502 and the journal text never reaches the logs', async (t) => {
+  t.after(() => mock.restoreAll());
+  const errorLog = mock.method(console, 'error', () => {});
+  const db = memoryCompassDb();
+  seedWeek(db);
+  const model = fakeModel(() => {
+    throw Object.assign(new Error('rejected input:\nI keep building my app at night.'), {
+      httpResponse: { status: 422 },
+    });
+  });
+
+  const res = await send(postCurrentJournalSummary, { db, model });
+
+  assert.equal(res.statusCode, 502);
+  assert.equal(errorLog.mock.callCount(), 1);
+  const [line] = errorLog.mock.calls[0].arguments;
+  assert.doesNotMatch(line, /building my app|rejected input/);
+  const { error } = JSON.parse(line);
+  assert.equal(error.upstreamStatus, 422);
+  assert.match(error.stack, /journalSummaries\.controller\.test\.js/);
 });

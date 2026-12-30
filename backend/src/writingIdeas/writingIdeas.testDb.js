@@ -70,25 +70,16 @@ export const UPDATE_SQL = squash(`
   RETURNING ${COLUMNS}
 `);
 
-// The journal entry insert, for writing up an idea (POST /me/journal-entries).
-export const ENTRY_INSERT_SQL = squash(`
-  INSERT INTO journal_entries (user_id, content, topics)
-  VALUES ($1, $2, $3)
-  RETURNING id, content, topics, created_at
-`);
-
 /**
  * NOW() moves one second per write, so ordering is deterministic.
- * @param {{ fail?: boolean, failEntryInsert?: boolean }} [options]
- *   `fail` makes every query throw, like a lost connection. `failEntryInsert` makes the journal entry
- *   insert throw, like a constraint violation. BEGIN/COMMIT/ROLLBACK snapshot
- *   and restore both tables, so work done before a failure is undone.
+ * @param {{ fail?: boolean }} [options]
+ *   `fail` makes every query throw, like a lost connection. BEGIN/COMMIT/ROLLBACK
+ *   snapshot and restore the table, so work done before a failure is undone.
  */
-export const memoryWritingIdeasDb = ({ fail = false, failEntryInsert = false } = {}) => {
+export const memoryWritingIdeasDb = ({ fail = false } = {}) => {
   let tick = Date.parse('2026-12-01T09:00:00.000Z');
   const now = () => new Date((tick += 1000));
   let rows = [];
-  let entries = [];
   let snapshot = null;
   // Users whose advisory lock the open transaction holds. Postgres would let a
   // capped write run without it; the fake refuses, because two such writes
@@ -111,7 +102,7 @@ export const memoryWritingIdeasDb = ({ fail = false, failEntryInsert = false } =
     const text = squash(sql);
 
     if (text === 'BEGIN') {
-      snapshot = clone({ rows, entries });
+      snapshot = clone({ rows });
       lockedUsers = new Set();
       return { rows: [] };
     }
@@ -121,24 +112,10 @@ export const memoryWritingIdeasDb = ({ fail = false, failEntryInsert = false } =
       return { rows: [] };
     }
     if (text === 'ROLLBACK') {
-      if (snapshot) ({ rows, entries } = snapshot);
+      if (snapshot) ({ rows } = snapshot);
       snapshot = null;
       lockedUsers = new Set();
       return { rows: [] };
-    }
-
-    if (text === ENTRY_INSERT_SQL) {
-      if (failEntryInsert) throw pgError('23514', 'violates check constraint journal_entries_content');
-      const [userId, content, topics] = params;
-      const entry = {
-        id: crypto.randomUUID(),
-        user_id: userId,
-        content,
-        topics,
-        created_at: now(),
-      };
-      entries.push(entry);
-      return { rows: [clone(entry)] };
     }
 
     if (text === LOCK_SQL) {
@@ -219,7 +196,7 @@ export const memoryWritingIdeasDb = ({ fail = false, failEntryInsert = false } =
   };
 
   // Everything stored, whoever owns it and whether or not an endpoint shows it.
-  const dump = () => JSON.stringify({ rows, entries });
+  const dump = () => JSON.stringify({ rows });
 
   return { query, dump };
 };

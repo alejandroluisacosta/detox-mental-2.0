@@ -65,6 +65,7 @@ describe('Navigation', () => {
 
         expect(screen.getByRole('button', { name: 'JOURNAL' })).toBeTruthy();
         expect(screen.getByRole('button', { name: 'HISTORY' })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'THREADS' })).toBeTruthy();
         expect(screen.getByRole('button', { name: 'WEEKLY SUMMARY' })).toBeTruthy();
         expect(screen.getByRole('button', { name: 'LOGIN' })).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'THEORY' })).toBeNull();
@@ -120,6 +121,15 @@ describe('Navigation', () => {
         expect(screen.getByRole('button', { name: 'Open menu' })).toBeTruthy();
     });
 
+    test('marks THREADS as the current page on the Threads page, not HISTORY', () => {
+        mockUseLocation.mockReturnValue({ pathname: '/journal/threads' });
+        renderNav();
+        openMenu();
+
+        expect(screen.getByRole('button', { name: 'THREADS' })).toHaveAttribute('aria-current', 'page');
+        expect(screen.getByRole('button', { name: 'HISTORY' })).not.toHaveAttribute('aria-current');
+    });
+
     test('marks only the current route as the current page', () => {
         mockUseLocation.mockReturnValue({ pathname: '/session/3' });
         renderNav();
@@ -170,6 +180,7 @@ describe('Navigation', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Spanish' }));
         expect(screen.getByRole('button', { name: 'DIARIO' })).toBeTruthy();
         expect(screen.getByRole('button', { name: 'HISTORIAL' })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'HILOS' })).toBeTruthy();
         expect(screen.getByRole('button', { name: 'Español' })).toHaveAttribute(
             'aria-pressed',
             'true',
@@ -178,7 +189,7 @@ describe('Navigation', () => {
 
     test.each([
         ['/theory', 7],
-        ['/journal', 8],
+        ['/journal', 9],
     ])(
         'every icon shown on %s points to an SVG file that exists in public',
         (pathname, iconCount) => {

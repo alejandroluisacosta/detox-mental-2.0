@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { runHandler } from '../errors/runHandler.testHelper.js';
 import { getPublicStats } from './publicStats.controller.js';
 import { memoryPublicStatsDb } from './publicStats.testDb.js';
 
@@ -49,7 +50,7 @@ const seed = () => {
 
 const run = async (data, options) => {
   const res = mockRes();
-  await getPublicStats({ db: memoryPublicStatsDb(data, options), now: NOW }, res);
+  await runHandler(getPublicStats, { db: memoryPublicStatsDb(data, options), now: NOW }, res);
   return res;
 };
 
@@ -59,6 +60,19 @@ test('people counts are reported as they are, even when small', async () => {
   assert.equal(res.body.totals.entries, 1);
   assert.equal(res.body.totals.journalers, 1);
   assert.equal(res.body.totals.members, 1);
+});
+
+test('Books and Podcasts entries are counted publicly, without any Source text', async () => {
+  const res = await run(
+    seed()
+      .people(2, { topics: ['books'] })
+      .people(1, { topics: ['podcasts', 'private'] }),
+  );
+
+  assert.deepEqual(res.body.topics, [
+    { topic: 'books', entries: 2 },
+    { topic: 'podcasts', entries: 1 },
+  ]);
 });
 
 test('every completed month reports its entry count and nothing about people', async () => {

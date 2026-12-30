@@ -1,0 +1,362 @@
+.journal-threads__search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  margin-bottom: 16px;
+  padding: 0 14px;
+  border: 1.5px solid #d6beae;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--accent);
+}
+
+.journal-threads__search:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.journal-threads__search svg {
+  flex: none;
+}
+
+.journal-threads__search-input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  color: var(--text);
+}
+
+.journal-threads__no-matches {
+  margin: 16px 0 0;
+  text-align: center;
+  font-size: 14px;
+  color: #5f6672;
+  overflow-wrap: anywhere;
+}
+
+.journal-threads__card[hidden] {
+  display: none;
+}
+
+.journal-threads__list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Article.css styles bare `li`s globally; every list item here resets it. */
+.journal-threads__card,
+.journal-threads__topic-chip {
+  margin: 0;
+  font-size: inherit;
+  line-height: normal;
+}
+
+.journal-threads__card {
+  display: flex;
+  flex-direction: column;
+  padding: 0 0 16px;
+  border: 1px solid #e9ded5;
+  border-radius: 16px;
+  background: var(--surface, #fff);
+  box-shadow: var(--shadow);
+}
+
+/* Topics on the left, their pencil at the right end. */
+.journal-threads__card-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 8px 0 16px;
+}
+
+.journal-threads__topics {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.journal-threads__topic-chip {
+  padding: 4px 12px;
+  border: 1px solid #e4d5ca;
+  border-radius: 999px;
+  background: #f1e8e1;
+  color: #6b4a35;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.journal-threads__icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.journal-threads__icon-button:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.journal-threads__icon-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.journal-threads__no-topics {
+  flex: 1;
+  font-size: 12px;
+  color: #5f6672;
+}
+
+/* The name row, with rename and delete after the name. */
+.journal-threads__head {
+  display: flex;
+  align-items: flex-start;
+  padding: 0 8px 0 16px;
+}
+
+.journal-threads__name {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+}
+
+.journal-threads__toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 0 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: #2e1f14;
+  text-align: left;
+  cursor: pointer;
+}
+
+.journal-threads__toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.journal-threads__name-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.journal-threads__chevron {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent);
+  transition: transform 0.35s ease;
+}
+
+.journal-threads__chevron--open {
+  transform: rotate(180deg);
+}
+
+.journal-threads__summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 16px;
+  cursor: pointer;
+}
+
+.journal-threads__meta {
+  margin: 0;
+  font-size: 12px;
+  color: #5f6672;
+}
+
+.journal-threads__step,
+.journal-threads__line .journal-thread-line__card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid #eadbd0;
+  border-radius: 10px;
+  background: #f7f4f1;
+  box-shadow: none;
+}
+
+.journal-threads__step-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.journal-threads__step-date {
+  font-weight: 500;
+  color: #5f6672;
+}
+
+.journal-threads__step-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.journal-threads__step-text--clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.journal-threads__expand {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.35s ease;
+}
+
+.journal-threads__expand--open {
+  grid-template-rows: 1fr;
+}
+
+.journal-threads__expand-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.journal-threads__expand-body {
+  display: flex;
+  flex-direction: column;
+  padding: 0 16px;
+}
+
+/* The first Step sits in the summary above, so the line starts with a connector. */
+.journal-threads__line > .journal-thread-line__item:first-child::before {
+  content: '';
+  display: block;
+  width: 2px;
+  height: 22px;
+  margin: 0 auto;
+  background: #b8957b;
+}
+
+.journal-threads__composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.journal-threads__draft {
+  box-sizing: border-box;
+  width: 100%;
+  height: 130px;
+  padding: 12px 14px;
+  border: 1.5px solid #ddd;
+  border-radius: 12px;
+  background: #fff;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text);
+  resize: none;
+}
+
+.journal-threads__draft:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.journal-threads__composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.journal-threads__cancel {
+  flex: none;
+  width: auto;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.journal-threads__complete {
+  flex: 1;
+  width: auto;
+  padding: 0 16px;
+  min-height: 46px;
+  border: 2px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--background);
+  cursor: pointer;
+}
+
+.journal-threads__complete:disabled,
+.journal-threads__cancel:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.journal-threads__cancel:focus-visible,
+.journal-threads__complete:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.journal-threads__end {
+  height: 1px;
+  /* Clears the floating menu button. */
+  scroll-margin-bottom: 72px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .journal-threads__expand,
+  .journal-threads__chevron {
+    transition: none;
+  }
+}

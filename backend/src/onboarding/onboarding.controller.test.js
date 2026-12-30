@@ -1,5 +1,6 @@
-import { test, beforeEach } from 'node:test';
+import { test, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { runHandler } from '../errors/runHandler.testHelper.js';
 import { memoryRateLimitDb } from '../rateLimit/rateLimit.testDb.js';
 import { buildRecommendationReply } from './parsers/buildRecommendationReply.js';
 
@@ -132,7 +133,8 @@ test('a database error while checking the limit falls back instead of calling th
     },
   };
   const res = mockRes();
-  await chatControllerExpressMiddleware(
+  await runHandler(
+    chatControllerExpressMiddleware,
     expressReq({ db, sessionState: challengeState() }),
     res,
   );
@@ -168,6 +170,41 @@ const expressReq = ({ db, ip = '1.1.1.1', sessionState, now }) => ({
   db,
   now,
   llmClient: modelClient,
+});
+
+test('Vercel handler: a failure is the shared 500 and does not echo the internal error', async () => {
+  const res = mockRes();
+  await vercelChatHandler(expressReq({ sessionState: { state: 'BOGUS_STATE' } }), res);
+  assert.equal(res.statusCode, 500);
+  assert.deepEqual(res.body, { code: 'internal_error', message: 'Internal server error.' });
+});
+
+test('Vercel handler: a method other than POST is a 405 in the shared shape', async () => {
+  const res = mockRes();
+  await vercelChatHandler({ ...expressReq({}), method: 'GET' }, res);
+  assert.equal(res.statusCode, 405);
+  assert.equal(res.body.code, 'method_not_allowed');
+});
+
+test('a provider error in the chat is a 500 and the thought it quotes never reaches the logs', async (t) => {
+  t.after(() => mock.restoreAll());
+  const errorLog = mock.method(console, 'error', () => {});
+  const res = mockRes();
+  await runHandler(
+    chatControllerExpressMiddleware,
+    {
+      ...expressReq({ db: memoryRateLimitDb(), sessionState: challengeState() }),
+      llmClient: {
+        chatCompletion: async () => {
+          throw new Error('rejected input: my private thought');
+        },
+      },
+    },
+    res,
+  );
+  assert.equal(res.statusCode, 500);
+  assert.equal(errorLog.mock.callCount(), 1);
+  assert.doesNotMatch(errorLog.mock.calls[0].arguments[0], /private thought/);
 });
 
 for (const [name, entrypoint] of [

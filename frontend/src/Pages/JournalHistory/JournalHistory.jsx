@@ -9,9 +9,13 @@ import { apiFetch } from '../../api/client.js';
 import { getDemoEntries } from '../../data/demoJournal.js';
 import { emitToast } from '../../lib/toastBus.js';
 import { formatLocaleDate } from '../../utils/locale.js';
+import JournalSourcePage from '../../Components/JournalSourcePage/JournalSourcePage.jsx';
 import JournalConfirmModal from '../../Components/JournalConfirmModal/JournalConfirmModal.jsx';
-import JournalTopicsModal from '../../Components/JournalTopicsModal/JournalTopicsModal.jsx';
+import JournalTopicsEditor from '../../Components/JournalTopicsEditor/JournalTopicsEditor.jsx';
 import LoadingStatus from '../../Components/LoadingStatus/LoadingStatus.jsx';
+import JournalStartThreadModal from '../../Components/JournalStartThreadModal/JournalStartThreadModal.jsx';
+import JournalThreadPill from '../../Components/JournalThreadPill/JournalThreadPill.jsx';
+import JournalThreadLink from '../../Components/JournalThreadLink/JournalThreadLink.jsx';
 import './JournalHistory.css';
 
 const EXCERPT_WORD_COUNT = 40;
@@ -45,6 +49,7 @@ const JournalHistory = () => {
   const [deleting, setDeleting] = useState(false);
   const [entryPendingTopics, setEntryPendingTopics] = useState(null);
   const [savingTopics, setSavingTopics] = useState(false);
+  const [entryStartingThread, setEntryStartingThread] = useState(null);
   const visibleEntries = demoMode ? getDemoEntries(locale) : entries;
 
   useEffect(() => {
@@ -54,6 +59,7 @@ const JournalHistory = () => {
       setLoading(false);
       setEntryPendingDelete(null);
       setEntryPendingTopics(null);
+      setEntryStartingThread(null);
       return undefined;
     }
 
@@ -63,6 +69,7 @@ const JournalHistory = () => {
       setLoading(false);
       setEntryPendingDelete(null);
       setEntryPendingTopics(null);
+      setEntryStartingThread(null);
       return undefined;
     }
 
@@ -150,10 +157,15 @@ const JournalHistory = () => {
     }
   };
 
+  const replaceEntry = (step) =>
+    setEntries((prev) =>
+      prev.map((entry) => (entry.id === step.id ? { ...entry, ...step } : entry)),
+    );
+
   const confirmDeleteEntry = async () => {
     if (!entryPendingDelete || deleting) return;
 
-    const entryId = entryPendingDelete.id;
+    const { id: entryId, thread: deletedFrom } = entryPendingDelete;
     setDeleting(true);
     try {
       const res = await apiFetch(`/auth/me/journal-entries/${entryId}`, {
@@ -164,7 +176,16 @@ const JournalHistory = () => {
         throw new Error(data.message || t('history.deleteFailed'));
       }
 
-      setEntries((prev) => prev.filter((entry) => entry.id !== entryId));
+      // Step numbers are ranks within the thread, so the later Steps move up by one.
+      setEntries((prev) =>
+        prev
+          .filter((entry) => entry.id !== entryId)
+          .map((entry) =>
+            deletedFrom && entry.thread?.id === deletedFrom.id && entry.thread.step > deletedFrom.step
+              ? { ...entry, thread: { ...entry.thread, step: entry.thread.step - 1 } }
+              : entry,
+          ),
+      );
       setExpandedIds((prev) => {
         if (!prev.has(entryId)) return prev;
         const next = new Set(prev);
@@ -258,20 +279,24 @@ const JournalHistory = () => {
                     </time>
                     {!demoMode && (
                       <div className="journal-history__card-actions">
-                        <button
-                          type="button"
-                          className="journal-history__topics-edit"
-                          onClick={() => setEntryPendingTopics(entry)}
-                          disabled={topicsEditDisabled}
-                          aria-label={t('history.editTopics')}
-                        >
-                          <img
-                            src="/icons/edit.svg"
-                            alt=""
-                            className="journal-history__topics-edit-icon"
-                            aria-hidden="true"
-                          />
-                        </button>
+                        {entry.thread ? (
+                          <JournalThreadLink thread={entry.thread} />
+                        ) : (
+                          <button
+                            type="button"
+                            className="journal-history__topics-edit"
+                            onClick={() => setEntryPendingTopics(entry)}
+                            disabled={topicsEditDisabled}
+                            aria-label={t('history.editTopics')}
+                          >
+                            <img
+                              src="/icons/edit.svg"
+                              alt=""
+                              className="journal-history__topics-edit-icon"
+                              aria-hidden="true"
+                            />
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="journal-history__delete"
@@ -289,6 +314,11 @@ const JournalHistory = () => {
                       </div>
                     )}
                   </div>
+                  {!demoMode && entry.thread && (
+                    <p className="journal-history__step-label">
+                      {t('threads.stepLabel', { step: entry.thread.step, name: entry.thread.name })}
+                    </p>
+                  )}
                   {Array.isArray(entry.topics) && entry.topics.length > 0 && (
                     <ul
                       className="journal-history__topics"
@@ -300,6 +330,9 @@ const JournalHistory = () => {
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {entry.source && (
+                    <JournalSourcePage kind={entry.source.kind} values={entry.source} readOnly />
                   )}
                   {expandable ? (
                     <p
@@ -330,6 +363,12 @@ const JournalHistory = () => {
                       {expanded ? t('history.showLess') : t('history.showMore')}
                     </button>
                   )}
+                  {!demoMode && (
+                    <JournalThreadPill
+                      thread={entry.thread}
+                      onStart={() => setEntryStartingThread(entry)}
+                    />
+                  )}
                 </li>
               );
             })}
@@ -347,12 +386,22 @@ const JournalHistory = () => {
       </main>
 
       {entryPendingTopics && (
-        <JournalTopicsModal
+        <JournalTopicsEditor
           key={entryPendingTopics.id}
           initialTopics={entryPendingTopics.topics}
+          sources={entryPendingTopics.source ? [entryPendingTopics.source] : []}
           onClose={closeTopicsModal}
           onSave={saveEntryTopics}
           saving={savingTopics}
+        />
+      )}
+
+      {entryStartingThread && (
+        <JournalStartThreadModal
+          key={entryStartingThread.id}
+          entry={entryStartingThread}
+          onStarted={replaceEntry}
+          onClose={() => setEntryStartingThread(null)}
         />
       )}
 

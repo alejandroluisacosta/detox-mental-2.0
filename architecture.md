@@ -152,6 +152,28 @@ The unfiltered list returns all of the user's entries newest first (`created_at 
 Any other `topic` value returns **400**. Topics on an existing entry are updated with `PATCH /auth/me/journal-entries/:id`
 (`{ topics }`); `content` is immutable after create.
 
+An entry tagged `books` or `podcasts` (never both) can carry a Source. `POST`
+accepts an optional `source`: `{ title, author }` with `books`, or
+`{ show, episode }` with `podcasts`. Fields are trimmed and limited to 120
+characters for the title or show and 80 for the author or episode. A `source`
+without its topic, or with fields of the other kind, is **400**; an all-empty
+`source` stores nothing. The entry and its Source are inserted in one
+transaction, in `journal_entry_sources` (a podcast's show is stored in
+`title`), and deleting the entry deletes its Source. A topics `PATCH` that
+removes Books or Podcasts, or swaps one for the other, deletes the entry's
+Source in the same transaction, and the response then carries `source: null`.
+Every entry the list,
+`POST`, `PATCH`, and `GET /auth/me/journal-memory` ("On this day") return has
+`source`: `{ kind: 'book', title, author }`,
+`{ kind: 'podcast', show, episode }` (empty fields `null`), or `null`.
+
+`GET /auth/me/journal-sources?kind=book|podcast` lists the user's saved Sources
+for the composer's dropdown. It is derived from their own `journal_entry_sources`
+rows (no table of its own), newest entry first, one per title or show compared
+without case or accents; the most recent spelling and author win. Books come
+back as `{ kind, title, author }` and shows as `{ kind, show }`. A Source with no
+title or show is left out, and deleting the last entry that used one drops it.
+
 Custom topics are listed, created, and renamed under `/auth/me/journal-topics`.
 A rename also rewrites matching strings in that user's `journal_entries.topics`.
 Entry `POST`/`PATCH` topic validation accepts the built-in slugs plus the
@@ -168,13 +190,36 @@ Use the existing layers:
 
 1. **Route**: declares path, HTTP method, middleware, and controller.
 2. **Controller**: validates request input, calls services, selects status codes,
-   returns JSON, and handles expected errors.
+   returns JSON, and throws `AppError` for expected failures.
 3. **Service**: performs parameterized SQL or external-service operations and
    maps persistence data into API-friendly objects.
 
 Do not place SQL in React components or frontend code. Do not trust a client
 supplied user ID for user-owned resources; protected controllers use
 `req.user.id`, populated by `requireAuth`.
+
+### Errors
+
+Every error response is `{ code, message }`: `code` is stable and meant for
+code, `message` is localized from `Accept-Language` and may be shown to the user
+(`login_email_required` is always Spanish, like the login page).
+
+- `src/errors/AppError.js`: `AppError(status, messageKey, { code, values, cause })`.
+  `messageKey` names an entry in `src/i18n/journalMessages.js`; `code` defaults
+  to that key in snake_case. `failsWith(messageKey, handler)` turns an unexpected
+  error into a 500 with the endpoint's own message.
+- `src/errors/errorHandler.js` is registered last in `src/index.js`, after a JSON
+  404 for unknown routes. Bad client input rejected by Express keeps its 4xx;
+  anything else unknown is a generic 500. `backend/api/chat.js` runs outside
+  Express and calls the same handler.
+- `src/errors/logError.js` writes one JSON line per server failure, with a
+  `requestId` shared by all of that request's `logError` lines. Rejected requests
+  (4xx) are not logged. The URL and the error's extra fields are left out, and
+  `withoutMessage` drops the message of a model call's error, because each can
+  carry an id, a token or journal text.
+
+`GET /auth/verify` is the exception: it is a browser navigation, so it redirects
+to `/auth/error` instead of answering with JSON.
 
 ### Authentication
 

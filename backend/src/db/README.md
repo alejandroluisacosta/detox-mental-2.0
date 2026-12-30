@@ -157,8 +157,9 @@ Stores free-form journal entries for the user diary (`/journal`).
 - `id` (UUID, PK): Unique entry identifier
 - `user_id` (UUID, FK → users.id): Author
 - `content` (TEXT): Journal text
-- `topics` (TEXT[]): Optional topic tags (default empty). Chosen when writing or edited later from History. Each value is either a built-in English slug (`work`, `interpersonal`, `reflection`, `wisdom`, `worries`, `meditations`, `private`) or the literal name of a user-created topic from `journal_custom_topics`.
+- `topics` (TEXT[]): Optional topic tags (default empty). Chosen when writing or edited later from History. Each value is either a built-in English slug (`work`, `interpersonal`, `reflection`, `wisdom`, `worries`, `meditations`, `books`, `podcasts`, `private`) or the literal name of a user-created topic from `journal_custom_topics`.
 - `created_at` (TIMESTAMP WITH TIME ZONE): When the entry was saved
+- `thread_id` (UUID, FK → journal_threads.id, nullable, ON DELETE SET NULL): The Idea Thread this entry is a Step of (added in `024`)
 
 **Constraints:**
 - `user_id` references `users(id)` with CASCADE delete
@@ -190,7 +191,7 @@ Stores per-user custom topic names for the journal composer. Built-in slugs stay
 - `idx_journal_custom_topics_user_name`: Case-insensitive uniqueness per user
 - `idx_journal_custom_topics_user_id`: User-scoped retrieval
 
-Renaming a custom topic updates this row and rewrites matching values in that user's `journal_entries.topics`. It does not change `journal_weekly_summaries.main_topics`.
+Renaming a custom topic updates this row and rewrites matching values in that user's `journal_entries.topics` and `journal_threads.topics`. It does not change `journal_weekly_summaries.main_topics`.
 
 ---
 
@@ -303,16 +304,46 @@ Changes to Compass suggested by a weekly summary (generate or revise). Nothing r
 
 ---
 
-### 12. `writing_ideas`
+### 12. `journal_entry_sources`
 
-Writing Ideas: short lines a user saves from the journal composer to write a Journal Entry about later (added in `023`). Private to the user; no Reflection, Compass, stats or memory query reads this table.
+The book or podcast episode a journal entry draws on (added in `023`). At most one per entry; it exists only while the entry is tagged `books` or `podcasts`.
+
+**Columns:**
+- `entry_id` (UUID, PK, FK → journal_entries.id, ON DELETE CASCADE): No `user_id`; ownership always goes through the entry
+- `kind` (TEXT, NOT NULL): `book` or `podcast`, set by the server from the topic
+- `title` (TEXT, nullable): Book title, or podcast show
+- `author` (TEXT, nullable): Books only
+- `episode` (TEXT, nullable): Podcasts only
+- `created_at` (TIMESTAMP WITH TIME ZONE): Defaults to `NOW()`
+
+---
+
+### 13. `journal_threads`
+
+Idea Threads (added in `024`): a named, straight line of Journal Entries. Steps are ordered by `(created_at, id)` of their entries; there is no position column. The thread's `topics` are the source of truth and are mirrored onto every Step's `journal_entries.topics`. A thread is deleted with its last Step.
+
+**Columns:**
+- `id` (UUID, PK)
+- `user_id` (UUID, FK → users.id, ON DELETE CASCADE)
+- `name` (TEXT, NOT NULL, not blank): Max length is enforced by the API
+- `topics` (TEXT[]): Same shape as an entry's topics
+- `created_at`, `latest_activity_at` (TIMESTAMP WITH TIME ZONE)
+
+**Indexes:**
+- `idx_journal_threads_user_activity`: The user's threads, most recently active first
+- `idx_journal_entries_thread_id`: A thread's Steps in order (partial, on `journal_entries`)
+
+---
+
+### 14. `writing_ideas`
+
+Writing Ideas: short lines a user saves from the journal composer to write a Journal Entry about later (added in `025`). Private to the user; no Reflection, Compass, stats or memory query reads this table.
 
 **Columns:**
 - `id` (UUID, PK)
 - `user_id` (UUID, FK → users.id, ON DELETE CASCADE)
 - `content` (TEXT): Trimmed plain text, non-blank, at most 280 characters
 - `created_at`, `updated_at` (TIMESTAMPTZ)
-- `deleted_at` (TIMESTAMPTZ, nullable): Unused, always NULL
 
 **Rules enforced by the API:** at most 20 ideas per user (the insert is conditional on the count, under a per-user transaction-level advisory lock so concurrent saves and restores cannot pass the cap). A delete erases the row at once, so no copy of the text is kept. Undo inserts it again, with its old `id` and `created_at`, from what the client still holds. Writing an idea up as a Journal Entry also deletes it.
 
@@ -328,7 +359,8 @@ users (1) ──────< (N) magic_link_tokens
   │
   ├──────< (N) user_unblocked_sessions >────── (1) course_sessions (1) ────── (0..1) session_unlock_codes
   │
-  ├──────< (N) journal_entries
+  ├──────< (N) journal_entries (1) ────── (0..1) journal_entry_sources
+  │              >────── (0..1) journal_threads
   │
   ├──────< (N) journal_custom_topics
   │
@@ -387,7 +419,7 @@ users (1) ──────< (N) magic_link_tokens
 - **When it runs:** before `npm run dev` / `dev:secure`, and in the production Vercel build. Preview deployments never migrate.
 - **Connection:** `MIGRATION_DATABASE_URL`, else `DATABASE_URL_UNPOOLED`, else `DATABASE_URL`. It must be a direct connection: the runner refuses a Neon `-pooler` host. The app keeps using the pooled `DATABASE_URL`.
 - **Adding a migration:** add the next file as `NNN_lower_snake_case.sql`. Never edit or rename an applied file. Keep it backward-compatible with the deployed code (add first, drop in a later release): it runs just before the new code goes live, and a Vercel rollback does not roll back the schema. Undo a change with a new migration.
-- **Safety checks:** the runner refuses invalid names, duplicate numbers (two branches both adding `023_*`), and applied files missing from disk. Concurrent runs wait up to 60s for a lock; DDL waits at most 5s for a table lock.
+- **Safety checks:** the runner refuses invalid names, duplicate numbers (two branches both adding `023_*`), and, in the production Vercel build (`VERCEL_ENV=production`), applied files missing from disk. Anywhere else a missing file is only a warning, because a shared dev database can hold a migration from another unmerged branch. A renamed applied file therefore runs again under its new name there. The warning-only mode includes `npm run migrate` run by hand against production, so read its warnings. Concurrent runs wait up to 60s for a lock; DDL waits at most 5s for a table lock.
 - **Database migrated by hand:** run `node scripts/migrate.js --baseline <NNN>` once, where `<NNN>` is the last migration already applied.
 - **Seed scripts** are not migrations and are run by hand (see below).
 
@@ -531,7 +563,7 @@ For questions or issues related to the database schema, please refer to:
 ---
 
 **Last Updated**: September 2026
-**Schema Version**: 020
+**Schema Version**: 023
 **Seed Version**: 002
 
 Course sessions are seeded by `002_seed_course_sessions.sql`. Unlock codes are seeded by `backend/scripts/seedSessionUnlockCodes.js` (see above).

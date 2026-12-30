@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { runHandler } from '../errors/runHandler.testHelper.js';
 import { COOKIE_NAME, signJwt } from './jwt.js';
 import { createRequireAuth } from './auth.middleware.js';
 
@@ -27,12 +28,12 @@ test('requireAuth returns 401 and skips next when the cookie is missing', async 
   const res = mockRes();
   let nextCalled = false;
 
-  await requireAuth(req, res, () => {
+  await runHandler(requireAuth, req, res, () => {
     nextCalled = true;
   });
 
   assert.equal(res.statusCode, 401);
-  assert.deepEqual(res.body, { message: 'Unauthorized.' });
+  assert.deepEqual(res.body, { code: 'unauthorized', message: 'Unauthorized.' });
   assert.equal(nextCalled, false);
 });
 
@@ -42,12 +43,12 @@ test('requireAuth returns 401 for a malformed JWT', async () => {
   const res = mockRes();
   let nextCalled = false;
 
-  await requireAuth(req, res, () => {
+  await runHandler(requireAuth, req, res, () => {
     nextCalled = true;
   });
 
   assert.equal(res.statusCode, 401);
-  assert.deepEqual(res.body, { message: 'Unauthorized.' });
+  assert.deepEqual(res.body, { code: 'unauthorized', message: 'Unauthorized.' });
   assert.equal(nextCalled, false);
 });
 
@@ -57,12 +58,12 @@ test('requireAuth returns 401 when the user is missing or soft-deleted', async (
   const res = mockRes();
   let nextCalled = false;
 
-  await requireAuth(req, res, () => {
+  await runHandler(requireAuth, req, res, () => {
     nextCalled = true;
   });
 
   assert.equal(res.statusCode, 401);
-  assert.deepEqual(res.body, { message: 'Unauthorized.' });
+  assert.deepEqual(res.body, { code: 'unauthorized', message: 'Unauthorized.' });
   assert.equal(nextCalled, false);
 });
 
@@ -76,12 +77,12 @@ test('requireAuth returns 500 when the user lookup throws', async () => {
   const res = mockRes();
   let nextCalled = false;
 
-  await requireAuth(req, res, () => {
+  await runHandler(requireAuth, req, res, () => {
     nextCalled = true;
   });
 
   assert.equal(res.statusCode, 500);
-  assert.deepEqual(res.body, { message: 'Internal server error.' });
+  assert.deepEqual(res.body, { code: 'internal_error', message: 'Internal server error.' });
   assert.equal(nextCalled, false);
 });
 
@@ -92,7 +93,7 @@ test('requireAuth loads the user and calls next on a valid session', async () =>
   const res = mockRes();
   let nextCount = 0;
 
-  await requireAuth(req, res, () => {
+  await runHandler(requireAuth, req, res, () => {
     nextCount += 1;
   });
 

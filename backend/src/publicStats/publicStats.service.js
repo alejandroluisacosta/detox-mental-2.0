@@ -2,7 +2,7 @@ import pool from '../db/db.js';
 
 // Built-in topics that may be counted publicly. 'private' and custom topic
 // names (written by users) are never published.
-export const PUBLIC_TOPICS = ['work', 'interpersonal', 'reflection', 'wisdom', 'worries', 'meditations'];
+export const PUBLIC_TOPICS = ['work', 'interpersonal', 'reflection', 'wisdom', 'worries', 'meditations', 'books', 'podcasts'];
 
 const startOfUtcMonth = (date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
 

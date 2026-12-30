@@ -9,11 +9,27 @@ const DEMO_ENTRIES_EN = [
       'Today they moved an important meeting with very little notice and I felt the immediate urge to reorganize the entire week. I made three different lists and opened a document to think through possible scenarios, but in the end the conversation happened just as quickly as it was going to happen. I realize that often I am not solving the problem; I am trying to feel that it cannot surprise me.',
   },
   {
+    id: 'demo-entry-book',
+    createdAt: '2026-08-02T07:30:00.000Z',
+    topics: ['reflection', 'books'],
+    source: { kind: 'book', title: 'Meditations', author: 'Marcus Aurelius' },
+    content:
+      "Reread the passage about the obstacle becoming the way. I keep wanting the week to be smoother before I start, and Marcus keeps pointing out that the interruption is the material. I underlined one line and wrote it on a card for my desk.",
+  },
+  {
     id: 'demo-entry-2',
     createdAt: '2026-08-01T20:25:00.000Z',
     topics: ['wisdom', 'reflection'],
     content:
       'Every time something stays ambiguous, my reaction is to build structure around that ambiguity. I call it prudence and responsibility, and in part it is, but it is also an elegant way of not feeling exposed. I find it hard to admit that sometimes order is less a tool and more a refuge.',
+  },
+  {
+    id: 'demo-entry-podcast',
+    createdAt: '2026-08-01T12:30:00.000Z',
+    topics: ['reflection', 'podcasts'],
+    source: { kind: 'podcast', show: 'Huberman Lab', episode: '#312' },
+    content:
+      'Listened on the walk back. The part about morning light made me realize how many of my rituals are about feeling in control rather than feeling well. I will try the simple version for a week and not turn it into another system.',
   },
   {
     id: 'demo-entry-3',
@@ -82,11 +98,27 @@ const DEMO_ENTRIES_ES = [
       'Hoy cambiaron una reunión importante con muy poca antelación y sentí el impulso inmediato de reorganizar toda la semana. Hice tres listas distintas y abrí un documento para pensar escenarios posibles, pero al final la conversación ocurrió igual de rápido de lo que iba a ocurrir. Me doy cuenta de que muchas veces no estoy resolviendo el problema, sino intentando sentir que no me puede sorprender.',
   },
   {
+    id: 'demo-entry-book',
+    createdAt: '2026-08-02T07:30:00.000Z',
+    topics: ['reflection', 'books'],
+    source: { kind: 'book', title: 'Meditaciones', author: 'Marco Aurelio' },
+    content:
+      'Releí el pasaje en el que el obstáculo se convierte en el camino. Sigo queriendo que la semana sea más fácil antes de empezar, y Marco insiste en que la interrupción es la materia prima. Subrayé una frase y la copié en una tarjeta para el escritorio.',
+  },
+  {
     id: 'demo-entry-2',
     createdAt: '2026-08-01T20:25:00.000Z',
     topics: ['wisdom', 'reflection'],
     content:
       'Cada vez que algo queda ambiguo, mi reacción es construir estructura alrededor de esa ambigüedad. Lo llamo prudencia y responsabilidad, y en parte lo es, pero también es una forma elegante de no sentirme expuesto. Me cuesta admitir que a veces el orden es menos una herramienta y más un refugio.',
+  },
+  {
+    id: 'demo-entry-podcast',
+    createdAt: '2026-08-01T12:30:00.000Z',
+    topics: ['reflection', 'podcasts'],
+    source: { kind: 'podcast', show: 'Huberman Lab', episode: '#312' },
+    content:
+      'Lo escuché de vuelta del paseo. La parte sobre la luz de la mañana me hizo notar cuántos de mis rituales buscan sentir control y no sentirme bien. Probaré la versión simple durante una semana sin convertirla en otro sistema.',
   },
   {
     id: 'demo-entry-3',

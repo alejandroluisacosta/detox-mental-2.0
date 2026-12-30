@@ -1,3 +1,5 @@
+import { AppError } from '../errors/AppError.js';
+
 export const WRITING_IDEA_LIMITS = Object.freeze({
   chars: 280,
   ideas: 20,
@@ -6,17 +8,23 @@ export const WRITING_IDEA_LIMITS = Object.freeze({
 /** Characters as Postgres LENGTH() counts them (code points, not UTF-16 units). */
 const charCount = (value) => Array.from(value).length;
 
-/**
- * Validate the text of a Writing Idea.
- * @returns {{ ok: true, content: string } | { ok: false, messageKey: string }}
- */
 export const parseWritingIdeaContent = (raw) => {
   const content = typeof raw === 'string' ? raw.trim() : '';
-  if (!content) return { ok: false, messageKey: 'writingIdeaContentRequired' };
+  if (!content) throw new AppError(400, 'writingIdeaContentRequired');
   if (charCount(content) > WRITING_IDEA_LIMITS.chars) {
-    return { ok: false, messageKey: 'writingIdeaContentTooLong' };
+    throw new AppError(400, 'writingIdeaContentTooLong', {
+      values: { max: WRITING_IDEA_LIMITS.chars },
+    });
   }
-  return { ok: true, content };
+  return content;
+};
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A malformed id can match no idea, so it is null instead of a uuid cast error. */
+export const parseWritingIdeaId = (raw) => {
+  const id = typeof raw === 'string' ? raw.trim() : '';
+  return UUID_RE.test(id) ? id : null;
 };
 
 const ISO_INSTANT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
