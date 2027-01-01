@@ -80,7 +80,7 @@ Journal transcription uploads are processed in memory only: the image is sent to
 
 ## Chat
 
-Every environment uses the same path:
+Every environment should use the same path:
 
 ```
 Browser → VITE_CHAT_API_URL → Express POST /chat → chatController
@@ -97,7 +97,7 @@ VITE_CHAT_API_URL=http://localhost:3000/chat
 
 ### Production
 
-On the **frontend** Vercel project:
+Set this on the **frontend** Vercel project:
 
 ```env
 VITE_CHAT_API_URL=https://api.detoxmental.es/chat

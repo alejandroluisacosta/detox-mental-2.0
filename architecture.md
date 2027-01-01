@@ -98,8 +98,9 @@ it. Follow existing BEM-style CSS names and global design tokens from
   (`appLocale`), so the first request after a reload matches the UI language.
   `LocaleProvider` owns React locale state and `document.documentElement.lang`.
 - Onboarding chat is the exception: it uses `VITE_CHAT_API_URL` and sends the
-  client-held conversation state with each request. It targets Express
-  `POST /chat` in every environment.
+  client-held conversation state with each request. Its target is Express
+  `POST /chat`; production must be switched to it before `backend/api/chat.js`
+  is deleted (see `ENV_SETUP.md`).
 - Check `response.ok`, parse backend error messages when useful, and expose
   loading, empty, success, and error states appropriate to the feature.
 - Do not put secrets or JWTs in browser storage. The JWT is intentionally held
