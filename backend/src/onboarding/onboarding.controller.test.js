@@ -10,7 +10,6 @@ const {
   chatControllerExpressMiddleware,
   FALLBACK_CHALLENGE,
 } = await import('./onboarding.controller.js');
-const { default: vercelChatHandler } = await import('../../api/chat.js');
 
 const SENTENCE = 'Nunca hago nada bien.';
 const MODEL_CHALLENGE = '¿Qué te lleva a pensar eso ahora mismo?';
@@ -146,7 +145,6 @@ const mockRes = () => {
   const res = {
     statusCode: 200,
     body: null,
-    headers: {},
     status(code) {
       res.statusCode = code;
       return res;
@@ -154,9 +152,6 @@ const mockRes = () => {
     json(payload) {
       res.body = payload;
       return res;
-    },
-    setHeader(name, value) {
-      res.headers[name] = value;
     },
   };
   return res;
@@ -172,18 +167,17 @@ const expressReq = ({ db, ip = '1.1.1.1', sessionState, now }) => ({
   llmClient: modelClient,
 });
 
-test('Vercel handler: a failure is the shared 500 and does not echo the internal error', async () => {
+test('a message that is not text is a 400 and spends no LLM call', async () => {
   const res = mockRes();
-  await vercelChatHandler(expressReq({ sessionState: { state: 'BOGUS_STATE' } }), res);
-  assert.equal(res.statusCode, 500);
-  assert.deepEqual(res.body, { code: 'internal_error', message: 'Internal server error.' });
-});
-
-test('Vercel handler: a method other than POST is a 405 in the shared shape', async () => {
-  const res = mockRes();
-  await vercelChatHandler({ ...expressReq({}), method: 'GET' }, res);
-  assert.equal(res.statusCode, 405);
-  assert.equal(res.body.code, 'method_not_allowed');
+  const req = expressReq({ db: memoryRateLimitDb(), sessionState: challengeState() });
+  await runHandler(
+    chatControllerExpressMiddleware,
+    { ...req, body: { ...req.body, message: { text: 'hi' } } },
+    res,
+  );
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.code, 'chat_message_invalid');
+  assert.equal(llmCalls, 0);
 });
 
 test('a provider error in the chat is a 500 and the thought it quotes never reaches the logs', async (t) => {
@@ -207,34 +201,48 @@ test('a provider error in the chat is a 500 and the thought it quotes never reac
   assert.doesNotMatch(errorLog.mock.calls[0].arguments[0], /private thought/);
 });
 
-for (const [name, entrypoint] of [
-  ['Express route', chatControllerExpressMiddleware],
-  ['Vercel handler', vercelChatHandler],
+for (const [name, body, fields] of [
+  ['the opening turn', {}, ['challengeChip', 'challengePromptLabel', 'data', 'faqChips', 'reply', 'state']],
+  [
+    'the compressed guide',
+    { message: '2', sessionState: { state: 'TIME_SELECTION', data: {} } },
+    ['ctaPrompt', 'data', 'reply', 'replyFull', 'state'],
+  ],
 ]) {
-  test(`${name}: the 7th call from one IP in an hour gets the fallback`, async () => {
-    const db = memoryRateLimitDb();
-    const replies = [];
-    for (let i = 0; i < 7; i += 1) {
-      const res = mockRes();
-      await entrypoint(expressReq({ db, sessionState: challengeState() }), res);
-      assert.equal(res.statusCode, 200);
-      replies.push(res.body.reply);
-    }
-    assert.deepEqual(replies.slice(0, 6), Array(6).fill(MODEL_CHALLENGE));
-    assert.equal(replies[6], FALLBACK_CHALLENGE);
-    assert.equal(llmCalls, 6);
-  });
-
-  test(`${name}: a different IP is not affected by an exhausted one`, async () => {
-    const db = memoryRateLimitDb();
-    for (let i = 0; i < 7; i += 1) {
-      await entrypoint(expressReq({ db, sessionState: challengeState() }), mockRes());
-    }
+  test(`${name} answers with exactly the fields the chat screen reads`, async () => {
     const res = mockRes();
-    await entrypoint(
-      expressReq({ db, ip: '2.2.2.2', sessionState: challengeState() }),
-      res,
-    );
-    assert.equal(res.body.reply, MODEL_CHALLENGE);
+    await runHandler(chatControllerExpressMiddleware, { ...expressReq({}), body }, res);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(Object.keys(res.body).sort(), fields);
   });
 }
+
+test('the 7th call from one IP in an hour gets the fallback', async () => {
+  const db = memoryRateLimitDb();
+  const replies = [];
+  for (let i = 0; i < 7; i += 1) {
+    const res = mockRes();
+    await chatControllerExpressMiddleware(expressReq({ db, sessionState: challengeState() }), res);
+    assert.equal(res.statusCode, 200);
+    replies.push(res.body.reply);
+  }
+  assert.deepEqual(replies.slice(0, 6), Array(6).fill(MODEL_CHALLENGE));
+  assert.equal(replies[6], FALLBACK_CHALLENGE);
+  assert.equal(llmCalls, 6);
+});
+
+test('a different IP is not affected by an exhausted one', async () => {
+  const db = memoryRateLimitDb();
+  for (let i = 0; i < 7; i += 1) {
+    await chatControllerExpressMiddleware(
+      expressReq({ db, sessionState: challengeState() }),
+      mockRes(),
+    );
+  }
+  const res = mockRes();
+  await chatControllerExpressMiddleware(
+    expressReq({ db, ip: '2.2.2.2', sessionState: challengeState() }),
+    res,
+  );
+  assert.equal(res.body.reply, MODEL_CHALLENGE);
+});

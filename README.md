@@ -91,7 +91,7 @@ Frontend runs on `http://localhost:3001` as configured in `frontend/vite.config.
 ## Production Notes
 
 - Frontend and backend are deployed as separate Vercel projects.
-- Frontend should call backend using `VITE_API_URL`.
+- Frontend should call backend using `VITE_API_URL`, and the onboarding chat using `VITE_CHAT_API_URL` (see `ENV_SETUP.md`).
 - Backend must define `FRONTEND_ORIGIN` with the exact frontend origin.
 - If using custom domains (`www.detoxmental.es` + `api.detoxmental.es`), keep frontend/backend env vars aligned.
 

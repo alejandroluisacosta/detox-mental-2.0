@@ -98,8 +98,9 @@ it. Follow existing BEM-style CSS names and global design tokens from
   (`appLocale`), so the first request after a reload matches the UI language.
   `LocaleProvider` owns React locale state and `document.documentElement.lang`.
 - Onboarding chat is the exception: it uses `VITE_CHAT_API_URL` and sends the
-  client-held conversation state with each request. Locally this targets
-  Express `/chat`; production targets the stateless `/api/chat` handler.
+  client-held conversation state with each request. Its target is Express
+  `POST /chat`; production must be switched to it before `backend/api/chat.js`
+  is deleted (see `ENV_SETUP.md`).
 - Check `response.ok`, parse backend error messages when useful, and expose
   loading, empty, success, and error states appropriate to the feature.
 - Do not put secrets or JWTs in browser storage. The JWT is intentionally held
@@ -123,12 +124,16 @@ implementation details that make harmless refactors expensive.
 
 `backend/src/index.js` configures CORS, Stripe's raw webhook body, JSON parsing,
 cookies, and the `/chat`, `/auth`, and `/stripe` route groups. It starts a local
-server outside Vercel and exports the Express app for serverless deployment.
+server outside Vercel and exports the Express app, which Vercel runs as the
+backend's function (ADR 0021).
 
-`backend/api/chat.js` is the stateless Vercel handler for onboarding chat. Keep
-its accepted input and response shape aligned with the local Express chat path.
-Do not introduce server-held chat session state without an explicit
-architecture decision.
+Function instances keep no memory between requests, so the onboarding chat is
+stateless: the client sends `sessionState` and receives the new state. Do not
+introduce server-held chat session state without an explicit architecture
+decision.
+
+`backend/api/chat.js` is a leftover second entry point for the chat. It stays
+only until production's `VITE_CHAT_API_URL` points at `/chat`; do not extend it.
 
 ### Feature layering
 

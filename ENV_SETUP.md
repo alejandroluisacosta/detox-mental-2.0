@@ -78,13 +78,15 @@ Journal transcription uploads are processed in memory only: the image is sent to
 
 ---
 
-## Chat: development vs production
+## Chat
 
-### Local development (Express)
+Every environment should use the same path:
 
 ```
 Browser → VITE_CHAT_API_URL → Express POST /chat → chatController
 ```
+
+### Local development
 
 Example in `frontend/.env.local`:
 
@@ -93,15 +95,17 @@ VITE_API_URL=http://localhost:3000
 VITE_CHAT_API_URL=http://localhost:3000/chat
 ```
 
-### Production (example: Vercel)
+### Production
 
-If the deployed frontend calls a **serverless** chat handler under the same origin:
+Set this on the **frontend** Vercel project:
 
+```env
+VITE_CHAT_API_URL=https://api.detoxmental.es/chat
 ```
-VITE_CHAT_API_URL=/api/chat
-```
 
-The repo includes `frontend/api/chat.js` as a Vercel-style handler; ensure `HF_TOKEN` (and any other backend-only secrets that handler needs) are configured in that project’s environment.
+`VITE_*` values are baked in at build time, so redeploy the frontend after changing it. `HF_TOKEN` belongs to the **backend** project, whose `FRONTEND_ORIGIN` must match the frontend's origin or the browser blocks the request (CORS).
+
+**Before deleting `backend/api/chat.js`:** production must already be using this URL. Otherwise the onboarding chat stops working.
 
 ---
 
