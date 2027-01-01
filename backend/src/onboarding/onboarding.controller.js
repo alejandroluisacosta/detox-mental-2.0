@@ -106,11 +106,12 @@ export const buildAllowLlmCall = (req) => async () => {
   }
 };
 
-/**
- * Express middleware wrapper for backward compatibility.
- */
 export const chatControllerExpressMiddleware = async (req, res) => {
   const { message, sessionState, chipId } = req.body;
+
+  if (message != null && typeof message !== "string") {
+    throw new AppError(400, "chatMessageInvalid");
+  }
 
   if (chipId != null && typeof chipId !== "string") {
     throw new AppError(400, "chatChipIdInvalid");

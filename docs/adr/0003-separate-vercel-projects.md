@@ -6,7 +6,7 @@ date: 2026-02-01
 # Separate Vercel projects for frontend and backend
 
 **Decision:**  
-Deploy **frontend** and **backend** as **separate Vercel projects**. The API entry point lives in the backend repo (`backend/api/chat.js`), not in the frontend.
+Deploy **frontend** and **backend** as **separate Vercel projects**. The API entry point lives in the backend project (the Express app, `backend/src/index.js`; see [ADR-0021](./0021-single-express-entry-point.md)), not in the frontend.
 
 **Why this option was chosen:**  
 The project is small enough to deploy as a single Vercel app (frontend + API together), and the next features (user auth + DB, Stripe) don’t strictly require a dedicated backend. Keeping a separate backend deployment is **preemptive**: it preserves clear boundaries and avoids organizational cost. Putting the API in the frontend repo would have forced one of two options: **(1)** move the Vercel root above both directories and use a single `package.json` / `package-lock.json` for frontend and backend, conflating dependencies; **(2)** move backend code into the frontend directory. (1) was undesirable for organization; (2) was worse and was discarded.
@@ -23,4 +23,3 @@ Additional upsides:
 **Downsides (accepted):**
 - Two projects to configure and monitor
 - CORS and `VITE_CHAT_API_URL` must be kept in sync
-- Response shape must match between Express (local) and serverless handler (Vercel) so the frontend works in both environments
