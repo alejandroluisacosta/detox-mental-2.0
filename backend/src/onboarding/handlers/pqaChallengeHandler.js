@@ -22,7 +22,7 @@ Respond only with the question, in the same language as the thought.`,
   ];
 }
 
-export async function pqaChallengeHandler({ client, session, allowLlmCall }) {
+export async function pqaChallengeHandler({ llm, session, allowLlmCall }) {
   const pqaSentence = session.data.pqaSentence;
   if (!isValidPqaSentence(pqaSentence)) {
     session.state = STATES.PQA_PROMPT;
@@ -36,15 +36,15 @@ export async function pqaChallengeHandler({ client, session, allowLlmCall }) {
 
   if (await allowLlmCall()) {
     const messages = buildPqaChallengeMessages(pqaSentence);
-    const modelResponse = await client.chatCompletion({
+    const { text } = await llm.complete({
+      feature: "onboarding_challenge",
       model: PQA_CHALLENGE_MODEL,
       messages,
-      max_tokens: 150,
+      maxTokens: 150,
       temperature: 0.6,
     });
 
-    const raw = modelResponse.choices[0].message?.content ?? "";
-    pqaChallenge = normalizeLlmOutput(raw) || FALLBACK_CHALLENGE;
+    pqaChallenge = normalizeLlmOutput(text) || FALLBACK_CHALLENGE;
   }
 
   session.data.pqaChallenge = pqaChallenge;

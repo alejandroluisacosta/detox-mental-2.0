@@ -25,8 +25,30 @@ export default [
             'CallExpression[callee.property.name=/^(status|sendStatus)$/][arguments.0.value>=400]',
           message: 'Throw an AppError instead. See backend/AGENTS.md, section 6.',
         },
+        {
+          // `no-restricted-imports` below does not see dynamic imports.
+          selector: 'ImportExpression[source.value=/^@huggingface/]',
+          message: 'Call a model through src/llm/llm.js. See backend/AGENTS.md, section 7.',
+        },
       ],
       'no-console': ['error', { allow: ['log'] }],
+    },
+  },
+  {
+    files: ['**/*.js'],
+    ignores: ['src/llm/huggingFace.adapter.js'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@huggingface/*'],
+              message: 'Call a model through src/llm/llm.js. See backend/AGENTS.md, section 7.',
+            },
+          ],
+        },
+      ],
     },
   },
   {

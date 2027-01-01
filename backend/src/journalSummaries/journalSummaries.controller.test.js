@@ -1,4 +1,4 @@
-import { test, mock } from 'node:test';
+import { test, afterEach, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { runHandler } from '../errors/runHandler.testHelper.js';
 import {
@@ -7,6 +7,7 @@ import {
   postCurrentJournalSummaryRevision,
 } from './journalSummaries.controller.js';
 import { getWeekBounds } from './summaryWeek.js';
+import { failingLlm, fakeLlm } from '../llm/llm.testHelper.js';
 import { memoryCompassDb } from '../compass/compass.testDb.js';
 
 const USER_A = 'a0000000-0000-4000-8000-00000000000a';
@@ -38,15 +39,12 @@ const summaryJson = (compass) =>
     ...(compass === undefined ? {} : { compass }),
   });
 
-/** Fake model: records the prompt it was sent and answers with `raw`. */
-const fakeModel = (raw) => {
-  const calls = [];
-  const complete = async ({ messages }) => {
-    calls.push(messages);
-    return typeof raw === 'function' ? raw(calls.length) : raw;
-  };
-  return { complete, calls };
-};
+beforeEach(() => mock.method(console, 'log', () => {}));
+afterEach(() => mock.restoreAll());
+
+/** Answers with `raw`, or with `raw(n)` on the nth call. */
+const fakeModel = (raw) =>
+  fakeLlm((_call, n) => (typeof raw === 'function' ? raw(n) : raw));
 
 const seedWeek = (db) => {
   const now = Date.now();
@@ -54,7 +52,7 @@ const seedWeek = (db) => {
   db.seedEntry({ userId: USER_A, content: 'Work felt heavy again.', createdAt: new Date(now - 120_000) });
 };
 
-const send = async (handler, { db, model, body }) => {
+const send = async (handler, { db, model, body, locale = 'en', onListening }) => {
   const res = mockRes();
   const listeners = {};
   await runHandler(
@@ -63,10 +61,11 @@ const send = async (handler, { db, model, body }) => {
       user: { id: USER_A },
       body,
       db,
-      summaryCompletion: model?.complete,
-      headers: { 'accept-language': 'en' },
+      llm: model,
+      headers: { 'accept-language': locale },
       on: (event, fn) => {
         listeners[event] = fn;
+        onListening?.(listeners);
       },
       removeListener: () => {},
     },
@@ -135,7 +134,7 @@ test('the prompt sent to the model contains the user\'s Compass items', async ()
 
   await send(postCurrentJournalSummary, { db, model });
 
-  const promptText = model.calls[0].map((m) => m.content).join('\n');
+  const promptText = model.calls[0].messages.map((m) => m.content).join('\n');
   assert.match(promptText, /Building Detox Mental as a side project\./);
 });
 
@@ -167,7 +166,7 @@ test('regenerating replaces pending suggestions but keeps dismissed ones', async
   assert.deepEqual(byStatus('dismissed'), ['First goal.']);
 
   // The dismissed text is passed to the model as "do not suggest again".
-  const secondPrompt = model.calls[1].map((m) => m.content).join('\n');
+  const secondPrompt = model.calls[1].messages.map((m) => m.content).join('\n');
   assert.match(secondPrompt, /First goal\./);
 });
 
@@ -197,7 +196,7 @@ test('revising replaces the pending suggestions with the revision\'s set', async
     db.suggestions.filter((s) => s.status === 'pending').map((s) => s.content),
     ['From your comment.'],
   );
-  const revisionPrompt = model.calls[1].map((m) => m.content).join('\n');
+  const revisionPrompt = model.calls[1].messages.map((m) => m.content).join('\n');
   assert.match(revisionPrompt, /I am already building an app\./);
 });
 
@@ -224,7 +223,7 @@ test('only suggestions dismissed within the last 28 days reach the prompt', asyn
 
   await send(postCurrentJournalSummary, { db, model });
 
-  const promptText = model.calls[0].map((m) => m.content).join('\n');
+  const promptText = model.calls[0].messages.map((m) => m.content).join('\n');
   assert.match(promptText, /Dismissed ten days ago\./);
   assert.doesNotMatch(promptText, /Dismissed forty days ago\./);
 });
@@ -298,24 +297,102 @@ test('a new generation removes the user\'s unreviewed suggestions from older wee
   ]);
 });
 
-test('a provider error that quotes the prompt is a 502 and the journal text never reaches the logs', async (t) => {
-  t.after(() => mock.restoreAll());
+const REVISION = {
+  comments: [{ section: 'summaryText', quotedText: 'You wrote about work.', note: 'Not quite.' }],
+};
+
+const FAILURES = [
+  ['llm_misconfigured', 503, 'El servicio de resumen no está configurado.'],
+  ['llm_timeout', 504, 'El resumen tardó demasiado en generarse.'],
+  ['llm_unavailable', 502, 'No se pudo generar el resumen. Inténtalo de nuevo en unos momentos.'],
+];
+
+for (const [code, status, message] of FAILURES) {
+  test(`generation, ${code}: a localized ${status}, and the journal text never reaches the logs`, async () => {
+    const errorLog = mock.method(console, 'error', () => {});
+    const db = memoryCompassDb();
+    seedWeek(db);
+
+    const res = await send(postCurrentJournalSummary, { db, model: failingLlm(code), locale: 'es' });
+
+    assert.equal(res.statusCode, status);
+    assert.equal(res.body.message, message);
+    assert.equal(errorLog.mock.callCount(), 1);
+    const [line] = errorLog.mock.calls[0].arguments;
+    assert.equal(JSON.parse(line).error.code, code);
+    assert.doesNotMatch(line, /building my app|rejected input/);
+  });
+
+  test(`revision, ${code}: a localized ${status}, and the summary and its one revision are kept`, async () => {
+    mock.method(console, 'error', () => {});
+    const db = memoryCompassDb();
+    seedWeek(db);
+    const model = fakeModel(summaryJson([]));
+    await send(postCurrentJournalSummary, { db, model });
+
+    const failed = await send(postCurrentJournalSummaryRevision, {
+      db,
+      model: failingLlm(code),
+      body: REVISION,
+      locale: 'es',
+    });
+    assert.equal(failed.statusCode, status);
+    assert.equal(failed.body.message, message);
+
+    const current = await send(getCurrentJournalSummary, { db });
+    assert.equal(current.body.summary.summaryText, 'You wrote about work.');
+    const retried = await send(postCurrentJournalSummaryRevision, { db, model, body: REVISION });
+    assert.equal(retried.statusCode, 201);
+  });
+}
+
+test('a provider failure is logged with its upstream status and where it was thrown', async () => {
   const errorLog = mock.method(console, 'error', () => {});
   const db = memoryCompassDb();
   seedWeek(db);
-  const model = fakeModel(() => {
-    throw Object.assign(new Error('rejected input:\nI keep building my app at night.'), {
-      httpResponse: { status: 422 },
-    });
-  });
 
-  const res = await send(postCurrentJournalSummary, { db, model });
+  await send(postCurrentJournalSummary, { db, model: failingLlm('llm_unavailable') });
 
-  assert.equal(res.statusCode, 502);
-  assert.equal(errorLog.mock.callCount(), 1);
-  const [line] = errorLog.mock.calls[0].arguments;
-  assert.doesNotMatch(line, /building my app|rejected input/);
-  const { error } = JSON.parse(line);
+  const { error } = JSON.parse(errorLog.mock.calls[0].arguments[0]);
   assert.equal(error.upstreamStatus, 422);
-  assert.match(error.stack, /journalSummaries\.controller\.test\.js/);
+  assert.match(error.stack, /llm\.testHelper\.js/);
+});
+
+for (const [name, handler, body] of [
+  ['generation', postCurrentJournalSummary],
+  ['revision', postCurrentJournalSummaryRevision, REVISION],
+]) {
+  test(`${name}: when the user leaves, the model call is stopped`, async () => {
+    mock.method(console, 'error', () => {});
+    const db = memoryCompassDb();
+    seedWeek(db);
+    if (body) await send(postCurrentJournalSummary, { db, model: fakeModel(summaryJson([])) });
+
+    let leave;
+    const model = fakeLlm(({ signal }) => {
+      leave();
+      return signal.aborted ? new Promise(() => {}) : summaryJson([]);
+    });
+    const res = await send(handler, {
+      db,
+      model,
+      body,
+      onListening: (listeners) => {
+        leave = listeners.close;
+      },
+    });
+
+    assert.equal(model.calls[0].signal.aborted, true);
+    assert.equal(res.statusCode, 504);
+  });
+}
+
+test('HF_JOURNAL_SUMMARY_MODEL replaces the model that writes the summary', async (t) => {
+  t.after(() => delete process.env.HF_JOURNAL_SUMMARY_MODEL);
+  process.env.HF_JOURNAL_SUMMARY_MODEL = 'other/writer';
+  const db = memoryCompassDb();
+  seedWeek(db);
+  const model = fakeModel(summaryJson([]));
+  await send(postCurrentJournalSummary, { db, model });
+  assert.equal(model.calls[0].model, 'other/writer');
 });

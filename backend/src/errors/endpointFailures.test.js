@@ -17,6 +17,7 @@ const { getPublicStats } = await import('../publicStats/publicStats.controller.j
 const { postJournalTranscription } = await import(
   '../journalTranscription/journalTranscription.controller.js'
 );
+const { failingLlm } = await import('../llm/llm.testHelper.js');
 const { memoryRateLimitDb } = await import('../rateLimit/rateLimit.testDb.js');
 
 const ID = 'a0000000-0000-4000-8000-00000000000a';
@@ -29,6 +30,7 @@ beforeEach(() => {
   mock.method(pool, 'query', dbDown);
   mock.method(pool, 'connect', dbDown);
   mock.method(console, 'error', () => {});
+  mock.method(console, 'log', () => {});
 });
 afterEach(() => mock.restoreAll());
 
@@ -108,7 +110,7 @@ const cases = [
   [getPublicStats, {}, 500, 'Stats are unavailable right now.'],
   [
     postJournalTranscription,
-    { file: png, db: memoryRateLimitDb(), transcribeJournalImage: dbDown },
+    { file: png, db: memoryRateLimitDb(), llm: failingLlm('llm_unavailable') },
     502,
     'Could not transcribe the image.',
   ],

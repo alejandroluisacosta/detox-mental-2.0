@@ -1,7 +1,9 @@
-import { test, mock, afterEach } from 'node:test';
+import { test, mock, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { runHandler } from '../errors/runHandler.testHelper.js';
 import { postFirstReflection } from './journalFirstReflection.controller.js';
+import { buildFirstReflectionMessages } from '../journalSummaries/prompts.js';
+import { failingLlm, fakeLlm } from '../llm/llm.testHelper.js';
 import { memoryRateLimitDb } from '../rateLimit/rateLimit.testDb.js';
 
 process.env.MAGIC_LINK_SECRET = 'test-secret';
@@ -10,13 +12,19 @@ const ENTRY = 'I keep postponing the conversation with my manager. '.repeat(5);
 
 const REFLECTION = {
   summaryText: 'You name the avoidance yourself.',
-  mainTopics: ['work'],
+  mainTopics: ['Work'],
   bestQuote: 'I keep postponing the conversation',
-  bestQuoteEntryId: null,
   socraticText: 'What would it cost to have it this week?',
   machiavelliText: 'Delay protects comfort, not the goal.',
-  modelId: 'test-model',
 };
+
+const MODEL_REPLY = JSON.stringify({
+  summary: REFLECTION.summaryText,
+  mainTopics: REFLECTION.mainTopics,
+  bestQuote: REFLECTION.bestQuote,
+  socratic: REFLECTION.socraticText,
+  machiavelli: REFLECTION.machiavelliText,
+});
 
 const makeRes = () => ({
   statusCode: null,
@@ -31,15 +39,9 @@ const makeRes = () => ({
   },
 });
 
-const makeHarness = ({ generate } = {}) => {
+const makeHarness = ({ llm = fakeLlm(() => MODEL_REPLY) } = {}) => {
   const db = memoryRateLimitDb();
-  const calls = [];
-  const generateFirstReflection =
-    generate ??
-    (async (args) => {
-      calls.push(args);
-      return REFLECTION;
-    });
+  const { calls } = llm;
 
   const send = async ({ ip = '1.1.1.1', content = ENTRY, locale = 'en', dbOverride } = {}) => {
     const req = {
@@ -47,7 +49,7 @@ const makeHarness = ({ generate } = {}) => {
       headers: { 'accept-language': locale },
       socket: { remoteAddress: ip },
       db: dbOverride ?? db,
-      generateFirstReflection,
+      llm,
       on() {},
       removeListener() {},
     };
@@ -58,6 +60,8 @@ const makeHarness = ({ generate } = {}) => {
 
   return { db, calls, send };
 };
+
+beforeEach(() => mock.method(console, 'log', () => {}));
 
 afterEach(() => {
   delete process.env.FIRST_REFLECTION_DISABLED;
@@ -70,16 +74,9 @@ test('returns the reflection for a visitor without storing anything but the rate
   const res = await send({ content: `  ${ENTRY}  `, locale: 'es' });
 
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.body.reflection, {
-    summaryText: REFLECTION.summaryText,
-    mainTopics: REFLECTION.mainTopics,
-    bestQuote: REFLECTION.bestQuote,
-    socraticText: REFLECTION.socraticText,
-    machiavelliText: REFLECTION.machiavelliText,
-  });
+  assert.deepEqual(res.body.reflection, REFLECTION);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].content, ENTRY.trim());
-  assert.equal(calls[0].locale, 'es');
+  assert.ok(JSON.stringify(calls[0].messages).includes(ENTRY.trim()));
   // memoryRateLimitDb throws on any query other than the rate-limit table,
   // so a successful call proves the entry was not written anywhere.
   assert.deepEqual(
@@ -173,34 +170,33 @@ test('the kill switch refuses every request before any model call', async () => 
   assert.equal(db.rows.length, 0);
 });
 
-test('a model failure is a 502 and the visitor text never reaches the logs', async () => {
-  const errorLog = mock.method(console, 'error', () => {});
-  const { send } = makeHarness({
-    generate: async ({ content }) => {
-      throw new Error(`provider rejected input: ${content}`);
-    },
-  });
+test('the locale of the request picks the prompt', async () => {
+  const { calls, send } = makeHarness();
+  const promptIn = (locale) => buildFirstReflectionMessages({ content: ENTRY.trim(), locale });
+  assert.notDeepEqual(promptIn('en'), promptIn('es'));
 
-  const res = await send();
+  await send({ ip: '1.1.1.1', locale: 'en' });
+  await send({ ip: '2.2.2.2', locale: 'es' });
 
-  assert.equal(res.statusCode, 502);
-  const logged = JSON.stringify(
-    errorLog.mock.calls.map((call) => call.arguments.map(String)),
-  );
-  assert.equal(logged.includes('postponing'), false);
+  assert.deepEqual(calls.map((call) => call.messages), [promptIn('en'), promptIn('es')]);
 });
 
-test('a model timeout is a 504', async () => {
-  mock.method(console, 'error', () => {});
-  const { send } = makeHarness({
-    generate: async () => {
-      const err = new Error('summary_timeout');
-      err.code = 'summary_timeout';
-      throw err;
-    },
+for (const [code, status, message] of [
+  ['llm_misconfigured', 503, 'Las primeras reflexiones no están disponibles ahora mismo.'],
+  ['llm_timeout', 504, 'El resumen tardó demasiado en generarse.'],
+  ['llm_unavailable', 502, 'No se pudo escribir la reflexión. Inténtalo de nuevo en unos momentos.'],
+]) {
+  test(`${code} is a localized ${status}, and the visitor text never reaches the logs`, async () => {
+    const errorLog = mock.method(console, 'error', () => {});
+    const { send } = makeHarness({ llm: failingLlm(code) });
+
+    const res = await send({ locale: 'es' });
+
+    assert.equal(res.statusCode, status);
+    assert.equal(res.body.message, message);
+    assert.equal(errorLog.mock.callCount(), 1);
+    const line = errorLog.mock.calls[0].arguments[0];
+    assert.equal(JSON.parse(line).error.code, code);
+    assert.doesNotMatch(line, /postponing/);
   });
-
-  const res = await send();
-
-  assert.equal(res.statusCode, 504);
-});
+}

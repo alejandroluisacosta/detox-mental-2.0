@@ -1,4 +1,3 @@
-import { InferenceClient } from '@huggingface/inference';
 import {
   buildFirstReflectionMessages,
   buildRevisionMessages,
@@ -10,74 +9,20 @@ import {
   parseSummaryOutput,
 } from './parseSummaryOutput.js';
 import { parseCompassSuggestions } from '../compass/parseCompassSuggestions.js';
+import { defaultLlm } from '../llm/llm.js';
 import { AppError } from '../errors/AppError.js';
 import { logError, withoutMessage } from '../errors/logError.js';
 
 const DEFAULT_SUMMARY_MODEL = 'Qwen/Qwen3-235B-A22B-Instruct-2507';
 
-export const SUMMARY_GENERATE_TIMEOUT_MS = 45_000;
-
 export const getSummaryModelId = () =>
   process.env.HF_JOURNAL_SUMMARY_MODEL || DEFAULT_SUMMARY_MODEL;
-
-const isAbortError = (err) =>
-  err?.name === 'AbortError' || err?.code === 'ABORT_ERR';
-
-const combinedSignal = (signal) => {
-  const timeout = AbortSignal.timeout(SUMMARY_GENERATE_TIMEOUT_MS);
-  return signal ? AbortSignal.any([signal, timeout]) : timeout;
-};
-
-/** Default model call: Hugging Face chat completion, returning the raw text. */
-const huggingFaceCompletion = async ({ messages, maxTokens, signal, modelId }) => {
-  if (!process.env.HF_TOKEN) {
-    const err = new Error('missing_hf_token');
-    err.code = 'missing_hf_token';
-    throw err;
-  }
-
-  const client = new InferenceClient(process.env.HF_TOKEN);
-  const abortSignal = combinedSignal(signal);
-
-  let response;
-  try {
-    // Default fits 400–600 word reflections plus quote / topics / socratic / machiavelli / compass.
-    const completion = client.chatCompletion(
-      {
-        model: modelId,
-        messages,
-        max_tokens: maxTokens,
-        temperature: 0.5,
-      },
-      { signal: abortSignal },
-    );
-    const timeout = new Promise((_, reject) => {
-      const fail = () => {
-        const timeoutErr = new Error('summary_timeout');
-        timeoutErr.code = 'summary_timeout';
-        reject(timeoutErr);
-      };
-      if (abortSignal.aborted) fail();
-      else abortSignal.addEventListener('abort', fail, { once: true });
-    });
-    response = await Promise.race([completion, timeout]);
-  } catch (err) {
-    if (err?.code === 'summary_timeout' || abortSignal.aborted || isAbortError(err)) {
-      const timeoutErr = new Error('summary_timeout');
-      timeoutErr.code = 'summary_timeout';
-      throw timeoutErr;
-    }
-    throw err;
-  }
-
-  return response.choices?.[0]?.message?.content ?? '';
-};
 
 /** Maps a failed generation to the response each feature words its own way. */
 export const generationFailure = (err, { unconfiguredKey, failedKey }) => {
   const cause = withoutMessage(err);
-  if (err?.code === 'missing_hf_token') return new AppError(503, unconfiguredKey, { cause });
-  if (err?.code === 'summary_timeout') return new AppError(504, 'summaryTimeout', { cause });
+  if (err?.code === 'llm_misconfigured') return new AppError(503, unconfiguredKey, { cause });
+  if (err?.code === 'llm_timeout') return new AppError(504, 'summaryTimeout', { cause });
   return new AppError(502, failedKey, { cause });
 };
 
@@ -95,20 +40,28 @@ const compassSuggestionsFrom = (req, raw, compass) => {
 /**
  * Call the model and return normalized summary fields + quote entry match,
  * plus Compass suggestions when a Compass context was sent.
- * `complete` replaces the model call (tests); it resolves to the raw text.
  * @throws Error with code-like message prefixes for controller mapping
  */
 const completeSummaryFromMessages = async ({
   req,
+  feature,
   messages,
   entries,
   signal,
+  // Fits 400–600 word reflections plus quote / topics / socratic / machiavelli / compass.
   maxTokens = 2200,
   compass,
-  complete = huggingFaceCompletion,
+  llm = defaultLlm,
 }) => {
   const modelId = getSummaryModelId();
-  const raw = await complete({ messages, maxTokens, signal, modelId });
+  const { text: raw } = await llm.complete({
+    feature,
+    model: modelId,
+    messages,
+    maxTokens,
+    temperature: 0.5,
+    signal,
+  });
   const parsed = parseSummaryOutput(raw);
   if (!parsed.ok) {
     const err = new Error(parsed.error);
@@ -137,7 +90,7 @@ export const generateWeeklySummaryContent = async ({
   locale = 'en',
   signal,
   compass,
-  complete,
+  llm,
 }) => {
   const messages = buildSummaryMessages({
     entries,
@@ -146,7 +99,15 @@ export const generateWeeklySummaryContent = async ({
     locale,
     compass,
   });
-  return completeSummaryFromMessages({ req, messages, entries, signal, compass, complete });
+  return completeSummaryFromMessages({
+    req,
+    feature: 'weekly_summary',
+    messages,
+    entries,
+    signal,
+    compass,
+    llm,
+  });
 };
 
 export const generateWeeklySummaryRevision = async ({
@@ -160,7 +121,7 @@ export const generateWeeklySummaryRevision = async ({
   comments,
   signal,
   compass,
-  complete,
+  llm,
 }) => {
   const messages = buildRevisionMessages({
     entries,
@@ -172,7 +133,15 @@ export const generateWeeklySummaryRevision = async ({
     comments,
     compass,
   });
-  return completeSummaryFromMessages({ req, messages, entries, signal, compass, complete });
+  return completeSummaryFromMessages({
+    req,
+    feature: 'weekly_summary_revision',
+    messages,
+    entries,
+    signal,
+    compass,
+    llm,
+  });
 };
 
 /** Anonymous preview: one entry, a shorter reflection, a smaller token budget. */
@@ -180,8 +149,16 @@ export const generateFirstReflectionContent = async ({
   content,
   locale = 'en',
   signal,
+  llm,
 }) => {
   const entries = [{ id: 'first-entry', content, topics: [], createdAt: new Date() }];
   const messages = buildFirstReflectionMessages({ content, locale });
-  return completeSummaryFromMessages({ messages, entries, signal, maxTokens: 900 });
+  return completeSummaryFromMessages({
+    feature: 'first_reflection',
+    messages,
+    entries,
+    signal,
+    maxTokens: 900,
+    llm,
+  });
 };

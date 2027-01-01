@@ -3,7 +3,7 @@ import { STATES } from "../conversationFlow.js";
 import { isValidPqaSentence } from "../parsers/isValidPqaSentence.js";
 import { extractJsonObject } from "../../journalSummaries/parseSummaryOutput.js";
 
-export async function pqaEvaluationHandler({ client, session, allowLlmCall }) {
+export async function pqaEvaluationHandler({ llm, session, allowLlmCall }) {
   const pqaSentence = session.data.pqaSentence;
   if (!isValidPqaSentence(pqaSentence)) {
     session.state = STATES.PQA_PROMPT;
@@ -21,16 +21,15 @@ export async function pqaEvaluationHandler({ client, session, allowLlmCall }) {
   } else {
     const prompt = buildPqaEvaluationPrompt(pqaSentence);
 
-    const modelResponse = await client.chatCompletion({
+    const { text } = await llm.complete({
+      feature: "onboarding_evaluation",
       model: "google/gemma-4-26B-A4B-it",
       messages: prompt,
       temperature: 0,
-      max_tokens: 50,
+      maxTokens: 50,
     });
 
-    const raw = modelResponse.choices[0].message.content;
-
-    clarity = extractJsonObject(raw)?.clarity ?? "medium";
+    clarity = extractJsonObject(text)?.clarity ?? "medium";
   }
 
   session.data.pqaClarity = clarity;

@@ -38,11 +38,13 @@ export const postJournalTranscription = failsWith('transcribeFailed', async (req
     throw new AppError(429, 'transcribeRateLimited');
   }
 
-  const transcribe = req.transcribeJournalImage ?? transcribeJournalImage;
-
   let text;
   try {
-    text = await transcribe({ buffer: req.file.buffer, mimeType: validation.mimeType });
+    text = await transcribeJournalImage({
+      buffer: req.file.buffer,
+      mimeType: validation.mimeType,
+      llm: req.llm,
+    });
   } catch (err) {
     throw new AppError(502, 'transcribeFailed', { cause: withoutMessage(err) });
   }

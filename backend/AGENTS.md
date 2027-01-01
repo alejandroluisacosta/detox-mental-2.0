@@ -33,8 +33,15 @@ log with `logError`. What it cannot check:
 - Wrap the controller in `failsWith` when an unexpected error needs that
   endpoint's own message instead of the generic 500.
 - Catch locally only when that changes behavior (a fallback, failing closed).
-- A model call's error can quote the prompt: pass it through `withoutMessage`
-  before logging it or using it as `cause`.
+- An error raised while handling a model's reply can quote the user's text: pass
+  it through `withoutMessage` before logging it or using it as `cause`. An
+  `LlmError` never carries that text, but shares those `catch` blocks.
+
+## 7. Call a model through the LLM port
+Only `src/llm/huggingFace.adapter.js` may import a model provider's SDK; ESLint
+rejects `@huggingface/*` anywhere else. A service takes `llm = defaultLlm`, a
+controller passes `llm: req.llm`, and each call names its `feature`. Tests pass
+`fakeLlm` or `failingLlm` from `src/llm/llm.testHelper.js`.
 
 ## Additional constraints
 
